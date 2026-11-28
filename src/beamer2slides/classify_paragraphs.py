@@ -213,6 +213,33 @@ class ParagraphsMixin(LinesMixin):
         starts = [l.rect.x0 for l in self.all_lines if l.reason is None and l.content and self.panel_of(l.rect) == panel]
         return box.x1 - min(max(0.0, min(starts, default=box.x0) - box.x0), 1.5 * size)
 
+    def ends_measure(self, first: Line, line: Line) -> bool:
+        """Does `first`, set in from `line` under it, end at the measure that `line`'s left edge
+        says the text is set to, too near it for `line`'s first word: the inner edge of the panel
+        they are on (`inner_right`), where a quotation's left edge mirrors (set in on both sides
+        alike), or where the text margin mirrors - with nothing beside them, and `first` not
+        centred in that measure? A two-line paragraph with a \\parindent first line ends ragged
+        on its second, so the two lines never end together: a quotation's 'A longer quotation
+        ... first-line' ends at 312.45, its measure 312.67; a ragged \\parindent 2 em paragraph's
+        first line at 333.49 of 334.48 (layout hunt, quotation.tex) - each was cut in two."""
+        if self.has_side_content(first, line):
+            return False
+        panel = self.panel_of(line.rect)
+        if panel is not None:
+            end = min(self.W - self.text_margin, self.inner_right(panel, line.size))
+        elif line.x0 > self.text_margin + line.size:
+            end = self.W - line.x0
+        elif abs(line.x0 - self.text_margin) <= 1.5:
+            end = self.W - self.text_margin
+        else:
+            return False
+        # (`line` ends ragged, short of the measure: a line centred on the page ends where its own
+        # left edge mirrors - a matrix's middle row, centred under its first, set in 2.7 em less,
+        # took its own end for the measure and the first row for its \parindent line, math__m1)
+        reach = first.x1 + 0.3 * line.size + line_word_width(line, False)
+        centred = abs((first.x0 - line.x0) - (end - first.x1)) <= 1.5
+        return first.x1 <= end + 1.5 and reach >= end - 0.5 and not centred and line.x1 < end - 1.5
+
     @staticmethod
     def links_apart(a: Line, b: Line) -> bool:
         """Two lines each linked as a whole to a different page: two entries of a table of
@@ -364,13 +391,15 @@ class ParagraphsMixin(LinesMixin):
             if line.tab is not None:
                 return None
             left = abs(line.x0 - par.first.tab.rect.x0) <= 1.5
-        elif len(par.lines) == 1 and not par.bullet and right and par.x0 - line.x0 <= 3 * par.size and \
-                ((par.x0 - line.x0 >= 0.25 * par.size and stretched([last, line])) or
-                 (par.x0 - line.x0 >= 0.5 * par.size and self.flush_with_others(line, last))):
+        elif len(par.lines) == 1 and not par.bullet and par.x0 - line.x0 <= 3 * par.size and \
+                (right and ((par.x0 - line.x0 >= 0.25 * par.size and stretched([last, line])) or
+                            (par.x0 - line.x0 >= 0.5 * par.size and self.flush_with_others(line, last))) or
+                 par.x0 - line.x0 >= 0.5 * par.size and self.ends_measure(last, line)):
             # A first line indented by \parindent (quotation, a table's notes), the next one
-            # flush left, both ending at the justified edge: build_paragraphs records the
-            # indent. (Right-aligned lines are ragged on the left: their starts meet no other
-            # text's edge, and their word spaces are the font's own.)
+            # flush left, both ending at the justified edge - or the next one the paragraph's
+            # last, ragged, the first ending at the measure (`ends_measure`): build_paragraphs
+            # records the indent. (Right-aligned lines are ragged on the left: their starts meet
+            # no other text's edge, and their word spaces are the font's own.)
             left = True
             right = True
             self.join_indent = par.x0 - line.x0
