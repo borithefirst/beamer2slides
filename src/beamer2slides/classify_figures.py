@@ -15,7 +15,7 @@ from .classify_model import (
 )
 from .classify_paragraphs import ParagraphsMixin
 from .classify_shapes import (
-    closed_path, preset_shape, split_rectangle, stealth_head, tip_head, turned_rounded, turned_shape,
+    HEAD_ORDER, closed_path, head_shape, preset_shape, split_rectangle, tip_head, turned_rounded, turned_shape,
 )
 from .classify_state import DiagramRefusal, Drafted, Refusal, StandingFigure
 from .classify_text import EQ_NUMBER_RE, card_text, family_of, math_text, span_runs
@@ -53,13 +53,15 @@ class Tip:
     """An arrow head `diagram_from` found: its box, the Slides head, its path's points, its
     outline's width (0 when only filled), whether its path closes (an open triangle, whose point
     the line must reach like a filled head's), and the line end it is on when the drawing order
-    says so (a Circle tip), else None: the line end inside its box."""
+    says so (a Circle tip), else None: the line end inside its box; and whether it is a head
+    stacked beside another (`head_on`), left out where it meets no line's end."""
     rect: Rect
     head: Arrow
     points: list[list[float]]
     outline: float
     closed: bool
     on: tuple[DiagramLine, End] | None
+    stacked: bool  # a second head on its line's axis beside the one at its end (->>): Slides draws one
 
 
 def is_painted(im: RawImage) -> bool:
@@ -101,12 +103,50 @@ def dash_style(dash: Sequence[float], width: float) -> Dash | None:
     return "LONG_DASH" if longest > LONG_DASH_FROM else "DASH"
 
 
-def stealth_at_end(d: RawDrawing, path: Sequence[PathItem], r: Rect, lines: Sequence[DiagramLine]) -> bool:
-    """A stealth head larger than `TIP_SIZE`, at the end of a line drawn before it: arrows.meta's
-    Stealth[length=3mm] on a thick line is 6-7 pt across, and taken for a shape of no kind it
-    made the whole flowchart a picture (`unknown_shape`). Only that head, and only on a line's
-    end: a small curve or polygon anywhere else is no tip and stays what it was."""
-    return stealth_head(d, path, r) and any(r.expand(1).contains(*ln[end]) for ln in lines for end in ENDS)
+Placed = Literal["end", "stacked"]
+"""Where an arrow head lies on its line (`head_on`): over its end, or on its axis before or
+behind the head that is (->>'s second head)."""
+
+
+def end_direction(ln: DiagramLine, end: End) -> tuple[float, float]:
+    """The unit vector a diagram line leaves by at one end, pointing away from the line: an
+    arc's tangent there, a straight line's or an elbow's last leg."""
+    at = (ln[end][0], ln[end][1])
+    other = ln.get("via") or ln["to" if end == "from" else "from"]
+    sweep = ln.get("sweep")
+    if sweep is not None:
+        return curves.end_direction((ln["from"][0], ln["from"][1]), (ln["to"][0], ln["to"][1]), sweep, end)
+    length = math.dist(at, (other[0], other[1])) or 1.0
+    return (at[0] - other[0]) / length, (at[1] - other[1]) / length
+
+
+def head_on(k: int, path: Sequence[PathItem], r: Rect, lines: Sequence[DiagramLine], drawn: dict[int, int]) -> Placed | None:
+    """Where drawing `k` lies as an arrow head of a line drawn just before it (`HEAD_ORDER`:
+    TikZ draws a path, then its heads), shaped as one along that line's end (`head_shape`):
+    "end" over the end, "stacked" on its axis within its own size of it (->>'s other head),
+    None when it is no line's head. A head over `TIP_SIZE` is a tip only so: arrows.meta's
+    grow with the line (-> on an ultra thick one is 9.1 pt, its curves came out as arcs and the
+    line headless; a 7.6 pt -latex was a shape of no kind and the flowchart a picture)."""
+    for ln in lines:
+        if not 0 < k - drawn.get(id(ln), k) <= HEAD_ORDER:
+            continue
+        for end in ENDS:
+            at = (ln[end][0], ln[end][1])
+            ux, uy = end_direction(ln, end)
+            if not head_shape(path, r, at, (ux, uy)):
+                continue
+            if r.expand(1).contains(*at):
+                return "end"
+            if abs((r.cx - at[0]) * ux + (r.cy - at[1]) * uy) <= max(r.w, r.h):
+                return "stacked"
+    return None
+
+
+def bar_at_end(k: int, path: Sequence[PathItem], r: Rect, lines: Sequence[DiagramLine], drawn: dict[int, int]) -> bool:
+    """A single straight stroke drawn just after a line, at its end: a |-| bar, which Slides has
+    no head for and a short line draws (as an OPEN_ARROW the interval read as a double arrow)."""
+    return len(path) == 1 and path[0][0] == "l" and any(
+        0 < k - drawn.get(id(ln), k) <= HEAD_ORDER and r.expand(1).contains(*ln[end]) for ln in lines for end in ENDS)
 
 
 Segment = tuple[tuple[float, ...], tuple[float, ...]]
@@ -790,6 +830,15 @@ class FiguresMixin(ParagraphsMixin):
         rims: list[tuple[int, DraftNode, int]] = []
         drawn: dict[int, int] = {}  # id of a line -> the index of the drawing it came from
         art: list[tuple[Rect, str]] = []  # paths of no shape we know: their box, what they are
+
+        def head_tip(d: RawDrawing, path: list[PathItem], r: Rect, placed: Placed | None) -> Tip:
+            # Arrow heads are small separate paths: stroked (->), filled triangles (latex),
+            # filled concave quadrilaterals (stealth), circles, squares, diamonds (tip_head).
+            ops = "".join(op for op, _ in path)
+            return Tip(rect=r, head=tip_head(d["type"], d["fill"], d["stroke"], path, ops == "cccc" and upright_ellipse(path, r)),
+                       points=[p for _, pts in path for p in pts],
+                       outline=d["width"] if "s" in d["type"] and d["width"] else 0.0,
+                       closed=closed_path(path), on=None, stacked=placed == "stacked")
         for k, d in enumerate(self.raw["drawings"]):
             r = Rect.of(d["bbox"])
             if not box.contains_rect(r, tol=0.5) or r.w * r.h >= 0.95 * self.W * self.H \
@@ -803,6 +852,10 @@ class FiguresMixin(ParagraphsMixin):
                 # multiplied fill): native shapes came out opaque, the dimmed step drawn in full.
                 return refused("see_through", d["id"])
             ops = "".join(op for op, _ in path)
+            placed = head_on(k, path, r, lines, drawn)
+            if max(r.w, r.h) > TIP_SIZE and placed is not None:
+                tips.append(head_tip(d, path, r, placed))  # (a head grown with its line: not a shape, not a curve)
+                continue
             shapes: dict[str, TemplateKind | None] = {
                 "re": "RECTANGLE", "lclclclc": "ROUND_RECTANGLE", "clclclcl": "ROUND_RECTANGLE",
                 "cccc": "ELLIPSE" if upright_ellipse(path, r) else None}
@@ -841,7 +894,7 @@ class FiguresMixin(ParagraphsMixin):
                     rims.append((len(nodes), node, k))
                 else:
                     nodes.append(node)
-            elif d["type"] == "s" and set(ops) == {"l"} and max(r.w, r.h) > 6:
+            elif d["type"] == "s" and set(ops) == {"l"} and (max(r.w, r.h) > 6 or bar_at_end(k, path, r, lines, drawn)):
                 segments = straight_runs([(tuple(a), tuple(b)) for _, (a, b) in path])
                 stroke, width = d["stroke"] or "#000000", d["width"] or 0.4
                 first = len(lines)
@@ -865,14 +918,8 @@ class FiguresMixin(ParagraphsMixin):
                     drawn[id(ln)] = k
                     if dash is not None:
                         ln["dash"] = dash
-            elif set(ops) <= {"c", "l"} and (max(r.w, r.h) <= TIP_SIZE or stealth_at_end(d, path, r, lines)):
-                # Arrow heads are small separate paths: stroked (->), filled triangles (latex),
-                # filled concave quadrilaterals (stealth), circles, squares, diamonds (tip_head).
-                points = [p for _, pts in path for p in pts]
-                tips.append(Tip(rect=r, head=tip_head(d["type"], d["fill"], d["stroke"], path,
-                                                      ops == "cccc" and upright_ellipse(path, r)),
-                                points=points, outline=d["width"] if "s" in d["type"] and d["width"] else 0.0,
-                                closed=closed_path(path), on=None))
+            elif set(ops) <= {"c", "l"} and max(r.w, r.h) <= TIP_SIZE:
+                tips.append(head_tip(d, path, r, placed))
             else:
                 turned = turned_shape(path, r) if r.w > 3 and r.h > 3 else None
                 if turned is not None:
@@ -903,7 +950,7 @@ class FiguresMixin(ParagraphsMixin):
         # A small circle drawn right after a line whose end is on its rim is that line's Circle
         # tip (TikZ draws a path, then its heads); any other is a dot node, kept in its place.
         for at, node, k in reversed(rims):
-            owners = [(ln, end) for ln in lines for end in ENDS if 0 < k - drawn.get(id(ln), k) <= 2
+            owners = [(ln, end) for ln in lines for end in ENDS if 0 < k - drawn.get(id(ln), k) <= HEAD_ORDER
                       and on_rim(node.rect, ln[end], ln.get("via") or ln["to" if end == "from" else "from"])]
             drawing = self.raw["drawings"][k]
             if len(owners) == 1:
@@ -911,7 +958,7 @@ class FiguresMixin(ParagraphsMixin):
                 tips.append(Tip(rect=node.rect, head=tip_head(drawing["type"], drawing["fill"], drawing["stroke"], path, True),
                                 points=[p for _, pts in path for p in pts],
                                 outline=drawing["width"] if "s" in drawing["type"] and drawing["width"] else 0.0,
-                                closed=True, on=owners[0]))
+                                closed=True, on=owners[0], stacked=False))
             else:
                 nodes.insert(at, node)
         self.closed_frames(nodes, lines)
@@ -944,6 +991,8 @@ class FiguresMixin(ParagraphsMixin):
         for t in tips:
             tip, head, points, outline = t.rect, t.head, t.points, t.outline
             ends = [t.on] if t.on else [(ln, end) for ln in lines for end in ENDS if tip.expand(1).contains(*ln[end])]
+            if not ends and t.stacked:
+                continue  # (->>: Slides draws the one head at the end)
             if not ends and tip.h <= FLAT_BAR and tip.w >= 3 * tip.h and \
                     any(n.shape is not None and holds(n.rect, n.rotation, tip.cx, tip.cy) for n in nodes):
                 # a fraction bar in a box (\frac{1}{n}) the page's analysis took for a stroke, as

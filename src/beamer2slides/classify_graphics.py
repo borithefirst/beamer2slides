@@ -11,7 +11,7 @@ from typing import Literal
 from .classify_model import (
     SMALL_IMAGE_PT, Line, Rect, Span, box_outline, cluster_rects, extension_font, new_span, overlap, union_all,
 )
-from .classify_shapes import stealth_head
+from .classify_shapes import HEAD_ORDER, head_shape
 from .classify_state import BareFrame, Frame, Panel, PathKey, Rule
 from .classify_tables import TablesMixin
 from .fonts import font_info
@@ -136,17 +136,25 @@ def arrow_shaft(d: RawDrawing, drawings: list[RawDrawing]) -> bool:
     """A straight stroke ending in an arrow head: a small path of lines and curves (as
     `diagram_from` reads tips) around one of its ends. A message across a sequence diagram runs
     over half the page like a theme's hairline, and as one it left the figure cut in two pictures
-    at its lifelines, each tip loose at no line's end. (A theme draws no arrow heads.) A 3 mm
-    Stealth head is larger than the others (`stealth_head`)."""
+    at its lifelines, each tip loose at no line's end. (A theme draws no arrow heads.) A head
+    over 6 pt grew with its line (-> on a thick one is 6.2 pt, and the messages were lost into
+    the background): it is one drawn right after the shaft, shaped as its head (`head_shape`)."""
     path = d.get("path")
     if d["type"] != "s" or set(d["items"]) != {"l"} or not path:
         return False
-    ends = (path[0][1][0], path[-1][1][-1])
+    (a, b), (c, e) = path[0][1][:2], path[-1][1][-2:]
+    ends = [((a[0], a[1]), (a[0] - b[0], a[1] - b[1])), ((e[0], e[1]), (e[0] - c[0], e[1] - c[1]))]
+    k = next((i for i, o in enumerate(drawings) if o is d), len(drawings))
+    after = drawings[k + 1:k + 1 + HEAD_ORDER]
     for o in drawings:
         r = Rect.of(o["bbox"])
-        if o is not d and set(o["items"]) <= {"c", "l"} and any(r.expand(1).contains(x, y) for x, y in ends) and \
-                (max(r.w, r.h) <= 6 or stealth_head(o, o.get("path") or [], r)):
-            return True
+        if o is d or not set(o["items"]) <= {"c", "l"}:
+            continue
+        for at, (ux, uy) in ends:
+            length = math.hypot(ux, uy) or 1.0
+            if r.expand(1).contains(*at) and (max(r.w, r.h) <= 6 or any(o is h for h in after) and head_shape(
+                    o.get("path") or [], r, at, (ux / length, uy / length))):
+                return True
     return False
 
 

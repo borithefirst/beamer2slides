@@ -27,7 +27,7 @@ from typing import Literal
 
 from .classify_model import Rect
 from .ir import Arrow, TemplateKind
-from .raw_types import DrawingType, PathItem, RawDrawing
+from .raw_types import DrawingType, PathItem
 
 Point = tuple[float, float]
 
@@ -38,7 +38,10 @@ CLOUD_PUFFS = 6       # fewer cusps than this is no cloud (a flower, a wavy blob
 CUSP = math.radians(60)  # a join whose tangent turns this much is a cusp between two puffs
 TAPE_BEND = 0.1       # flowChartPunchedTape's wave: a tenth of the height deep, a tenth from the edge
 TAPE_ROOM = 0.035     # ... give or take this share of the height
-STEALTH_TIP_SIZE = 12.0  # pt: an arrow head larger than classify_figures.TIP_SIZE, if a stealth one (`stealth_head`)
+HEAD_SIZE = 12.0      # pt: the largest arrow head at a line's end (`head_shape`; classify_figures.TIP_SIZE the smallest)
+HEAD_PIECES = 4       # path items an arrow head has at most (TikZ's Hooks four curves, a Kite four sides)
+HEAD_ORDER = 2        # a line's heads are the drawings right after it: TikZ draws a path, then its heads
+HEAD_MIRROR = 0.05    # of a head's size: how far its points may lie from their mirror image across its line
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -544,9 +547,38 @@ def tip_head(kind: DrawingType, fill: str | None, stroke: str | None, path: Sequ
     return "FILL_ARROW" if filled else "OPEN_ARROW"
 
 
-def stealth_head(d: RawDrawing, path: Sequence[PathItem], r: Rect) -> bool:
-    """A filled concave four-corner path up to `STEALTH_TIP_SIZE` across: arrows.meta's Stealth
-    head, 6-7 pt across at length=3mm on a thick line, over the size of any other arrow head
-    (`classify_figures.TIP_SIZE`, `arrow_shaft`). Its callers ask it only at a line's end."""
-    return max(r.w, r.h) <= STEALTH_TIP_SIZE and {op for op, _ in path} == {"l"} and \
-        tip_head(d["type"], d["fill"], d["stroke"], path, False) == "STEALTH_ARROW"
+def mirrored(points: Sequence[Sequence[float]], origin: Point, direction: Point, tolerance: float) -> bool:
+    """Whether every point's mirror image across the line through `origin` along the unit
+    `direction` lies within `tolerance` of one of the points (a symmetric path's control points
+    are a symmetric set, whichever way round it runs)."""
+    ox, oy = origin
+    ux, uy = direction
+    for px, py in points:
+        along, side = (px - ox) * ux + (py - oy) * uy, (py - oy) * ux - (px - ox) * uy
+        mx, my = ox + along * ux + side * uy, oy + along * uy - side * ux
+        if not any(math.dist((mx, my), (q[0], q[1])) <= tolerance for q in points):
+            return False
+    return True
+
+
+def head_shape(path: Sequence[PathItem], r: Rect, end: Point, direction: Point) -> bool:
+    """Whether a small path of lines and curves is shaped like an arrow head on a line ending at
+    `end`, leaving it along the unit `direction`: up to `HEAD_SIZE` across, of 2 to `HEAD_PIECES`
+    items, mirrored across the line's axis and pointing along it (not mirrored across the
+    perpendicular through its middle). TikZ's heads grow with their line, about 3 pt + 3.5-4
+    widths (-> is 9.1 pt on an ultra thick line, a Kite 8.5) or take a length (Latex[length=3mm]
+    is 7.5 pt on a thin one); every one measured is mirrored within 0.01 pt and off its mirror
+    across by a quarter of its size or more (Hooks 25%, -> 43%). What a line's end only meets is
+    no head: a curve leaving it is lopsided, a dot, a square or a diamond on it is mirrored both
+    ways (as Rays are, which stay short lines), a single stroke (a |-| bar) has one item."""
+    points = [p for _, pts in path for p in pts]
+    size = max(r.w, r.h)
+    if not points or size > HEAD_SIZE or not 2 <= len(path) <= HEAD_PIECES or {op for op, _ in path} - {"c", "l"}:
+        return False
+    tolerance = HEAD_MIRROR * size
+    if not mirrored(points, end, direction, tolerance):
+        return False
+    ux, uy = direction
+    along = [(p[0] - end[0]) * ux + (p[1] - end[1]) * uy for p in points]
+    middle = (min(along) + max(along)) / 2
+    return not mirrored(points, (end[0] + middle * ux, end[1] + middle * uy), (-uy, ux), tolerance)

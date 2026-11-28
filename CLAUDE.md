@@ -289,7 +289,10 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   (`emit_diagrams.arc_on_page`). Nothing emit writes reaches past the page where its words
   allow (`emit_text.on_page`, `flush_right`; `test_elements_lie_within_the_page`). Dashes come from the
   PDF (drawing `dash`, `classify_figures.dash_style`); circle/square/diamond tips are heads; a
-  Stealth head on a line's end is one up to `STEALTH_TIP_SIZE` (`stealth_at_end`; 3 mm is 6-7 pt).
+  head over `TIP_SIZE` (TikZ's grow with the line, 9 pt ultra thick) is one when drawn right after
+  its line (`HEAD_ORDER`), at its end, mirrored about its axis and pointing (`head_on`,
+  `classify_shapes.head_shape`, up to `HEAD_SIZE`; `arrow_shaft` too); ->>'s second head is
+  dropped (`stacked`), a |-| bar is a short line (`bar_at_end`; `tests/test_grown_heads.py`).
 - `shape`: opaque panels such as beamer blocks (title bar + body built to survive resizing).
   Frames (`frame_of`): a fully framed box (`\fcolorbox`, tcolorbox, `frame=single`) is a panel
   with an outline, a partial or bare frame rule shapes (`rule_frames`); `emit.grown_panels`

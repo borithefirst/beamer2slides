@@ -8,11 +8,11 @@ PDFs (the geometry of the reproducers in a v0.15.0 bug report, trimmed to what m
   line's words were read as set under a bar, the rule became a fraction bar and the item a
   formula picture (`underscores`);
 - a 3 mm Stealth head on a thick line, 6.04 pt across: over `TIP_SIZE`, a shape of no kind,
-  and the whole flowchart a picture (`stealth_at_end`)."""
+  and the whole flowchart a picture (`head_on`)."""
 
 from beamer2slides import ir
 from beamer2slides.classify import Rect, classify_page
-from beamer2slides.classify_figures import stealth_at_end
+from beamer2slides.classify_figures import head_on
 from beamer2slides.ir import DiagramLine
 from beamer2slides.raw_types import DrawingType, PathItem, RawDrawing, RawPage, RawSpan
 
@@ -134,18 +134,18 @@ def test_a_flowchart_with_three_millimetre_stealth_heads_is_a_native_diagram():
     assert [ln.get("arrow_to") for ln in diagrams[0]["lines"]] == ["STEALTH_ARROW", "STEALTH_ARROW"]
 
 
-def test_a_head_over_tip_size_is_a_tip_only_as_a_stealth_on_a_line_end():
+def test_a_head_over_tip_size_is_a_tip_only_on_the_end_of_the_line_drawn_before_it():
     shaft: DiagramLine = {"from": [96.78, 117.88], "to": [125.39, 117.88], "stroke": "#000000", "width": 0.8,
                           "arrow_from": None, "arrow_to": None}
 
     def at_end(d: RawDrawing) -> bool:
         path = d["path"] or []
-        return stealth_at_end(d, path, Rect.of(d["bbox"]), [shaft])
+        return head_on(4, path, Rect.of(d["bbox"]), [shaft], {id(shaft): 3}) == "end"
     assert at_end(stealth(0, 129.63, 117.88))
     assert not at_end(stealth(0, 160.0, 117.88))  # on no line's end
     triangle = drawing(0, "f", [("l", [[129.63, 117.88], [121.6, 113.9]]), ("l", [[121.6, 113.9], [121.6, 121.9]]),
                                 ("l", [[121.6, 121.9], [129.63, 117.88]])], "#000000", None)
-    assert not at_end(triangle)  # a latex head that large is no Stealth: a triangle node, perhaps
+    assert at_end(triangle)  # a latex head grown with its line (-latex ultra thick is 7.6 pt)
     big = drawing(0, "fs", [(op, [[129.63 + 2.5 * (x - 129.63), 117.88 + 2.5 * (y - 117.88)] for x, y in pts])
                             for op, pts in stealth(0, 129.63, 117.88)["path"] or []], "#000000", 0.8)
     assert not at_end(big)  # 15 pt across: a shape, not a head
