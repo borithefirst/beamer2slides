@@ -205,6 +205,17 @@ def rim_only(d: RawDrawing) -> bool:
     return len(path) >= 2 and all(op == "c" for op, _ in path) and math.dist(path[0][1][0], path[-1][1][-1]) <= 0.5
 
 
+def labelled_boxes(diagram: DiagramElement, drawings: Sequence[RawDrawing]) -> frozenset[str]:
+    """The drawings `diagram_from` made into nodes holding words: their corners meet no words of
+    the page (`overlay`). A row of boxes under a paragraph sits 0.9 pt (after a sentence) to
+    1.8 pt (after an itemize) below its descenders, within `near_words`' third of an em, and the
+    one or two boxes whose top corners met them made the whole diagram an overlay picture of
+    its words. A callout's arrow still meets its word: the ends of open strokes count."""
+    boxes = [Rect.of(n["bbox"]) for n in diagram["nodes"] if n["shape"] is not None and n["paragraphs"]]
+    return frozenset(d["id"] for d in drawings for r in [Rect.of(d["bbox"])]
+                     if any(b.contains_rect(r, tol=0.5) and r.contains_rect(b, tol=0.5) for b in boxes))
+
+
 STANDING_STROKES = 3  # drawings ending on a caption's words from one side: a figure standing on it
 
 
@@ -397,7 +408,8 @@ class FiguresMixin(ParagraphsMixin):
             if diagram and any(n["text"] for n in diagram.diagram["nodes"]):
                 out += [*diagram.pictures, diagram.diagram]  # frames around their own text (a framed paragraph), not marks on prose
                 continue
-            overlay = self.overlay(c, label_spans, lines, len(out), over_text)
+            boxes = labelled_boxes(diagram.diagram, self.raw["drawings"]) if diagram else frozenset[str]()
+            overlay = self.overlay(c, label_spans, lines, len(out), over_text, boxes)
             captions = {sid for f in self.standing if c.expand(0.5).contains_rect(f.drawing, tol=0.5) for sid in f.caption}
             if overlay == "standing" and over_text and all(
                     t.cy >= c.y1 or t.cy <= c.y0 or not captions.isdisjoint(e["spans"])
@@ -410,6 +422,10 @@ class FiguresMixin(ParagraphsMixin):
                 self.diagram_refusals = [r for r in self.diagram_refusals if r.box is not c] + \
                     ([drafted] if isinstance(drafted, DiagramRefusal) else [])
             if isinstance(overlay, dict):
+                if diagram:
+                    # (a diagram whose strokes end at words outside it: a callout's arrow to a word)
+                    self.diagram_refusals.append(DiagramRefusal(box=c, reason="at_words",
+                                                                detail=f"anchored to {overlay.get('anchor')}"))
                 out.append(overlay)
                 continue
             if over_text:
@@ -461,13 +477,15 @@ class FiguresMixin(ParagraphsMixin):
             return None
         return images[0]
 
-    def overlay(self, c: Rect, label_spans: list[Span], lines: list[Line], index: int, over_text: bool
-                ) -> ImageElement | Literal["standing"] | None:
+    def overlay(self, c: Rect, label_spans: list[Span], lines: list[Line], index: int, over_text: bool,
+                boxes: frozenset[str]) -> ImageElement | Literal["standing"] | None:
         """A figure cluster drawn over native text or right at its words (a tikzmark arrow, a
         brace under a phrase, an emphasis ellipse, a callout): a picture of only its own
         drawings and labels on a transparent ground (`drawings`), grouped with the text it
         meets (`anchor`). `marks` are the word edges it meets, with what precedes them on their
-        line, so that emit moves and stretches it with the words Slides sets at other widths."""
+        line, so that emit moves and stretches it with the words Slides sets at other widths.
+        `boxes` are drawings that are a diagram's labelled nodes (`labelled_boxes`): their
+        corners meet no words."""
         box = c.expand(1)
         # (not the frames of holes, nor bullets drawn on the page: those are pictures of their own)
         taken = [h.expand(0.5) for h in self.hole_boxes] + self.bullet_boxes
@@ -501,7 +519,7 @@ class FiguresMixin(ParagraphsMixin):
             # background and was stretched to the label's words (real_linear-attention-a s42).
             return None
 
-        ends = [(p, d) for d in drawings for p in path_points(d)]
+        ends = [(p, d) for d in drawings if d["id"] not in boxes for p in path_points(d)]
         met = self.met_words(ends, words)
         held = [s for s in label_spans if c.expand(0.5).contains_rect(s.rect, tol=0.5)]
         if met and stands_on(c, met, ends, near_words, caption_above([s for s, _ in met], held)):

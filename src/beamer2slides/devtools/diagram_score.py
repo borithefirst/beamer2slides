@@ -79,7 +79,7 @@ def title_of(slide: Slide) -> str:
 
 def frame_score(page: int, slide: Slide, refusals: list[DiagramRefusal]) -> FrameScore:
     """A frame's score from its slide and the refusals classify kept: a refusal counts when a
-    figure picture holds its cluster (one that became a table or an overlay has no picture), or
+    figure picture holds its cluster (one that became a table has no picture; an overlay is one), or
     when it left the figure in the background. A picture a diagram holds (a logo in a box,
     anchored to it) is part of that diagram."""
     diagrams = {e["id"] for e in slide["elements"] if e["kind"] == "diagram"}

@@ -37,12 +37,13 @@ Refusal = Literal[
                             # turned one, or in two directions in one node (classify_figures.sloped_labels)
     "too_many_rectangles",  # a QR code, a pixel grid
     "splits_cells",         # a ruled grid table_from could not read
+    "at_words",             # strokes ending at words outside it (a callout's arrow): an overlay anchored to them
 ]
 """Why a figure cluster did not become a native diagram (`DiagramRefusal`)."""
 REFUSALS: tuple[Refusal, ...] = (
     "too_large", "over_text", "image_inside", "other_text", "unreadable_path", "see_through", "curve",
     "unknown_shape", "rotated_node", "no_nodes", "nodes_cross", "loose_arrow_tip", "math_label", "icon_label",
-    "rotated_label", "too_many_rectangles", "splits_cells")
+    "rotated_label", "too_many_rectangles", "splits_cells", "at_words")
 """Every `Refusal`, to read one back from JSON (`tests/test_diagram_score.py` holds them equal)."""
 
 

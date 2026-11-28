@@ -318,7 +318,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   a raised radical its span's (`render.RAISED_SLACK`); a literal list number moves the recorded
   `line_starts` with it (`literal_list_numbers`); a lone turned glyph in a level line's gap (⟳ of
   `\circlearrowleft`) is a hole of that line (`join_turned_glyphs`); graphics drawn at words (tikzmark arrows,
-  braces) are **overlays** anchored to their text and stretched to the words Slides sets.
+  braces) are **overlays** anchored to their text and stretched to the words Slides sets (a
+  diagram's labelled boxes' corners meet no words, `labelled_boxes`: a box row under a paragraph
+  stays native; a diagram made an overlay is refusal `at_words`).
 - Theme: the most common background goes on the master, shared decoration onto layout pictures,
   layouts' placeholders get the deck's title/body style, frame counters become per-slide text.
   Words on different theme artwork or logo boxes are different lines (`artwork_of`); footline
