@@ -1151,6 +1151,69 @@ same door as any other stray text. Found the other way round, by a live test who
 helper moved a single line of a multi-line table — a mistake a person hand-editing the
 file makes as readily.
 
+### Ordinary HTML at the door
+
+The dialect is what `to_html` writes; what a person brings to the first `push` is a page
+written by hand or by a Markdown renderer. Tried on one (2026-11-28, the page in
+`tests/test_doc_html.py`), the reader did three different things, and only one of them was
+the refusal above:
+
+| The page said | The reader did |
+|---|---|
+| `<td>alpha</td>`, `<div>words</div>`, `<pre>code</pre>`, a `<caption>` | refused the file (`stray`) - honest, and it meant that no ordinary table, code block or `<div>` could be pushed at all |
+| `<li>outer<ul><li>inner</li></ul></li>` - how valid HTML nests a list | **dropped "outer" in silence**: the inner `<li>` overwrote the open block, so the words were in no block and in no `stray` |
+| `<p>one<p>two` - `</p>` is optional in HTML | **dropped "one" in silence**, the same way |
+| `a<br>b` | read "ab" |
+| `<section>` with no attributes | a document tab, named "" |
+| `<script>` inside an open block | its source, as words |
+
+`doc_ir._Reader` now reads ordinary HTML as what it means, and `push` writes the file again
+in the dialect, which is where the person sees what was understood. Its docstring is the
+list; the rule is unchanged - markup may be ignored, **words never** - and what makes it
+checkable is a campaign of its own: a page's tags are dropped, mistyped, added and swapped
+(`tests/test_doc_html.py::mangled`), and every character a browser would show must be in a
+block or in `stray`, and a page read whole must read the same from its dialect form. It
+found the two silent drops above and four more (a second `<pre>` or `<table>` opening
+inside the first threw the first away; a chip whose `</span>` never came went with its
+block; a run of nothing but no-break spaces at the head of a paragraph was taken for
+layout - a reader's own document can say that one; an `<a>` with no `href` was a link to
+nowhere that never merged with its neighbours). 60,000 seeds over three pages run clean;
+1,200 are kept in the suite.
+
+Text straight inside `<body>`, a list, a row or a tag the reader does not know is still
+refused: that is the mistyped `<it>`, and tolerance is for HTML that means something.
+
+**What the importer does with the same page**, measured the same day through Drive (an
+HTML upload converted to a document, read back through its HTML and plain-text exports -
+the Drive connector reaches no `documents.get`, so this is the export's word, not the
+API's):
+
+| In the upload | In the document |
+|---|---|
+| `<p>a<br>b</p>` | **two paragraphs**. Only inside a `<pre>` is a `<br>` (or a newline) a soft break |
+| two or more spaces; leading spaces; `<code>    x</code>`; `white-space:pre-wrap` | collapsed to one; gone |
+| `&nbsp;` runs, also at the head of a paragraph | kept (4 and 8 of them, exactly) |
+| `<p></p>` | an empty paragraph, kept |
+| `<pre>` | one paragraph in Courier with soft breaks and its white space |
+| `<th>` | a plain cell - no bold, no centring |
+| `<td colspan="2">` | a merged cell (the export says `colspan="2"` back) |
+| `<blockquote>`, `<div>`, text straight in `<body>` | plain paragraphs, no indent |
+| `<dt>term</dt><dd>meaning</dd>` | **one** paragraph, "termmeaning" |
+| `<mark>`, `<ins>`, `<kbd>`, `<small>` | no styling at all |
+| `<hr>` | a horizontal rule |
+| a tab character | a space |
+
+So the reader's choices are the importer's where the importer has one (`<br>` ends the
+paragraph), better where it loses something (`<dt>`/`<dd>` are two paragraphs, a `<th>` is
+bold because we send `<b>`, `<mark>` is a highlight because we send the colour), and for a
+listing the one spelling that arrives: a paragraph per line, leading and repeated spaces
+as no-break spaces. `push` sends `to_html` of what was read, never the page itself, so
+nothing here depends on how the importer treats a tag the dialect does not write.
+
+Owed: a soft break a reader types (Shift+Enter) is U+000B in the document and a literal
+control character in the file, which round-trips offline and which no import can carry -
+the dialect has no spelling for it that survives `push`, and `<br>` cannot be it.
+
 ### Proving nothing is lost
 
 The bargain above is only worth what it can be held to, so the Docs sync is fuzzed the
