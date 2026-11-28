@@ -40,6 +40,11 @@ TRAILING_PUNCT = re.compile(r"(?<=\w)[,.;:!?)\]]+\s*$")
 # one list (`single_line_align`): an item's pitch, itemsep and a level's change.
 LIST_NEIGHBOUR_EM = 2.5
 FLUSH_RIGHT = 0.5  # pt: lone lines ending this near a line beside them end with it (`single_line_align`)
+# A listing's lines follow at its own pitch (`at_listing_pitch`), as far as this many em of its
+# glyphs apart: a scaled mono face on the text's baselines (beramono scaled=0.8, 1.55 em;
+# fontspec Scale, 1.68 em). Its steps agree to this many pt (TeX's \baselineskip, rounded).
+LISTING_PITCH_EM = 1.8
+LISTING_PITCH_SLACK = 0.1
 BOX_PAD = " "   # a padded \colorbox's \fboxsep, highlighted (a no-break space: the box never breaks)
 
 
@@ -311,8 +316,16 @@ class ParagraphsMixin(LinesMixin):
         last = par.last
         if line.bullet or abs(line.size - par.size) > 0.5:
             return None
-        if is_mono(line.content) or is_mono(last.content) or line.code_number or last.code_number:
-            return None  # code (and its line numbers): every line is its own paragraph
+        if line.code_number or last.code_number:
+            return None  # (a listing's line numbers: each a paragraph of its own)
+        if is_mono(line.content) and (is_code(par.first.content) or self.opens_listing(line)) or \
+                is_mono(last.content) and is_code(par.first.content):
+            # Code: every line is its own paragraph. A prose paragraph's line that is all
+            # \texttt or \url - an identifier, an address, wrapped onto a line of their own - is
+            # the paragraph's like any other, as the wrap tests below say ('insertion_sort(int
+            # *a, size_t n)' under '...in the function', a bulletless box of its own; while a
+            # `Run:\\ \texttt{make}` stays apart: 'make' would have fitted above).
+            return None
         if leader_line(line) or ends_in_leader(last):
             # A leader's glue fills its row to the measure: TeX ended the row there, so a row of
             # dots under it is another line, not a wrap (three \dotline rows ran on as one
@@ -429,6 +442,20 @@ class ParagraphsMixin(LinesMixin):
         if right and (len(par.lines) > 1 or not par.bullet and line.main.color == last.main.color):
             return "right"  # (a TOC section and its first subsection may end together by chance)
         return None
+
+    def opens_listing(self, line: Line) -> bool:
+        """Is the monospaced `line` a listing's first line: the line under it, one pitch below
+        and starting at its left edge or indented from it, monospaced too? A listing set under
+        prose whose last line runs to the measure meets every test of a wrap; an identifier or
+        URL that wrapped onto a line of its own is followed by the paragraph's prose, the next
+        item or nothing."""
+        below = [l for l in self.all_lines if l.baseline > line.baseline + 0.5 * line.size and l.content
+                 and l.rect.x0 < line.rect.x1 and line.rect.x0 < l.rect.x1]
+        if not below:
+            return False
+        under = min(below, key=lambda l: l.baseline)
+        return under.bullet is None and is_mono(under.content) and abs(under.size - line.size) <= 0.5 \
+            and under.baseline - line.baseline <= 1.45 * line.size and under.x0 >= line.x0 - 1.5
 
     def hand_broken(self, par: Paragraph, pitch: float, col_right: float) -> bool:
         """Is `par` in a run of lines broken by hand (a verse, a tabular's `l` column, an
@@ -634,8 +661,15 @@ class ParagraphsMixin(LinesMixin):
             """(a listing on a column grid in a proportional face, as Bera Sans's 1.45 em lines)"""
             return any(s.grid is not None for s in p.spans) and any(s.grid is not None for s in last.spans)
         if code:
-            # Code block: indentation varies freely, lines follow at normal pitch.
-            return par.rect.x0 >= box_rect.x0 - 1.5 and gap <= (1.5 if grid_code(par) else 1.35) * par.size
+            # Code block: indentation varies freely, lines follow at normal pitch - or at the
+            # listing's own, when a scaled face sets its glyphs small on the text's baselines
+            # (beramono scaled=0.8: 13.55 pt lines of 8.73 pt glyphs, 1.55 em; fontspec's
+            # Scale=MatchLowercase DejaVu Sans Mono, 1.68 em: one box per line, its indentation
+            # lost). A line starting right of the box is another column's (a \texttt in the
+            # column beside a listing's).
+            if not (box_rect.x0 - 1.5 <= par.rect.x0 < box_rect.x1):
+                return False
+            return gap <= (1.5 if grid_code(par) else 1.35) * par.size or self.at_listing_pitch(par, gap)
         if par.align == "center":
             if abs(par.rect.cx - box_rect.cx) > 2:
                 return False
@@ -658,6 +692,23 @@ class ParagraphsMixin(LinesMixin):
                 return False
         between = Rect(box_rect.x0, last.last.baseline + 0.1, box_rect.x1, par.first.baseline - par.size)
         return not any(b.rect.intersects(between) for b in blockers)
+
+    def at_listing_pitch(self, par: Paragraph, gap: float) -> bool:
+        """Is `gap`, at most LISTING_PITCH_EM, the step between a code line of `par`'s size and
+        the next one under it twice or more on the page, this gap's own among them (a listing's
+        \\baselineskip)? Two listings one under the other stand further apart (the \\topsep
+        between them), and a step seen once is only this gap's own."""
+        if gap > LISTING_PITCH_EM * par.size:
+            return False
+        code = sorted((l for l in self.all_lines if l.bullet is None and l.content and abs(l.size - par.size) <= 0.5
+                       and is_code(l.content)), key=lambda l: l.baseline)
+        steps = 0
+        for i, a in enumerate(code):
+            b = next((b for b in code[i + 1:] if b.baseline > a.baseline + 0.5 * a.size
+                      and b.rect.x0 < a.rect.x1 and a.rect.x0 < b.rect.x1), None)
+            if b is not None and abs(b.baseline - a.baseline - gap) <= LISTING_PITCH_SLACK:
+                steps += 1
+        return steps >= 2
 
     def printed_over(self, par: Paragraph) -> bool:
         """Whether a word of the paragraph covers a word of a line not its own (`prints_over`)."""

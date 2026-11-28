@@ -195,7 +195,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   mono listing on columns wider than its glyphs (listings' columns=fixed: 0.6 em over CMTT's
   0.525) carries its block's column `pitch` (`classify_text.wide_columns`, `WIDE_COLUMNS`); a
   line's baseline is the one most of its letters stand on (`Line.main`); code lines are never
-  formulas.
+  formulas. A prose line wrapped onto all-\texttt/\url words keeps them (only a code paragraph or
+  a listing's first line, `opens_listing`, refuses); a code box takes only lines starting within
+  its width, 1.35 em or its listing's own pitch apart (`at_listing_pitch`: scaled mono, 1.55 em).
 - `image`: figure regions (TikZ, plots, raster images with their labels) as pictures. A bare
   `\includegraphics` keeps the author's file byte for byte when it decodes identically
   (`classify.bare_image`, `render.image_file`). A chart's tick rows and centred titles belong to its
