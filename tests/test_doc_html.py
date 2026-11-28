@@ -17,7 +17,7 @@ from html.parser import HTMLParser
 
 import pytest
 
-from beamer2slides import doc_ir
+from beamer2slides import doc_ir, doc_merge
 from beamer2slides.doc_ir import Block, Ir
 from beamer2slides.typing_compat import override
 
@@ -173,6 +173,19 @@ def test_words_under_nothing_known_are_still_refused() -> None:
     assert doc_ir.from_html("<ul><it>typo</li></ul>").get("stray") == ["typo"]
     assert doc_ir.from_html("<table><tr>between cells<td>x</td></tr></table>").get("stray") \
         == ["between cells"]
+
+
+@pytest.mark.parametrize("said, read_as", [
+    ("red", "#ff0000"), ("#A00", "#aa0000"), ("#CC0000", "#cc0000"),
+    ("rgb(170, 0, 17)", "#aa0011"), ("rebeccapurple", None), ("rgb(300,0,0)", None),
+    ("var(--accent)", None)])
+def test_a_colour_is_read_as_the_document_says_it_or_not_at_all(said: str, read_as: str | None) -> None:
+    # `color:red` used to reach the planner as the hex digits "re", "d" and "": a
+    # ValueError in the middle of a sync.
+    block, = read(f'<p data-shading="{said}"><span style="color:{said};background-color:{said}">x</span></p>')["blocks"]
+    run, = runs_of(block)
+    assert (run.get("color"), run.get("highlight"), block.get("shading")) == (read_as,) * 3
+    doc_merge.plan({"blocks": []}, doc_ir.key_blocks({"blocks": [block]}), {"blocks": []})
 
 
 # ---------------------------------------------------------------- no character goes

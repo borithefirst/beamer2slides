@@ -2418,9 +2418,11 @@ def _span_style(style: str) -> Style:
     out: Style = {}
     for key, value in _css(style):
         if key == "color":
-            out["color"] = value
+            if (colour := _colour(value)) is not None:
+                out["color"] = colour
         elif key == "background-color":
-            out["highlight"] = value
+            if (colour := _colour(value)) is not None:
+                out["highlight"] = colour
         elif key == "font-family":
             # Read as written: one name, no fallback list (`_run_html` says why).
             out["font"] = value.strip("'\"")
@@ -2429,6 +2431,39 @@ def _span_style(style: str) -> Style:
             if size:
                 out["fontsize"] = size
     return out
+
+
+#: The colour names of HTML 4, and orange: what a person types instead of a number.
+_COLOURS: Final[dict[str, str]] = {
+    "black": "#000000", "silver": "#c0c0c0", "gray": "#808080", "grey": "#808080",
+    "white": "#ffffff", "maroon": "#800000", "red": "#ff0000", "purple": "#800080",
+    "fuchsia": "#ff00ff", "green": "#008000", "lime": "#00ff00", "olive": "#808000",
+    "yellow": "#ffff00", "navy": "#000080", "blue": "#0000ff", "teal": "#008080",
+    "aqua": "#00ffff", "orange": "#ffa500"}
+_HEX_COLOUR: Final = re.compile(r"#([0-9a-f]{3}|[0-9a-f]{6})$")
+_RGB_COLOUR: Final = re.compile(r"rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$")
+
+
+def _colour(value: str) -> str | None:
+    """A colour the file says, as the `#rrggbb` the document says it back in.
+
+    The dialect writes that and nothing else; a person writes `red`, `#a00` and
+    `rgb(170, 0, 0)` too, and until this read them `doc_merge._rgb` took the first six
+    characters of whatever stood there for hex digits - `color:red` in a file ended a
+    sync in a ValueError. One this cannot read is markup outside the dialect, as a length
+    in an unknown unit is: no colour at all, never a guess.
+    """
+    said = value.strip().lower()
+    if (named := _COLOURS.get(said)) is not None:
+        return named
+    if match := _HEX_COLOUR.match(said):
+        digits = match.group(1)
+        return "#" + (digits if len(digits) == 6 else "".join(d * 2 for d in digits))
+    if match := _RGB_COLOUR.match(said):
+        parts = [int(part) for part in match.groups()]
+        if all(part <= 255 for part in parts):
+            return "#" + "".join(f"{part:02x}" for part in parts)
+    return None
 
 
 def _paragraph_of(attr: Mapping[str, str | None]) -> Measures:
@@ -2451,7 +2486,7 @@ def _paragraph_of(attr: Mapping[str, str | None]) -> Measures:
             value: MeasureValue | None
             match measure:
                 case "shading":
-                    value = said
+                    value = _colour(said)
                 case "border_top" | "border_bottom" | "border_left" | "border_right":
                     value = _border_text(said)
                 case "page_break" | "keep_with_next":
