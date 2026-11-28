@@ -147,6 +147,78 @@ def test_a_hyphen_ending_a_line_is_a_hyphen(backend: PdfBackend) -> None:
         doc.close()
 
 
+def math_extension_pdf() -> bytes:
+    """A page of a CMEX10 subset as pdfTeX embeds it, rebuilt as a TrueType: code 0 parenleftbig
+    (458/1000 em), code 0x70 radicalbig (1000/1000 em, its ink to 1020), neither with Unicode;
+    code 0x41 an 'A' of the ToUnicode (500/1000 em, its ink to 700, an italic f's overhang)."""
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+    from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
+
+    from beamer2slides.devtools import render_torture_text as T
+
+    def ink(x0: int, y0: int, x1: int, y1: int) -> object:
+        pen = TTGlyphPen(None)
+        pen.moveTo((x0, y0))
+        pen.lineTo((x0, y1))
+        pen.lineTo((x1, y1))
+        pen.lineTo((x1, y0))
+        pen.closePath()
+        return pen.glyph()
+
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder([".notdef", "parenleftbig", "radicalbig", "A"])
+    fb.setupCharacterMap({})
+    fb.setupGlyf({".notdef": ink(0, 0, 100, 100), "parenleftbig": ink(100, -1000, 400, 40),
+                  "radicalbig": ink(110, -1160, 1020, 40), "A": ink(50, 0, 700, 700)})
+    fb.setupHorizontalMetrics({".notdef": (500, 0), "parenleftbig": (458, 100), "radicalbig": (1000, 110),
+                               "A": (500, 50)})
+    fb.setupHorizontalHeader(ascent=800, descent=-200)
+    fb.setupPost()
+    symbolic = CmapSubtable.newSubtable(4)  # (3, 0): a symbolic font's codes at 0xF000 + code
+    symbolic.platformID, symbolic.platEncID, symbolic.language = 3, 0, 0
+    symbolic.cmap = {0xF000: "parenleftbig", 0xF041: "A", 0xF070: "radicalbig"}
+    fb.font["cmap"].tables = [symbolic]
+    buf = io.BytesIO()
+    fb.font.save(buf)
+    data = buf.getvalue()
+    widths = b" ".join([b"458"] + [b"0"] * 64 + [b"500"] + [b"0"] * 46 + [b"1000"])
+    font = (b"<< /Type /Font /Subtype /TrueType /BaseFont /ABCDEF+CMEX10 /FirstChar 0 /LastChar 112"
+            b" /Widths [%s] /Encoding << /Differences [0 /parenleftbig 65 /A 112 /radicalbig] >>"
+            b" /FontDescriptor @1@ /ToUnicode @3@ >>" % widths)
+    desc = (b"<< /Type /FontDescriptor /FontName /ABCDEF+CMEX10 /Flags 4 /FontBBox [-24 -2960 1454 772]"
+            b" /ItalicAngle 0 /Ascent 40 /Descent -600 /CapHeight 0 /StemV 47 /FontFile2 @2@ >>")
+    program = b"<< /Length %d /Length1 %d >>\nstream\n" % (len(data), len(data)) + data + b"\nendstream"
+    cmap = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /T def"
+            b" 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <41> <0041> endbfchar"
+            b" endcmap CMapName currentdict /CMap defineresource pop end end")
+    to_unicode = b"<< /Length %d >>\nstream\n" % len(cmap) + cmap + b"\nendstream"
+    spec = T.FontSpec(name="cmex", kind="truetype", objects=[font, desc, program, to_unicode],
+                      codes=[0, 0x41, 0x70], two_byte=False)
+    return T.pdf_bytes(b"BT /F0 10.9091 Tf 20 100 Td <70> Tj ET BT /F0 10.9091 Tf 20 60 Td <00> Tj ET"
+                       b" BT /F0 10.9091 Tf 20 20 Td <41> Tj ET", [spec])
+
+
+def test_a_glyph_without_unicode_keeps_its_own_width(backend: PdfBackend) -> None:
+    """Where a glyph's ink reaches its loose box's edge, its advance is the font's width
+    (FPDFFont_GetGlyphWidth), which takes a Unicode value and looks the code up again. A glyph with
+    no Unicode is reported by its code (CMEX's radicalbig 0x70), no Unicode the font maps back: the
+    miss was code 0's width, parenleftbig's 4.996 pt for an 11.13 pt radical, whose overbar then
+    stood 6 pt off its end as a figure of its own (a Boadilla block lost its panel and formula).
+    It keeps its loose box; a glyph with Unicode still takes the font's width."""
+    doc = backend.open(math_extension_pdf())
+    try:
+        size = 10.9091
+        radical, paren, letter = sorted(doc[0].chars(), key=lambda c: c.origin[1])
+        assert (radical.c, radical.font, paren.c, letter.c) == ("�", "CMEX10", "�", "A")
+        assert radical.exact_advance and radical.advance == pytest.approx(1.020 * size, abs=0.01)
+        assert radical.box[2] - radical.box[0] == pytest.approx(radical.advance)
+        assert paren.advance == pytest.approx(0.458 * size, abs=0.01)
+        assert not letter.exact_advance and letter.advance == pytest.approx(0.5 * size, abs=0.01)
+    finally:
+        doc.close()
+
+
 # Marked content as adopt's slides.sty writes it (/B2S <<...>> BDC ... EMC around an element), and
 # every way a mark can be opened: a dictionary in the stream, a name in /Properties, BMC, one that
 # names nothing (no mark: its EMC closes the enclosing one), a form inside a mark (its contents

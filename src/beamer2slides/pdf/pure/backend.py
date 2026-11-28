@@ -255,7 +255,8 @@ class Page:
             ll, lb, lr, lt = ci.loose
             advance = loose_advance = abs((lr - ll) * ux) + abs((lt - lb) * uy)
             exact = True
-            if ux > 0.999 and ci.box[2] >= lr - 0.01 and font is not None:
+            # (FPDFFont_GetGlyphWidth looks a Unicode value up: a character without one keeps its box)
+            if ux > 0.999 and ci.type != NOT_UNICODE and ci.box[2] >= lr - 0.01 and font is not None:
                 width = font.glyph_width(u, size)
                 if width > 0:
                     advance, exact = width * stretch_across(m[0], m[1], m[2], m[3]), False

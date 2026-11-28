@@ -363,9 +363,11 @@ class Page:
             info = self._font(font, tp, i, name_buf, flags)
             name, ascent, descent = info.name, info.ascent, info.descent
             text = chr(u)
+            # No Unicode for the glyph: the text page reports its character code instead
+            map_error = bool(R.FPDFText_HasUnicodeMapError(tp, i))
             if R.FPDFText_IsHyphen(tp, i):
                 text = "-"  # a hyphen ending a line: the text page reports it as U+0002
-            elif u == 0 or R.FPDFText_HasUnicodeMapError(tp, i) and name != "Type3":
+            elif u == 0 or map_error and name != "Type3":
                 text = chr(0xFFFD)  # no Unicode for the glyph (TeX math extension fonts): not its character code
             R.FPDFText_GetCharOrigin(tp, i, x, y)
             R.FPDFText_GetLooseCharBox(tp, i, loose)
@@ -378,10 +380,14 @@ class Page:
             # PDFium's loose box reaches to the advance or to the glyph's ink, whichever is
             # further (an italic f overhangs). Where the ink stops short, it is the advance;
             # otherwise the font's width for the character is (alternate glyphs aside).
+            # FPDFFont_GetGlyphWidth takes a Unicode value and looks its code up again, so a
+            # character with no Unicode keeps its loose box: its code (CMEX's radical 0x70) is no
+            # Unicode the font maps back, and the lookup's miss is code 0's width (parenleftbig,
+            # 5.0 pt for an 11.1 pt radical whose overbar then stood apart from it).
             loose_advance: float = abs((loose.right - loose.left) * ux) + abs((loose.top - loose.bottom) * uy)
             advance = loose_advance
             exact = True
-            if ux > 0.999:
+            if ux > 0.999 and not map_error:
                 R.FPDFText_GetCharBox(tp, i, tl, tr, tb, tt)
                 if tr.value >= loose.right - 0.01:
                     width = ctypes.c_float()

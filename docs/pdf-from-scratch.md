@@ -198,6 +198,11 @@ Each of these was a diff against PDFium until it was ported:
     without exactly one descendant dictionary, fails to load and its text is stock Helvetica.
     Found by editing every font dictionary of a deck the same way
     (`test_font_dictionaries_edited_deck_wide_read_as_pdfium_reads_them`).
+  - A char with no Unicode (`FPDFText_HasUnicodeMapError`, pure `NOT_UNICODE`) is reported by its
+    code, which `CharCodeFromUnicode` misses: -1, which a simple font's `GetCharWidthF` reads as
+    code 0. Both backends keep such a char's loose box as its advance and never ask
+    FPDFFont_GetGlyphWidth (CMEX's radicalbig 0x70 came out as parenleftbig's 5.0 pt instead of
+    11.1, CMSY's mapstochar as minus's 8.5; `test_a_glyph_without_unicode_keeps_its_own_width`).
   - A stroked text object (Tr 1, 2, 5, 6) has its box inflated by half the line width, in floats
     (CFX_FloatRect::Inflate). A Type 3 text object keeps the real Tr for that: only its glyphs are
     forced to fill. A Tr outside 0..7 is ignored (`SetTextRenderingModeFromInt`). Found by reading
