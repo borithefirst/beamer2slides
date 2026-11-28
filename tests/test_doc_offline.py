@@ -246,6 +246,21 @@ def test_an_item_left_deeper_than_the_list_around_it_keeps_its_level_in_the_file
     assert [b.get("level") for b in doc_ir.from_html(doc_ir.to_html(lone))["blocks"]] == [None, 1]
 
 
+def test_the_offline_tool_keeps_its_google_between_runs(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from beamer2slides.devtools import docs_offline
+    path = _file(tmp_path, SOURCE)
+    assert docs_offline.main(["push", str(path)]) == 0
+    assert "API round trip(s)" in capsys.readouterr().out
+    assert docs_offline.main(["edit", str(path), "--type", " Typed.", "--block", "paragraph:a-closing-line"]) == 0
+    assert docs_offline.main(["sync", str(path)]) == 0
+    said = capsys.readouterr().out
+    assert "docs sync: 0 block(s) from the source, 1 kept from the document" in said
+    assert "A closing line. Typed." in path.read_text(encoding="utf-8")
+    assert docs_offline.main(["show", str(path)]) == 0
+    assert "paragraph:a-closing-line" in capsys.readouterr().out
+    assert (tmp_path / docs_offline.STATE).exists()
+
+
 def _script(shape: str, *steps: tuple[tuple[fuzz_docs.Op, ...], tuple[fuzz_docs.Op, ...]]) -> fuzz_docs.Script:
     return fuzz_docs.Script(shape=shape, steps=tuple(fuzz_docs.Step(reader=r, source=s) for r, s in steps))
 
