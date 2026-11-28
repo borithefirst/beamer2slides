@@ -12,7 +12,7 @@ from .classify_model import (
     union_all,
 )
 from .classify_text import (
-    COMPOSED, FRACTION_SLASH, LABEL_SEP_EM, NBSP, THICK_SPACE_EM, WIDE_ROOM_EM, NEGATION, cjk, code_indent, code_pitch, explicit_hyphen,
+    COMPOSED, FRACTION_SLASH, LABEL_SEP_EM, NBSP, THICK_SPACE_EM, TITLE_BAND, WIDE_ROOM_EM, NEGATION, cjk, code_indent, code_pitch, explicit_hyphen,
     family_of, first_word_width, formula_groups, gap_between, glued, is_code, is_mono, last_word_width,
     line_starts, line_word_width, look, math_family, math_pieces, math_text, negate, on_columns, prime_size,
     prose_spaces, raised_mark, reading_order, script_in_script, script_of, script_size, stretched, thick_spaces,
@@ -45,6 +45,9 @@ FLUSH_RIGHT = 0.5  # pt: lone lines ending this near a line beside them end with
 # fontspec Scale, 1.68 em). Its steps agree to this many pt (TeX's \baselineskip, rounded).
 LISTING_PITCH_EM = 1.8
 LISTING_PITCH_SLACK = 0.1
+# A title in a bar is a size step above the body (`in_title_bar`): LaTeX's smallest step,
+# the 11pt class's \normalsize 10.95 to \large 12 pt, is 1.096x.
+TITLE_STEP = 1.05
 BOX_PAD = " "   # a padded \colorbox's \fboxsep, highlighted (a no-break space: the box never breaks)
 
 
@@ -609,7 +612,7 @@ class ParagraphsMixin(LinesMixin):
             par.justified = self.is_justified(par)
             if any(l.reason == "math" for l in par.lines):
                 par.reason = "math"
-            if par.size >= 1.15 * self.body and par.rect.y0 < 0.2 * self.H:
+            if par.rect.y0 < TITLE_BAND * self.H and (par.size >= 1.15 * self.body or self.in_title_bar(par, paragraphs)):
                 par.role = "title"
         titles = [p for p in paragraphs if p.role == "title"]
         for par in paragraphs:
@@ -619,6 +622,19 @@ class ParagraphsMixin(LinesMixin):
                         for t in titles):
                 par.role = "subtitle"
         return paragraphs
+
+    def in_title_bar(self, par: Paragraph, paragraphs: list[Paragraph]) -> bool:
+        """A paragraph a size step above the body (`TITLE_STEP`), no list item, inside a filled
+        bar drawn across the page's top within `TITLE_BAND`, and the bar's largest words: the
+        frame title of a theme that draws it in its own bar. metropolis sets the title \\large,
+        which at the 11pt class is 11.96 pt over a 10.9 pt body, 1.097x: under the 1.15x the
+        title gate asks of a title standing on the page, so every frame title of
+        09_metropolis_fira and the hunt's metropolis talks was body text."""
+        if par.size < TITLE_STEP * self.body or par.bullet:
+            return False
+        bars = [p.bbox for p in self.panels if p.bbox.x0 <= 1 and p.bbox.y0 <= 1 and p.bbox.x1 >= self.W - 1
+                and p.bbox.y1 <= TITLE_BAND * self.H and p.bbox.contains_rect(par.rect, tol=0.5)]
+        return any(all(o.size <= par.size for o in paragraphs if bar.contains(o.rect.cx, o.rect.cy)) for bar in bars)
 
     def joins_box(self, box: list[Paragraph], par: Paragraph, blockers: list[Paragraph]) -> bool:
         last = box[-1]

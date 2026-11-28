@@ -36,7 +36,11 @@ from .classify_text import (  # noqa: F401 (callers take these from here)
 )
 from .raw_types import RawDoc, RawPage, RawSpan
 
-FRAME_COUNTER_RE =re.compile(r"^\d{1,4}( ?/ ?\d{1,4})?$")
+# A frame counter: "3", "3 / 9", or in words, "Slide 3 of 9", "Folie 3 von 9", "Diapositive 3 sur
+# 9" (the hunt's r6, a Singapore footline "Slide \insertframenumber\ of \inserttotalframenumber",
+# stayed in every slide's background: a theme text no two slides share is no layout text).
+FRAME_COUNTER_RE = re.compile(r"^(?:(?:slide|page|p\.|frame|folie|seite|diapositive|diapositiva|diapo|página|pagina)\s?)?"
+                              r"\d{1,4}(?:\s?(?:/|of|von|sur|de|di|van)\s?\d{1,4})?$", re.IGNORECASE)
 
 
 class PageClassifier(ReasonsMixin):

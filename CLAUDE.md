@@ -114,8 +114,10 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   size, `prime_size`; a glyph right after a script gets U+200A hair spaces for Slides' short
   advance there, `script_space`, `script_tail`, added spaces read as nothing) and Unicode,
   links, code. Frame titles use the layout's TITLE placeholder (the body size counts the top
-  `TITLE_BAND` of a page only when nothing else has words, `classify_text.body_size`: a diagram
-  page's letters are mostly its title's). Hanging labels are `label<TAB>text`.
+  `TITLE_BAND` of a page only when nothing else has words, repeated words before it,
+  `classify_text.body_size`: a diagram page's letters are mostly its title's; a title is 1.15x
+  the body, or a size step, 1.05x, as the largest words of a full-width bar at the page top,
+  `in_title_bar`: metropolis at 11pt). Hanging labels are `label<TAB>text`.
   RTL (Hebrew/Arabic) is turned into logical order (`bidi.py`) and written `RIGHT_TO_LEFT` with
   mirrored alignment: a line is read whole (`classify.read_lines`, `bidi.logical_line`: the logical
   text whose UAX#9 display is the page, LRM/RLM where needed, the page's direction for mixed
@@ -330,7 +332,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   diagram's labelled boxes' corners meet no words, `labelled_boxes`: a box row under a paragraph
   stays native; a diagram made an overlay is refusal `at_words`).
 - Theme: the most common background goes on the master, shared decoration onto layout pictures,
-  layouts' placeholders get the deck's title/body style, frame counters become per-slide text.
+  layouts' placeholders get the deck's title/body style, frame counters ("3 / 9", "Slide 3 of
+  9", `FRAME_COUNTER_RE`) become per-slide text.
   Words on different theme artwork or logo boxes are different lines (`artwork_of`); footline
   boxes beside band artwork are theme; runs of words repeated whole at one place in the header
   or footer band on half the frames are the deck's furniture, theme whatever their size

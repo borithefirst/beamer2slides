@@ -1253,7 +1253,11 @@ def body_size(raw: RawDoc) -> float:
     size gate measured against it (tick labels belong to their chart) failed on 11 pt ticks.
     Nor the frame titles, the words in the top `TITLE_BAND` of a page, while there are words
     below it: in a deck of diagrams with titles the titles outweighed the boxes' short labels,
-    the body came out the titles' size, and no frame had a title."""
+    the body came out the titles' size, and no frame had a title. Where every word below the
+    titles repeats, the repeated words stand for the body before the titles do: a deck whose
+    frames say one sentence under different titles (the hunt's r_deftitle, "Backfill skips
+    rows." under three titles) measured its 14.35 pt titles against themselves, and none was a
+    title; against the 10.9 pt sentence they are 1.32x."""
     def key(s: RawSpan) -> tuple[str, int, int, float]:
         return s["text"].strip(), round(s["bbox"][0]), round(s["bbox"][1]), round(s["size"], 1)
     frames_of: dict[tuple[str, int, int, float], set[str | None]] = {}
@@ -1270,7 +1274,7 @@ def body_size(raw: RawDoc) -> float:
                 repeated = frames >= 3 and len(frames_of[key(s)]) >= max(3, 0.5 * frames)
                 top = s["bbox"][1] < TITLE_BAND * page["size"][1]
                 (furniture if repeated else titles if top else counts)[round(s["size"], 1)] += len(s["text"].strip())
-    counts = counts or titles or furniture
+    counts = counts or furniture or titles
     return counts.most_common(1)[0][0] if counts else 10.0
 
 
