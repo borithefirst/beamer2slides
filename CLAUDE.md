@@ -239,7 +239,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   and the table does not grow over its caption; classify cuts a spanning chunk at word gaps when it
   lines up with the other rows. Rules wider than half the page with rows of cells between them are
   a table's, not theme decoration (`table_hairlines`); boxes stacked with a wordless gap closed
-  by uprights are two tables (`classify_graphics.stacked_boxes`). A plain table's row stands on one baseline
+  by uprights are two tables (`classify_graphics.stacked_boxes`). A monospaced cell's words are
+  one column apart (`word_space`); an icon glyph with no Unicode is a picture over its emptied cell
+  (`ReadTable`; any other U+FFFD keeps the table a picture). A plain table's row stands on one baseline
   (`one_baseline`); a lone line under a blank first cell continues the cell only when it runs on
   (`TableRows.runs_on_below`). A wrapped `p{}` cell is one cell of several
   lines (`row_lines`, `wrapped`), its column wide enough for each PDF line (`emit.wrapped_width`).
@@ -295,7 +297,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   dropped (`stacked`), a |-| bar is a short line (`bar_at_end`; `tests/test_grown_heads.py`).
 - `shape`: opaque panels such as beamer blocks (title bar + body built to survive resizing).
   Frames (`frame_of`): a fully framed box (`\fcolorbox`, tcolorbox, `frame=single`) is a panel
-  with an outline, a partial or bare frame rule shapes (`rule_frames`); `emit.grown_panels`
+  with an outline, a partial or bare frame rule shapes (`rule_frames`; the only two rules of an
+  extent around code starting where they do are frame=lines/tb, `lines_frames`, `framed_listing`,
+  never a table's: a tabular starts \tabcolsep inside them); `emit.grown_panels`
   widens a panel as far as its Slides words run past min(left pad, PDF right margin, 0.5 em), its
   frame panel with it. A `\colorbox` alone on
   its line is a panel, inside a line a highlight padded by no-break spaces.

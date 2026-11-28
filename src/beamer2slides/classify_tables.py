@@ -8,7 +8,8 @@ from typing import Literal
 from .classify_model import Fraction, Line, Rect, Span, union_all
 from .classify_state import Fill, PageState, Rule
 from .classify_text import FRACTION_SLASH, cell_runs, is_mono, justified_cells, span_runs, with_text
-from .ir import Align, Border, Column, DiagramElement, Merge, Run, TableElement, element_json
+from .fonts import font_info
+from .ir import Align, Border, Column, DiagramElement, ImageElement, Merge, Run, TableElement, element_json
 from .raw_types import RawSpan
 from .typing_compat import assert_never
 
@@ -26,6 +27,16 @@ class Ruling:
     horizontal: list[Rule]
     vertical: list[Rule]
     fills: list[Fill]
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReadTable:
+    """A native table (`TablesMixin.table_from`) and the pictures set over its cells: glyphs of
+    an icon font with no Unicode (fontawesome5's \\faTimes reads U+FFFD where its \\faCheck reads
+    '✓'), each alone in its cell, which is left empty. Refused for that one glyph, a status
+    table of words and ticks was one picture (engtalk-1)."""
+    table: TableElement
+    pictures: list[ImageElement]
 
 
 class TablesMixin(PageState):
@@ -126,9 +137,10 @@ class TablesMixin(PageState):
                     return True
         return False
 
-    def table_from(self, c: Rect, label_spans: list[Span], text_rects: list[Rect], index: int) -> TableElement | None:
+    def table_from(self, c: Rect, label_spans: list[Span], text_rects: list[Rect], index: int) -> ReadTable | None:
         """A figure cluster that is really a plain table: text framed by horizontal rules of
-        equal extent and nothing else. Returns a native table element, or None.
+        equal extent and nothing else. Returns a native table element and the pictures over its
+        cells (`ReadTable`), or None.
 
         In steps: the rules and shading that frame it (`table_ruling`); its words by row, with
         its \\multirow rows and wrapped cells (`TableRows`), and the columns their chunks fall
@@ -142,6 +154,8 @@ class TablesMixin(PageState):
         c, frame, horizontal, vertical, fills = ruling.reach, ruling.frame, ruling.horizontal, ruling.vertical, ruling.fills
         box = c.expand(0.5)
         spans = sorted((s for s in label_spans if box.contains_rect(s.rect, tol=0.5)), key=lambda s: s.baseline)
+        icons = [s for s in spans if s.info.family == "icon" and "�" in s.text]
+        spans = [s for s in spans if s not in icons]
         if not spans or any(not s.horizontal or s.font.upper().startswith("CMEX") or "�" in s.text for s in spans) or \
                 any(box.contains_rect(b, tol=0.5) for b in self.bars):  # big operators, fractions: keep the picture
             return None
@@ -149,6 +163,9 @@ class TablesMixin(PageState):
         if any(i - 1 in rows.between for i in rows.between) or numbered_listing(rows.rows):
             return None
         size = rows.size
+        if any(o.rect.x0 - 0.5 * size < s.rect.x1 and s.rect.x0 < o.rect.x1 + 0.5 * size
+               and abs(o.baseline - s.baseline) <= 0.5 * size for s in icons for o in spans):
+            return None  # (an icon beside words in its cell: Slides would set them over its picture)
         # (a cell's inline fraction: its bar is no rule of the table's)
         fractions = cell_fractions(horizontal, spans, size)
         horizontal = [h for h in horizontal if not any(h.rect is f[0] for f in fractions)]
@@ -227,7 +244,14 @@ class TablesMixin(PageState):
         # text at emit.TABLE_MIN_SHRINK (an overfull table far wider than the page), stays a
         # picture: native, it ran off the slide's edge and lost its last columns.
         from .emit import table_fits  # (emit imports this module)
-        return table if table_fits(element_json(table), self.W) else None
+        if not table_fits(element_json(table), self.W) or \
+                any(not bounds[0] <= s.rect.cx <= bounds[-1] for s in icons):
+            return None
+        # (on top of the table: a picture can join no group a table is in)
+        pictures: list[ImageElement] = [{"id": f"{table['id']}i{k}", "kind": "image", "role": "icon",
+                                         "bbox": s.rect.expand(0.5).as_list(), "spans": [s.id]}
+                                        for k, s in enumerate(icons)]
+        return ReadTable(table=table, pictures=pictures)
 
     def sides_run_on(self, frame: Rect) -> Rect:
         """frame, the extent of a group of equal rules, grown along vertical rules that run on
@@ -434,6 +458,46 @@ def one_baseline(cells: list[list[Span]]) -> bool:
     return max(bases) - min(bases) <= ROW_BASELINE_SLACK
 
 
+# How far right of its rules' left end a listing's code may start, per em of its size: fancyvrb's
+# frame=lines (and minted's) draws its rules from where the lines start (0 pt), listings'
+# frame=tb from its first column, a fixed-column glyph centred 0.05 em into it; a tabular's
+# first cell starts \tabcolsep inside its rules (6 pt: 0.55 em at 11 pt, 0.75 em at 8 pt).
+LISTING_INSET_EM = 0.25
+
+
+def framed_listing(box: Rect, inside: list[RawSpan]) -> bool:
+    """Words between two rules of one extent that are a listing's frame=lines / frame=tb, not a
+    table's \\hline or booktabs rules: code (nine tenths of the letters monospaced, or on a
+    column grid: `extract.column_grid`) starting where the rules do. (`GraphicsMixin.lines_frames`
+    asks this only of rules nothing else crosses, a mid rule or a column rule being a table's.)
+    Its code's aligned comments, two spaces or more apart, were cells: `table_hairlines` took
+    the rules for a table's and the listing became a table cut at every word gap, or one picture
+    (code-2: fancyvrb frame=lines, listings frame=tb, minted). A \\ttfamily tabular between two
+    rules keeps its cells: they start \\tabcolsep inside them."""
+    words = [s for s in inside if s["text"].strip()]
+    if not words:
+        return False
+    code = [s for s in words if font_info(s["font"]).family == "mono" or "columns" in s]
+    if sum(len(s["text"].strip()) for s in code) < 0.9 * sum(len(s["text"].strip()) for s in words):
+        return False
+    size = statistics.median(s["size"] for s in words)
+    return min(s["bbox"][0] for s in words) - box.x0 <= LISTING_INSET_EM * size
+
+
+# The widest word space between two monospaced words of a cell, per em of the table's size: a
+# monospaced face's space is one column (CMTT, Latin Modern Mono 0.525 em, DejaVu Sans Mono
+# 0.602 em). Read as half an em like proportional words, a \ttfamily cell's words were cells of
+# their own ("git" | "log") and the table a picture. Columns stand 2 \tabcolsep apart (12 pt:
+# 1.1 em at 11 pt).
+MONO_SPACE_EM = 0.65
+
+
+def word_space(a: Span, b: Span, size: float) -> float:
+    """The widest gap between a and b that is a word space in a table of `size`: half an em,
+    one column when both are monospaced (`MONO_SPACE_EM`)."""
+    return (MONO_SPACE_EM if a.info.family == "mono" and b.info.family == "mono" else 0.5) * size
+
+
 STRETCHED_GAP_EM = 2.0  # a justified line's widest word space in a walled cell (TableRows.stretched)
 
 LISTING_NUMBER = re.compile(r"\d{1,3}:")
@@ -480,7 +544,7 @@ class TableRows:
         for i, row in enumerate(rows):
             line = sorted(row, key=lambda s: s.rect.x0)
             for a, b in zip(line, line[1:]):
-                if b.rect.x0 - a.rect.x1 > 0.5 * self.size:
+                if b.rect.x0 - a.rect.x1 > word_space(a, b, self.size):
                     starts.setdefault(round(b.rect.x0 * 2) / 2, set()).add(i)
         self.column_starts: list[float] = [x for x, at in starts.items() if len(at) >= 3]
 
@@ -511,7 +575,7 @@ class TableRows:
         no column's left edge (`column_starts`) in between."""
         gap = b.rect.x0 - a.rect.x1
         return gap <= b.size and not self.ruled(a, b) and \
-            not (gap > 0.5 * self.size and any(abs(b.rect.x0 - x) <= 0.5 for x in self.column_starts))
+            not (gap > word_space(a, b, self.size) and any(abs(b.rect.x0 - x) <= 0.5 for x in self.column_starts))
 
     def walled(self, a: Span, b: Span) -> bool:
         """a and b stand in one cell of a grid ruled on both its sides (|p{}|p{}|): a vertical rule
@@ -645,7 +709,8 @@ class TableRows:
             row = [s for s in row if s not in cell]
             cells += [cell] if cell else []
         for s in sorted(row, key=lambda s: s.rect.x0):
-            if chunks and s.rect.x0 - chunks[-1][-1].rect.x1 <= 0.5 * self.size and not self.ruled(chunks[-1][-1], s):
+            if chunks and s.rect.x0 - chunks[-1][-1].rect.x1 <= word_space(chunks[-1][-1], s, self.size) \
+                    and not self.ruled(chunks[-1][-1], s):
                 chunks[-1].append(s)
             else:
                 chunks.append([s])

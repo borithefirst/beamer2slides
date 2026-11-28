@@ -353,12 +353,12 @@ class FiguresMixin(ParagraphsMixin):
         # Tables first, from their rules: clustering could merge a table with a picture beside it.
         for group in self.table_rules:
             frame = union_all(r.rect for r in group).expand(1)
-            table = self.table_from(frame, label_spans, text_rects, len(out))
-            if table:
-                out.append(table)
-                taken = set(table["spans"])
+            read = self.table_from(frame, label_spans, text_rects, len(out))
+            if read:
+                out += [read.table, *read.pictures]
+                taken = {sid for e in [read.table, *read.pictures] for sid in e["spans"]}
                 label_spans = [s for s in label_spans if s.id not in taken]
-        table_frames = [Rect.of(t["bbox"]) for t in out]
+        table_frames = [Rect.of(t["bbox"]) for t in out if t["kind"] == "table"]
         regions = [r for r in self.regions if not any(f.expand(0.5).contains_rect(r, tol=0.5) for f in table_frames)]
         if not regions:
             return out
@@ -382,9 +382,9 @@ class FiguresMixin(ParagraphsMixin):
             if any(h.expand(0.5).contains_rect(c, tol=0.5) for h in self.hole_boxes):
                 continue  # the graphic of a hole (a frame around words): in that picture already
             over_text = any(t.intersects(c) and not grazed(e, t, c) for e, t in zip(text_elements, text_rects))
-            table = None if over_text or not self.fill_grid(c) else self.table_from(c, label_spans, text_rects, len(out))
-            if table:
-                out.append(table)  # shaded cells edge to edge: a table, not a diagram of boxes
+            read = None if over_text or not self.fill_grid(c) else self.table_from(c, label_spans, text_rects, len(out))
+            if read:
+                out += [read.table, *read.pictures]  # shaded cells edge to edge: a table, not a diagram of boxes
                 continue
             drafted = DiagramRefusal(box=c, reason="over_text", detail="") if over_text \
                 else self.diagram_from(c, label_spans, len(out))
@@ -414,9 +414,9 @@ class FiguresMixin(ParagraphsMixin):
                 continue
             if over_text:
                 continue
-            table = self.table_from(c, label_spans, text_rects, len(out))
-            if table:
-                out.append(table)
+            read = self.table_from(c, label_spans, text_rects, len(out))
+            if read:
+                out += [read.table, *read.pictures]
                 continue
             if diagram:
                 # (its pictures first: a sync creates them before the diagram groups them)

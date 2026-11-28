@@ -13,7 +13,7 @@ from .classify_model import (
 )
 from .classify_shapes import HEAD_ORDER, head_shape
 from .classify_state import BareFrame, Frame, Panel, PathKey, Rule
-from .classify_tables import TablesMixin
+from .classify_tables import TablesMixin, framed_listing
 from .fonts import font_info
 from .ir import Element, ShapeElement, ShapeKind
 from .raw_types import RawColor, RawDrawing, RawPage, RawSpan
@@ -563,6 +563,7 @@ class GraphicsMixin(TablesMixin):
                 self.frames[d["id"]] = frame
                 self.frame_ids |= set(frame.ids)
         self.bare_frames = self.rule_frames([d for d in out if d["id"] not in self.frame_ids], spans)
+        self.bare_frames += self.lines_frames([d for d in out if d["id"] not in self.frame_ids], spans)
         return [d for d in out if d["id"] not in self.frame_ids], tiles_of
 
     def rule_frames(self, drawings: list[RawDrawing], spans: list[tuple[Rect, RawSpan]]) -> list[BareFrame]:
@@ -606,6 +607,36 @@ class GraphicsMixin(TablesMixin):
             if frame is None:
                 continue
             out.append(BareFrame(bbox=box, frame=frame, id=group[0]["id"]))
+            self.frame_ids |= set(frame.ids)
+        return out
+
+    def lines_frames(self, drawings: list[RawDrawing], spans: list[tuple[Rect, RawSpan]]) -> list[BareFrame]:
+        """A listing's rule above and below it with nothing filled under them (fancyvrb's and
+        minted's frame=lines, listings' frame=tb): the only two horizontal rules of their extent,
+        a quarter of the page wide or more, nothing else ruled between them, code between them
+        (`classify_tables.framed_listing`). Their frame is a listing's panel, the rules rule
+        shapes, their drawings taken into `self.frame_ids`. As a table's rules (`table_hairlines`
+        on a wide one, a narrow pair always) they made the code a table cut at its word gaps,
+        or a picture."""
+        extents: dict[tuple[int, int], list[RawDrawing]] = {}
+        for d in drawings:
+            rule = self.thin_rule(d)
+            r = Rect.of(d["bbox"])
+            if rule is not None and rule[0] == "h" and r.w >= 0.25 * self.W:
+                extents.setdefault((round(r.x0), round(r.x1)), []).append(d)
+        out: list[BareFrame] = []
+        for pair in extents.values():
+            if len(pair) != 2:
+                continue  # (a table's head rule makes three)
+            box = union_all(Rect.of(d["bbox"]) for d in pair)
+            inside = [s for r, s in spans if box.contains(r.cx, r.cy)]
+            if box.h < 6 or not framed_listing(box, inside):
+                continue
+            # (every other drawing asked: a rule across the box, a column's, is a table's)
+            frame = self.frame_of(box, None, drawings, partial=True)
+            if frame is None or frame.sides != "tb":
+                continue
+            out.append(BareFrame(bbox=box, frame=frame, id=pair[0]["id"]))
             self.frame_ids |= set(frame.ids)
         return out
 
