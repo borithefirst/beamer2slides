@@ -182,3 +182,32 @@ def test_a_scaled_listing_under_another_stays_its_own_box() -> None:
     second = scaled_listing(119.45 + 27.1 + 15.5)
     boxes = text_boxes(first + second)
     assert [len(b["paragraphs"]) for b in boxes] == [3, 3], [words_of(b) for b in boxes]
+
+
+# t8/json.tex, ind.tex: verbatim listings whose next line is indented past the box built so far.
+JSON_LISTING = (
+    line(MONO, 108.81, [("{", 28.35, 34.07)])
+    + line(MONO, 122.36, [('"name":', 39.8, 79.89), ('"beamer2slides",', 85.62, 177.26)])
+    + line(MONO, 135.91, [('"version":', 39.8, 97.07), ('"0.15.1",', 102.8, 154.35)])
+    + line(MONO, 149.46, [('"tags":', 39.8, 79.89), ('["pdf",', 85.62, 125.71), ('"slides"]', 131.44, 182.98)])
+    + line(MONO, 163.01, [("}", 28.35, 34.07)])
+)
+ASSEMBLY_LISTING = (
+    line(MONO, 114.59, [("_start:", 28.35, 68.44)])
+    + line(MONO, 128.14, [("mov", 74.16, 91.35), ("eax,", 97.07, 119.98), ("1", 125.71, 131.44)])
+    + line(MONO, 141.69, [("mov", 74.16, 91.35), ("ebx,", 97.07, 119.98), ("0", 125.71, 131.44)])
+    + line(MONO, 155.24, [("int", 74.16, 91.35), ("0x80", 97.07, 119.98)])
+)
+
+
+def test_a_listing_indented_past_its_first_line_is_one_box() -> None:
+    """A JSON object opening on '{', a label then instructions 8 spaces in: the code branch's
+    right-edge test (a line starting right of the box is another column's) cut each listing
+    where its line was indented past the box so far, into 3 and 2 boxes, the indentation lost."""
+    json_boxes = text_boxes(JSON_LISTING)
+    assert len(json_boxes) == 1 and json_boxes[0].get("code"), [words_of(b) for b in json_boxes]
+    assert words_of(json_boxes[0]) == ["{", '  "name": "beamer2slides",', '  "version": "0.15.1",',
+                                       '  "tags": ["pdf", "slides"]', "}"]
+    asm = text_boxes(ASSEMBLY_LISTING)
+    assert len(asm) == 1 and asm[0].get("code"), [words_of(b) for b in asm]
+    assert words_of(asm[0])[:2] == ["_start:", "        mov eax, 1"]

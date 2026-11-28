@@ -45,6 +45,9 @@ FLUSH_RIGHT = 0.5  # pt: lone lines ending this near a line beside them end with
 # fontspec Scale, 1.68 em). Its steps agree to this many pt (TeX's \baselineskip, rounded).
 LISTING_PITCH_EM = 1.8
 LISTING_PITCH_SLACK = 0.1
+# How far right of a listing's left edge its line may start, indented (`joins_box`): 15 columns
+# of CMTT's 0.525 em; a code line in the column beside it started 13.3 em right (r_ttwrap).
+LISTING_INDENT_EM = 8.0
 # A title in a bar is a size step above the body (`in_title_bar`): LaTeX's smallest step,
 # the 11pt class's \normalsize 10.95 to \large 12 pt, is 1.096x.
 TITLE_STEP = 1.05
@@ -777,9 +780,12 @@ class ParagraphsMixin(LinesMixin):
             # listing's own, when a scaled face sets its glyphs small on the text's baselines
             # (beramono scaled=0.8: 13.55 pt lines of 8.73 pt glyphs, 1.55 em; fontspec's
             # Scale=MatchLowercase DejaVu Sans Mono, 1.68 em: one box per line, its indentation
-            # lost). A line starting right of the box is another column's (a \texttt in the
-            # column beside a listing's).
-            if not (box_rect.x0 - 1.5 <= par.rect.x0 < box_rect.x1):
+            # lost). A line starting right of the box, further than a listing indents, is another
+            # column's (a \texttt in the column beside a listing's, 13.3 em right of its left
+            # edge); within LISTING_INDENT_EM it is the listing's, indented past the lines so far
+            # (a JSON object opening on '{', a label then instructions 8 spaces in: cut there,
+            # the indentation lost).
+            if not (box_rect.x0 - 1.5 <= par.rect.x0 < max(box_rect.x1, box_rect.x0 + LISTING_INDENT_EM * par.size)):
                 return False
             return gap <= (1.5 if grid_code(par) else 1.35) * par.size or self.at_listing_pitch(par, gap)
         if par.align == "center":
