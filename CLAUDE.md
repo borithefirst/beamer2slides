@@ -106,14 +106,15 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   dingbat label always by its ink, `SetBullet.label_icon`; a box holding beamer's ▶ is a .pptx
   text shell (`emit_text.shell_route`), its other bullets their presets' own glyphs, which draw
   alike (`emit_metrics.PRESET_CHARS`, `tools/probe_shell_bullets.py`); a ball keeps its label's parentheses unless they reach its rim, `BALL_RIM`; numbers after nested
-  glyph items are literal, emit making one list per preset; a mark outlined in another colour is
-  a picture),
+  glyph items are literal, emit making one list per preset; beamer's right-aligned numbers are
+  placed by their right edge, "10." among "9." (`classify_paragraphs.numbers_flush`); a mark
+  outlined in another colour is a picture),
   inline math as runs with scripts (down from 0.10 em, up from 0.12 em, beside \tiny words 0.85-0.95
   of their size raised 0.3 em, `script_of`; raised rings and asterisks
   become `°`/`*` at line size, primes ′ ″ unscripted too, `unscripted_mark`, a script's own at its
   size, `prime_size`; a glyph right after a script gets U+200A hair spaces for Slides' short
   advance there, `script_space`, `script_tail`, added spaces read as nothing) and Unicode,
-  links, code. Frame titles use the layout's TITLE placeholder (the body size counts the top
+  links (a \url wrapped after its '/' joins with no space, `link_continues`), code. Frame titles use the layout's TITLE placeholder (the body size counts the top
   `TITLE_BAND` of a page only when nothing else has words, repeated words before it,
   `classify_text.body_size`: a diagram page's letters are mostly its title's; a title is 1.15x
   the body, or a size step, 1.05x, as the largest words of a full-width bar at the page top,

@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, replace
 
 from .classify_model import (
-    ACCENTS, HOLE_PAD, Line, Paragraph, Rect, Span, column_x0, extension_font, ir_bullet, new_paragraph, reads_rtl,
+    ACCENTS, HOLE_PAD, Line, LineBullet, Paragraph, Rect, Span, column_x0, extension_font, ir_bullet, new_paragraph, reads_rtl,
     union_all,
 )
 from .classify_text import (
@@ -48,6 +48,11 @@ LISTING_PITCH_SLACK = 0.1
 # A title in a bar is a size step above the body (`in_title_bar`): LaTeX's smallest step,
 # the 11pt class's \normalsize 10.95 to \large 12 pt, is 1.096x.
 TITLE_STEP = 1.05
+# Beamer sets an item's label right-aligned in its \labelwidth: "10." spans 31.98..44.70 where
+# "9." spans 36.96..44.70 (a 12-item enumerate). Number labels ending this near each other
+# stand at one place (`numbers_flush`).
+NUMBER_FLUSH = 0.6  # pt
+ADDRESS_MARKS = "/:.@?=&#"  # what an address has and a word does not (`link_continues`)
 BOX_PAD = " "   # a padded \colorbox's \fboxsep, highlighted (a no-break space: the box never breaks)
 
 
@@ -66,6 +71,31 @@ def code_edges_width(spans: list[Span], size: float) -> float:
     all its edges or none, so that the code words on it stand alike."""
     gaps = [gap_between(a, b) / size for a, b in zip(spans, spans[1:]) if code_edge(a, b)]
     return sum(edge_width(edge_fill(g)) for g in gaps if WORD_GAP_MIN_EM < g < QUAD_EM)
+
+
+def numbers_flush(a: LineBullet | None, b: LineBullet | None) -> bool:
+    """Are `a` and `b` number bullets whose labels end together (NUMBER_FLUSH)? A list's numbers
+    are right-aligned: a number of more digits starts further left, and its item is the list's
+    all the same. By its left edge "10." was 5 pt left of the list's box, a box of its own that
+    Slides numbered from 1 again, and every number on the slide became literal text
+    (`classify.literal_list_numbers`); by it, 10-12 were the list's outer level and 1-9 nested."""
+    return a is not None and b is not None and a["kind"] == "number" and b["kind"] == "number" \
+        and abs(a["bbox"][2] - b["bbox"][2]) <= NUMBER_FLUSH
+
+
+def link_continues(prev: Span, span: Span, tail: str, text: str) -> bool:
+    """Does `span`, first on its line, carry on the address `prev` ended the line before on - both
+    one link's, and the last word of `tail` (the runs so far) joined to the first of `text` an
+    address's piece of its target (ADDRESS_MARKS)? hyperref's \\url breaks after a '/' with no
+    hyphen, and a space there wrote 'https://github.com/example-organisation/ some-repository/...'
+    (its link still whole). An \\href's words keep their spaces, even ones its address spells
+    ('read' 'paper' of .../readpaper), as a wrapped \\texttt sentence does."""
+    words, heads = tail.split(), text.split()
+    link = span.link
+    if link is None or prev.link != link or tail != tail.rstrip() or text != text.lstrip() or not words or not heads:
+        return False
+    joined = words[-1] + heads[0]
+    return joined in link and any(c in ADDRESS_MARKS for c in joined)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -768,7 +798,9 @@ class ParagraphsMixin(LinesMixin):
             x = min(par.rect.x0, par.bullet["bbox"][0]) if par.bullet else par.rect.x0
             tabbed = par.first.tab is not None and any(abs(p.first.tab.rect.x0 - par.first.tab.rect.x0) <= 0.6
                                                         for p in box if p.first.tab is not None)
-            if not tabbed and not (box_rect.x0 - 1.5 <= x <= max(p.x0 for p in box) + 2 * par.size):
+            # (a number of more digits, right-aligned with the list's: numbers_flush)
+            flush = any(numbers_flush(p.bullet, par.bullet) for p in box)
+            if not tabbed and not flush and not (box_rect.x0 - 1.5 <= x <= max(p.x0 for p in box) + 2 * par.size):
                 return False
             if not (par.rect.x0 < box_rect.x1 and box_rect.x0 < par.rect.x1):
                 return False
@@ -818,16 +850,21 @@ class ParagraphsMixin(LinesMixin):
             # edge stands in from the list's)
             rtl = all(reads_rtl(p.first) for p in box)
 
-            def start(bbox: list[float]) -> float:
-                return -Rect.of(bbox).x1 if rtl else Rect.of(bbox).x0
-            xs = sorted({round(start(p.bullet["bbox"]), 0) for p in box if p.bullet})
+            def start(b: LineBullet) -> float:
+                if rtl:
+                    return -Rect.of(b["bbox"]).x1
+                # (a right-aligned number of more digits stands where its list's shorter ones
+                # start, as a glyph item beside them does: numbers_flush)
+                return max(q.bullet["bbox"][0] for q in box if q.bullet is not None and numbers_flush(q.bullet, b)) \
+                    if b["kind"] == "number" else b["bbox"][0]
+            xs = sorted({round(start(p.bullet), 0) for p in box if p.bullet})
             levels: list[float] = []
             for x in xs:
                 if not levels or x - levels[-1] > 2:
                     levels.append(x)
             for p in box:
                 if p.bullet:
-                    bx = start(p.bullet["bbox"])
+                    bx = start(p.bullet)
                     p.level = min(range(len(levels)), key=lambda i: abs(levels[i] - bx))
         return boxes
 
@@ -1013,7 +1050,9 @@ class ParagraphsMixin(LinesMixin):
                     gap = 0.0
                     if si == 0:
                         tail = runs[-1]["text"]
-                        if len(tail) >= 2 and tail.endswith("-") and tail[-2].isalpha() and text[:1].islower() \
+                        if link_continues(prev, span, tail, text):
+                            sep = ""  # a \url broken after its '/': one address, as its link says
+                        elif len(tail) >= 2 and tail.endswith("-") and tail[-2].isalpha() and text[:1].islower() \
                                 and not explicit_hyphen(tail):
                             runs[-1]["text"] = tail[:-1]  # TeX hyphenation at a line break
                             sep = ""
