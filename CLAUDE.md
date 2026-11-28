@@ -171,7 +171,8 @@ after a sentence, a script or a formula letter is U+2008 + space where the line 
 `wide_gap`/`widens_after`/`widened`, read back as one space by `inverse.latex_escape`; the
 prose space at an edge of inline code gets U+2006s before it, `mono_edges.edge_fill`; emit keeps
 a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_text.within_budget`); OT1 accents compose (`compose_accents`), `\not`
-  negates (`negate`). Every text range emit writes is UTF-16 (`emit.u16`: astral math letters). A
+  negates (`negate`; its slash over the relation is no overprint, `graphic_holes`, nor \notin's /
+  over ∈: ∉, ≇). Every text range emit writes is UTF-16 (`emit.u16`: astral math letters). A
   run inside a sentence keeps its paragraph's size (`emit.in_sentence`); leader dots and ellipses
   never set `shape_ratio`; a line of spaced dots is a leader (`classify_lines.leader_item`), never
   joined to the next, its run's dot `pitch` met by Slides' measured one
@@ -214,7 +215,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   words it only grazes; a stroked arrow head reaches its mitred point (`miter_reach`); ulem chains
   are underlines, and a lone hairline under words stays in the background; overlapped pieces are
   one symbol (`compose_symbols`); an accent over a Greek letter is a hole (`accent_beside`);
-  adjacent holes are one; icons are never formulas; an item's formula wrapped alone is the item's
+  adjacent holes are one; icons are never formulas; a bulleted or labelled line is no display
+  however mathy (`math_kind`: `\item $n = 10$`, "2: while lo ≤ hi do"); an item's formula wrapped alone is the item's
   (`wrapped_formula`) but its own paragraph (`wrapped_formulas_apart`), one hole when it has no
   prose and holds symbols Slides was never measured on (`unmeasured_symbols`; an operator
   written in its measured face, `fonts.written_advance`, is measured, as in `guessed_chars`); a long arrow

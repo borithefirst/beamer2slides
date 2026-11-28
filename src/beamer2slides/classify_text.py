@@ -194,6 +194,9 @@ COMPOSED = {("−", "−"): "−", ("=", "="): "=", ("−", "→"): "⟶", ("−
             ("⟵", "−"): "⟵", ("⟵", "→"): "⟷", ("←", "→"): "⟷", ("←", "⟶"): "⟷",
             ("=", "⇒"): "⟹", ("=", "⟹"): "⟹", ("⇐", "="): "⟸", ("⟸", "="): "⟸", ("⟸", "⇒"): "⟺",
             ("⇐", "⇒"): "⟺", ("⇐", "⟹"): "⟺", ("∼", "="): "≅", ("=", "∼"): "≅",
+            # \notin: CMMI's / laid over CMSY's ∈; \not\cong: the slash takes the ∼ (negate),
+            # then the = under it
+            ("∈", "/"): "∉", ("/", "∈"): "∉", ("≁", "="): "≇", ("=", "≁"): "≇",
             # \mapsto and \longmapsto: the \mapstochar bar, which PDFium names ↦, before an arrow;
             # \hookrightarrow / \hookleftarrow: a hook (the math italic's, so two fonts) and an arrow
             ("↦", "→"): "↦", ("↦", "−"): "⟼", ("⟼", "−"): "⟼", ("⟼", "→"): "⟼", ("↦", "⟶"): "⟼",

@@ -9,8 +9,8 @@ from .classify_model import (
     ACCENTS, SMALL_IMAGE_PT, Fraction, Line, Rect, Span, cluster_rects, extension_font, overlap, reads_rtl, union_all,
 )
 from .classify_text import (
-    BULLET_GLYPHS, DISPLAY_WORD_SHARE, ENUM_RE, EQ_NUMBER_RE, LABEL_SEP_EM, MATH_OPERATORS, OPERATOR_NAMES,
-    WORD_RE, accent_beside, bullet_shape, is_code, label_of, long_arrow_groups, math_content, prose_share,
+    BULLET_GLYPHS, COMPOSED, DISPLAY_WORD_SHARE, ENUM_RE, EQ_NUMBER_RE, LABEL_SEP_EM, MATH_OPERATORS, OPERATOR_NAMES,
+    NEGATION, WORD_RE, accent_beside, bullet_shape, is_code, label_of, long_arrow_groups, math_content, prose_share,
     script_of, unmeasured_symbols,
 )
 from .classify_figures import FiguresMixin
@@ -75,13 +75,18 @@ class ReasonsMixin(FiguresMixin):
             gap = nxt.rect.x0 - first.rect.x1
             token = first.text.strip()
             on_ball = any(ir.contains(first.rect.cx, first.rect.cy) for _, ir in self.small_images)
-            if first.info.family == "icon" and gap >= 0.25 * line.size and max(first.rect.w, first.rect.h) <= 1.6 * line.size \
+            # (the word space after an icon may open the next span: extract reads a gap of
+            # JOIN_GAP to WORD_GAP em as a space, and the change of font puts it before the
+            # words. \faExclamationTriangle advances 1.17 em, leaving 0.28 em before "Risks":
+            # " Risks" started at the icon's edge, gap 0, and the title became a picture of tofu)
+            icon_apart = gap >= 0.25 * line.size or nxt.text[:1] == " " and abs(gap) <= 0.5
+            if first.info.family == "icon" and icon_apart and max(first.rect.w, first.rect.h) <= 1.6 * line.size \
                     and token in ICON_BULLET_GLYPHS:
                 line.bullet = {"kind": "glyph", "text": ICON_BULLET_GLYPHS[token], "color": first.color,
                                "bbox": first.rect.as_list(), "label": label_of([first])}
                 line.bullet_spans = [first]
                 return
-            if first.info.family == "icon" and gap >= 0.25 * line.size and max(first.rect.w, first.rect.h) <= 1.6 * line.size:
+            if first.info.family == "icon" and icon_apart and max(first.rect.w, first.rect.h) <= 1.6 * line.size:
                 # \item[\ding{43}]: no Slides glyph, and the font's glyph stays in the background.
                 # classify turns it into a picture grouped with the item text.
                 line.bullet = {"kind": "icon", "text": "", "bbox": first.rect.as_list(), "spans": [first.id]}
@@ -504,10 +509,15 @@ class ReasonsMixin(FiguresMixin):
                 continue  # drawn over the line, not set in it (see overlay)
             groups.append((touched, g))
         # Glyphs set on top of each other on one baseline (\textcircled: a circle glyph over a
-        # letter) would come apart as text.
+        # letter) would come apart as text. Not an accent over its letter, nor TeX's \not over
+        # its relation (beamer's sans math sets \neq as CMSY's slash at the = of a CMSS span
+        # " = 0.", 3.0 pt over it: the span went into a hole, "0." with it) or a symbol whose
+        # pieces compose (\notin: CMMI's / over CMSY's ∈) - the line's runs join them (≠, ∉).
         for i, a in enumerate(spans):
             for b in spans[i + 1:]:
-                if not any(t[:1] in ACCENTS or t[-1:] in ACCENTS for t in (a.text.strip(), b.text.strip())) and \
+                ta, tb = a.text.strip(), b.text.strip()
+                if not any(t[:1] in ACCENTS or t[-1:] in ACCENTS or NEGATION in (t[:1], t[-1:]) for t in (ta, tb)) and \
+                        not {(ta[-1:], tb[:1]), (tb[-1:], ta[:1])} & COMPOSED.keys() and \
                         abs(a.baseline - b.baseline) <= 0.3 * size and \
                         min(a.rect.x1, b.rect.x1) - max(a.rect.x0, b.rect.x0) > 0.5 * min(a.rect.w, b.rect.w) > 0:
                     groups.append(([a, b], union_all([a.rect, b.rect])))
@@ -578,7 +588,12 @@ class ReasonsMixin(FiguresMixin):
             return "inline"
         if bars or tofu:
             return "complex"
-        if formula_like and not (self.continues_prose(line) or self.wrapped_formula(line)):
+        # (an item's or a labelled line's formula is no display: `\item $n = 10$`, algpseudocode's
+        # "2: while lo ≤ hi do" - 4/5 and 5/12 mathy in beamer's italic sans math - went into one
+        # picture with their bullets and numbers, a neighbour's item with them; its 2-D math still
+        # goes complex below, by its scripts, bars and big operators)
+        if formula_like and not (line.bullet or line.tab is not None or self.continues_prose(line)
+                                 or self.wrapped_formula(line)):
             return "complex"
         if any(extension_font(s.font) for s in spans):
             return "complex"  # big operators, large delimiters
