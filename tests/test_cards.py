@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from beamer2slides.classify import PageClassifier, Rect, Span, card_text, classify, new_span
+from beamer2slides.classify_text import cell_runs
 from beamer2slides.extract import extract, select_overlays
 from beamer2slides.fonts import font_info
 from beamer2slides import ir
@@ -54,6 +55,57 @@ def test_left_card_joins_wrapped_body_lines() -> None:
     assert heading["align"] == body["align"] == "left"
     assert "".join(r["text"] for r in body["runs"]) == "Personalised summaries, more languages, and a smaller model"
     assert body.get("wrap_limit") is not None and len(body["lines"]) == 2
+
+
+def cmss(text: str, x0: float, x1: float, baseline: float) -> Span:
+    """A row of a TikZ node's text in beamer's CMSS10 at 10.91 pt, `x0` to `x1`."""
+    return new_span(id=f"s{x0:.0f}-{baseline:.0f}", text=text, font="CMSS10", size=10.91, color="#000000",
+                    rect=Rect(x0, baseline - 8.2, x1, baseline + 2.7), baseline=baseline, horizontal=True,
+                    info=font_info("CMSS10"), link=None, drawn=False, visual=None)
+
+
+def card_words(node: Rect, rows: list[tuple[str, float, float, float]]) -> list[str]:
+    boxes = card_text(node, [[cmss(t, x0, x1, b)] for t, x0, x1, b in rows])
+    assert boxes is not None
+    return ["".join(r["text"] for r in p["runs"]) for b in boxes for p in b["paragraphs"]]
+
+
+def test_a_left_card_drops_tex_s_hyphens_and_keeps_compounds() -> None:
+    """A text width=2.2cm node (tikz hunt m_hyph): its paragraph is one Slides wraps again, so the
+    word TeX hyphenated at a row's end is whole ('interviews', not 'inter- views'), while a
+    compound broken at its own hyphen keeps it with no space ('self-reported',
+    'state-of-the-art')."""
+    node = Rect(28.55, 93.95, 98.18, 162.99)
+    assert card_words(node, [("Collect user", 32.18, 85.42, 105.16), ("feedback", 32.18, 71.86, 118.71),
+                             ("from surveys", 32.18, 89.59, 132.26), ("and inter-", 32.18, 76.67, 145.81),
+                             ("views", 32.18, 56.28, 159.36)]) == ["Collect user feedback from surveys and interviews"]
+    assert card_words(Rect(28.55, 151.5, 98.18, 207.0), [
+        ("Many self-", 32.18, 79.83, 163.09), ("reported", 32.18, 69.96, 176.64),
+        ("state-of-the-", 32.18, 88.41, 190.19), ("art results", 32.18, 77.49, 203.74),
+    ]) == ["Many self-reported state-of-the-art results"]
+
+
+def test_a_centred_card_keeps_its_line_breaks_and_hyphens() -> None:
+    """align=center (m_hyph's third node): a simple label, written row by row; the same rows high
+    in a taller node are a card's centred paragraph, which keeps each row (a soft break). Either
+    way TeX's hyphen stays where TeX set it."""
+    rows = [("Communicate", 228.9, 291.4, 111.94), ("improve-", 240.0, 280.2, 125.48),
+            ("ments to", 239.2, 281.0, 139.03), ("stakeholders", 229.3, 290.9, 152.58)]
+    assert card_text(Rect(225.31, 100.72, 294.94, 156.22), [[cmss(t, x0, x1, b)] for t, x0, x1, b in rows]) is None
+    assert card_words(Rect(225.31, 100.72, 294.94, 200.0), rows) == \
+        ["Communicate\x0bimprove-\x0bments to\x0bstakeholders"]
+
+
+def test_a_wrapped_cell_drops_tex_s_hyphens_and_keeps_compounds() -> None:
+    """cell_runs joins a p{} cell's lines the same way (`line_end`): it had read 'self-' +
+    'reported' as TeX's hyphenation ('selfreported') and 'COVID-' + '19' as two words."""
+    def text(lines: list[str]) -> str:
+        runs, _ = cell_runs([[cmss(t, 10, 10 + 5 * len(t), 100 + 13.5 * i)] for i, t in enumerate(lines)])
+        return "".join(r["text"] for r in runs)
+    assert text(["Prioritise issues by im-", "pact"]) == "Prioritise issues by impact"
+    assert text(["Many self-", "reported results"]) == "Many self-reported results"
+    assert text(["COVID-", "19 cases"]) == "COVID-19 cases"
+    assert text(["user", "feedback"]) == "user feedback"
 
 
 def test_gutter_between_columns() -> None:

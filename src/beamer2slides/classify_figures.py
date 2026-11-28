@@ -10,7 +10,7 @@ from typing import Literal
 
 from . import curves
 from .classify_model import (
-    HOLE_PAD, Line, Paragraph, Rect, Span, cluster_rects, extension_font, miter_reach, new_line, new_paragraph,
+    ACCENTS, HOLE_PAD, Line, Paragraph, Rect, Span, cluster_rects, extension_font, miter_reach, new_line, new_paragraph,
     overlap, polygon_shape, union_all, upright_ellipse,
 )
 from .classify_paragraphs import ParagraphsMixin
@@ -1204,10 +1204,24 @@ def text_rows(spans: Sequence[Span]) -> list[list[Span]]:
 
 
 def continues(a: Span, b: Span) -> bool:
-    """b, after a on a line, is more of a's label: on its baseline and close, or a script of it
-    or its letter."""
+    """b, after a on a line, is more of a's label: on its baseline and close, a script of it or
+    its letter, or an accent over it (or a's accent over b: `accent_over`)."""
     gap = b.rect.x0 - a.rect.x1
-    return (abs(a.baseline - b.baseline) <= 0.3 * b.size and -0.3 * b.size <= gap <= 0.5 * b.size) or scripted(a, b)
+    return (abs(a.baseline - b.baseline) <= 0.3 * b.size and -0.3 * b.size <= gap <= 0.5 * b.size) or \
+        scripted(a, b) or accent_over(a, b) or accent_over(b, a)
+
+
+def accent_over(letter: Span, accent: Span) -> bool:
+    """Is `accent` a spacing accent glyph (ACCENTS) set over the end of `letter`'s span - most of
+    its width over it, on its baseline or raised over a capital, less than an em above? An edge
+    label's $\\hat y$ is 'y' then a 'ˆ' of CMSS10 overlapping it by 4.2 pt at 10.9 pt, past
+    `continues`'s -0.3 em: two free labels, letter and accent (tikz hunt m_hat_d), where span_runs
+    composes 'ŷ' once they are one."""
+    if accent.text.strip() not in ACCENTS or letter.text.strip() in ACCENTS or not letter.text.strip():
+        return False
+    over = min(letter.rect.x1, accent.rect.x1) - max(letter.rect.x0, accent.rect.x0)
+    rise = letter.baseline - accent.baseline
+    return over > 0.5 * accent.rect.w and -0.1 * letter.size <= rise < letter.size
 
 
 def sloped_labels(nodes: list[DraftNode], sloped: Sequence[tuple[Span, RawSpan]]) -> tuple[Refusal, str] | None:

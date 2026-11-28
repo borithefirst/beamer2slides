@@ -417,6 +417,24 @@ def test_a_script_label_is_one_label_with_its_script():
     assert jnum(styles[1], "fontSize", "magnitude") <= jnum(styles[0], "fontSize", "magnitude")
 
 
+def test_an_accented_edge_label_is_one_label_with_its_accent():
+    """$\\hat y$ over an arrow between two boxes (tikz hunt m_hat_d): beamer's sans math sets the
+    'ˆ' as a CMSS10 glyph of its own over the CMSSI10 'y', 4.2 pt into it at 10.9 pt - past the
+    -0.3 em a label's next span may reach back. One label 'ŷ', not a 'y' and a lone 'ˆ'."""
+    p = Page()
+    p.draw(rect(28.55, 101.2, 85.25, 129.6), type="s", stroke="#000000", width=0.4)
+    p.draw(rect(142.0, 101.2, 198.7, 129.6), type="s", stroke="#000000", width=0.4)
+    p.draw(lines((85.25, 115.4), (142.0, 115.4)), type="s", stroke="#000000", width=0.4)
+    p.text("Model", 42.69, 118.4, w=28.38, font="CMSS10")
+    p.text("Box", 160.0, 118.4, w=17.0, font="CMSS10")
+    p.text("y", 110.68, 108.6, w=5.03, font="CMSSI10")
+    p.text("ˆ", 111.49, 108.6, w=5.46, font="CMSS10")
+    body_text(p)
+    [d] = diagrams(elements(p))
+    labels = [run_texts(runs) for n in d["nodes"] if n["shape"] is None for runs in n["paragraphs"]]
+    assert labels == ["\u0177"]  # (ŷ)
+
+
 def test_a_superscript_label_is_on_its_letter_s_line():
     """x^2 over an edge: the raised 2 is on the x's line (read on its own baseline, it was a line
     of its own above the x)."""

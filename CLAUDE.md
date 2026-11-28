@@ -292,7 +292,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
 - `diagram`: node/line/arrow clusters as grouped shapes, connectors and labels (`diagram_from`).
   It refuses (the drawing stays a picture) when a node holds other text, or nodes cross (a badge
   under `BADGE_SHARE` of a box on its corner does not cross) (simple math and scripts are runs,
-  as in cells; a script is on its letter's line, `classify_figures.text_rows`/`scripted`). What
+  as in cells; a script is on its letter's line, `classify_figures.text_rows`/`scripted`; a free
+  label's accent glyph over its letter is that label's, `accent_over`; a left card's or a wrapped
+  cell's rows drop TeX's hyphens and keep a compound's, `classify_text.line_end`). What
   a box holds that no shape says (a logo or photo, vector art under `ART_SHARE` of it, an
   icon-font glyph, a big operator, fraction or radical; an icon on an arrow) is a picture the
   diagram holds: an image `anchor`ed to the diagram, written before it (`diagram.pictures`),

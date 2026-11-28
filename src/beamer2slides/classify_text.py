@@ -15,6 +15,7 @@ from .ir import BulletShape, CardBox, Family, Label, Script
 from .ir import Paragraph as ParagraphJson
 from .ir import Run
 from .raw_types import RawDoc, RawDrawing, RawSpan
+from .typing_compat import assert_never
 
 
 # Operator names set upright inside formulas (\min, \lim, \log, \operatorname{Var}): words of a
@@ -746,11 +747,17 @@ def cell_runs(lines: list[list[Span]]) -> tuple[list[Run], list[int]]:
         more = span_runs(spans)
         if runs and more:
             tail, head = runs[-1]["text"], more[0]["text"].lstrip()
-            if len(tail) >= 2 and tail.endswith("-") and tail[-2].isalpha() and head[:1].islower():
-                runs[-1] = with_text(runs[-1], tail[:-1])
-                more[0] = with_text(more[0], head)
-            else:
-                more[0] = with_text(more[0], " " + head)
+            match line_end(tail, head):
+                case "hyphenation":
+                    runs[-1] = with_text(runs[-1], tail.rstrip()[:-1])
+                    more[0] = with_text(more[0], head)
+                case "compound":
+                    runs[-1] = with_text(runs[-1], tail.rstrip())
+                    more[0] = with_text(more[0], head)
+                case "space":
+                    more[0] = with_text(more[0], " " + head)
+                case unreachable:
+                    assert_never(unreachable)
             starts.append(sum(len(r["text"]) for r in runs) + len(more[0]["text"]) - len(head))
             if look(runs[-1]) == look(more[0]):
                 runs[-1] = with_text(runs[-1], runs[-1]["text"] + more[0]["text"])
@@ -1086,6 +1093,22 @@ def explicit_hyphen(tail: str) -> bool:
     return "-" in word or word.lstrip("([{“‘\"'").casefold() in COMPOUND_HEADS
 
 
+def line_end(tail: str, head: str) -> Literal["hyphenation", "compound", "space"]:
+    """How a wrapped line ending in `tail` meets the next line, which starts with `head`: at TeX's
+    hyphenation (a letter, a hyphen, a lower-case letter: the hyphen goes and the word is one
+    again), at a compound's own hyphen or a range's dash (it stays, the words join: Slides breaks
+    after a hyphen), else at a word space. A node's or a cell's paragraph that Slides wraps again
+    kept 'inter- views' and 'im- pact' (tikz hunt: text width=2.2cm nodes), and a cell lost the
+    hyphen of 'self- reported'."""
+    tail = tail.rstrip()
+    if len(tail) >= 2 and tail.endswith("-") and tail[-2].isalpha() and head[:1].islower() \
+            and not explicit_hyphen(tail):
+        return "hyphenation"
+    if len(tail) >= 2 and tail.endswith(("-", "–", "—")) and not tail[-2].isspace() and head[:1].isalnum():
+        return "compound"
+    return "space"
+
+
 def card_text(node: Rect, rows: list[list[Span]]) -> list[CardBox] | None:
     """The text on a node that is more than a centred label (a card: a big number over a
     caption, a heading over wrapped body copy) as its text boxes ({"paragraphs": [...]}, each
@@ -1125,8 +1148,21 @@ def card_text(node: Rect, rows: list[list[Span]]) -> list[CardBox] | None:
         for i in idx:
             row_runs = span_runs(rows[i])
             if runs and row_runs:
-                # a centred caption keeps its breaks (see text_element.unbalanced)
-                runs[-1] = with_text(runs[-1], runs[-1]["text"].rstrip() + (" " if left else chr(11)))
+                tail, head = runs[-1]["text"].rstrip(), row_runs[0]["text"].lstrip()
+                if not left:  # a centred caption keeps its breaks (see text_element.unbalanced)
+                    runs[-1] = with_text(runs[-1], tail + chr(11))
+                else:  # (a left one is a paragraph Slides wraps again: TeX's hyphens go, `line_end`)
+                    match line_end(tail, head):
+                        case "hyphenation":
+                            runs[-1] = with_text(runs[-1], tail[:-1])
+                        case "compound":
+                            runs[-1] = with_text(runs[-1], tail)
+                        case "space":
+                            runs[-1] = with_text(runs[-1], tail + " ")
+                        case unreachable:
+                            assert_never(unreachable)
+                    if head:
+                        row_runs[0] = with_text(row_runs[0], head)
             runs += row_runs
         par: ParagraphJson = {
             "align": "left" if left else "center", "level": 0, "bullet": None, "size": round(lines[0]["size"], 2),
