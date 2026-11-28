@@ -837,6 +837,13 @@ def unmodelled_notes(doc: Document, full: bool) -> list[str]:
     every report would carry fifteen lines that never change.
     """
     found = doc_ir.unmodelled(doc)
+    # Every body opens on a section break - one a tab, in every document there is, and
+    # nothing here can rewrite it. Named, it was a note on every sync of every document,
+    # and a note that always fires teaches a person to read past the notes. One past the
+    # opening ones is a section somebody made, and that is still said.
+    opening = found.get(OPENING_BREAK)
+    if opening is not None and opening["count"] <= max(1, len(doc_ir.tabs_of(doc))):
+        del found[OPENING_BREAK]
     if not found:
         return []
     order = sorted(found, key=lambda path: (-found[path]["count"], path))
@@ -849,11 +856,12 @@ def unmodelled_notes(doc: Document, full: bool) -> list[str]:
     # blocks a rewrite would cost something. Naming them is `adopt`'s job, once.
     risky = len(doc_ir.unread_blocks(doc))
     carried = f"{risky} block(s) carry one, and " if risky else ""
-    return [f"{len(order)} kinds of document property this file cannot say "
+    return [f"{len(order)} kind{'s' if len(order) > 1 else ''} of document property this file cannot say "
             f"({', '.join(order[:3])}{rest}); {carried}they survive an edit and go "
             f"with a block written again from nothing"]
 
 
+OPENING_BREAK = "structural.sectionBreak"
 RISKY_BLOCKS = 8        # how many to name before saying how many more there are
 PROPERTIES = 4          # how many of one block's properties to name on its line
 #: The tail of a `rewrite_losses` line. A report's notes are prose, and this is the
@@ -1265,9 +1273,10 @@ def settle(docs: DocsService, ident: str, path: Path, ours: Ir | None, base: Ir 
     planned = planned or {}
     doc, live = read if read is not None else _read_both(docs, ident, ours, base)
     for line in unmodelled_notes(doc, name_unmodelled):
-        print(f"  {line}")
         if problems is not None:
-            problems.append(line)
+            problems.append(line)       # said with the report's other notes, once
+        else:
+            print(f"  {line}")
     tidy: list[DocsRequest] = []
     named = 0
     doc_merge.settle_keys(live, planned, base)
