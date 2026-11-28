@@ -188,6 +188,28 @@ def test_a_colour_is_read_as_the_document_says_it_or_not_at_all(said: str, read_
     doc_merge.plan({"blocks": []}, doc_ir.key_blocks({"blocks": [block]}), {"blocks": []})
 
 
+# ---------------------------------------------------------------- the file says the IR
+
+def test_a_list_that_opens_on_an_indented_item_is_written_indented() -> None:
+    # What is left when a reader deletes the item above an indented one. Written at the
+    # top level it read back as level 0, and every sync after planned the difference.
+    def item(text: str, level: int) -> Block:
+        return {"kind": "item", "level": level, "ordered": False, "runs": [{"text": text}]}
+    for levels in ([1], [1, 0], [0, 2, 1], [2, 2, 0, 1]):
+        blocks = [item(f"item {n}", level) for n, level in enumerate(levels)]
+        back = doc_ir.from_html(doc_ir.to_html({"blocks": blocks}))["blocks"]
+        assert [b.get("level") for b in back] == levels and texts(back) == texts(blocks)
+
+
+def test_a_space_in_front_of_a_styled_first_word_is_read() -> None:
+    # A reader deleted the paragraph's first word: " both..." with "both" in bold. The
+    # reader took a first run of only white space for layout, and the next sync took the
+    # space out of the document.
+    blocks: list[Block] = [{"kind": "paragraph", "runs": [{"text": " "}, {"text": "both", "bold": True}]}]
+    back = doc_ir.from_html(doc_ir.to_html({"blocks": blocks}))["blocks"]
+    assert [(r["text"], r.get("bold")) for r in runs_of(back[0])] == [(" ", None), ("both", True)]
+
+
 # ---------------------------------------------------------------- no character goes
 
 PAGE = """<!DOCTYPE html>

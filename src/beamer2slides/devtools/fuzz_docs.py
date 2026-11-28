@@ -1609,13 +1609,62 @@ def _settled(world: doc_world.World, ours: Ir, base: Ir, step: int,
         return [oracle.finding("unsettled", "report",
                                f"step {step}: the second sync is refused: {refused.why}",
                                None, None)]
+    if report["requests"]:
+        return [oracle.finding(
+            "unsettled", "report",
+            f"step {step}: a second sync still writes {report['requests']} request(s): "
+            f"{'; '.join(report['applied'][:3])}", None, None)]
+    seen["settled"] += 1
+    return _file_settled(world, ours, base, step, seen)
+
+
+def as_file(ir: Ir) -> Ir:
+    """The file as a sync reads it: written by `to_html`, read by `from_html`, keyed, its
+    pictures hashed (`doc_sync.read_file`, the world's stand-in for a hash).
+
+    Everywhere else in a round the "file" is the IR the settle handed back, which no
+    real sync ever sees: the IR is written to HTML and the HTML is what the next sync
+    reads. Whatever the dialect cannot say, or says and reads back otherwise, is a
+    difference between those two that only this function makes.
+    """
+    back = doc_ir.key_blocks(doc_ir.from_html(doc_ir.to_html(ir)))
+    if stray := back.get("stray"):
+        raise ValueError(f"the file the settle wrote has words in no block: {stray[:3]}")
+    for part in doc_ir.parts(back):
+        for block in doc_ir._all_blocks(part["blocks"]):
+            for run in oracle.runs_of(block):
+                src = run.get("src", "")
+                if run.get("chip") == "image" and src.startswith("media/"):
+                    run["sha"] = "sha-" + src[len("media/"):].rsplit(".", 1)[0]
+    return back
+
+
+def _file_settled(world: doc_world.World, ours: Ir, base: Ir, step: int,
+                  seen: Counter[str]) -> list[Finding]:
+    """And the same question with the file read as a file (`as_file`): a sync of a
+    document nobody touched, from the file the last sync wrote, writes nothing.
+
+    Found on its first 600 rounds (2026-11-28): a list that opens on an indented item
+    was written at the top level and came back at level 0, so every later sync planned
+    a level change no request can write - two requests and a note, for ever; and a
+    paragraph left opening on a space before a styled word (a reader deleted its first
+    word) was read without the space, which the next sync then took out of the document.
+    """
+    spare = world.copied()
+    try:
+        report, _, _ = sync_once(spare, as_file(ours), copy.deepcopy(base), Counter())
+    except Refused as refused:
+        return [oracle.finding("file_unsettled", "report",
+                               f"step {step}: the sync from the file as written is "
+                               f"refused: {refused.why}", None, None)]
     if not report["requests"]:
-        seen["settled"] += 1
+        seen["settled from the file"] += 1
         return []
     return [oracle.finding(
-        "unsettled", "report",
-        f"step {step}: a second sync still writes {report['requests']} request(s): "
-        f"{'; '.join(report['applied'][:3])}", None, None)]
+        "file_unsettled", "report",
+        f"step {step}: the file, written and read back, still plans "
+        f"{report['requests']} request(s): {'; '.join(report['applied'][:3])} "
+        f"{'; '.join(report['notes'][:2])}", None, None)]
 
 
 def _grid(block: Block | None) -> tuple[int, int] | None:

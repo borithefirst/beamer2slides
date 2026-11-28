@@ -1214,6 +1214,26 @@ Owed: a soft break a reader types (Shift+Enter) is U+000B in the document and a 
 control character in the file, which round-trips offline and which no import can carry -
 the dialect has no spelling for it that survives `push`, and `<br>` cannot be it.
 
+### The file is a file
+
+Every round of the campaign below kept its "file" as the IR the settle handed back. No
+real sync ever sees that: the IR is written with `to_html` and the next sync reads the
+HTML. So whatever the dialect cannot say, or says and reads back otherwise, was a
+difference the campaign could not draw - 21,800 rounds on fresh seeds were clean
+(2026-11-28: 12,000 at chain 4, 700 per shape at chain 8) the same evening this was found
+by reading a settled file as a file (`fuzz_docs.as_file`, judge `file_unsettled`: the
+sync after a sync, from the file as written, plans nothing). Its first 600 rounds failed
+1 in 60:
+
+| What the IR held | What the file said | What every later sync did |
+|---|---|---|
+| a list opening on a level-1 item (a reader deleted, or dragged away, the item above an indented one), or stepping two levels at once | the item at the top of a `<ul>`: level 0 | planned the level's change, which no request can write: 2 requests and the `unwritten_levels` note, **for ever**, on a document nobody touched |
+| a paragraph opening on a space before a styled word (a reader deleted its first word) | `<p> <b>both</b>` - and the reader took a first run of white space for layout | **took the space out of the document**: one `deleteContentRange` nobody asked for |
+
+`_list_html` now nests a list as deep as its first item stands, and only white space
+holding a line break is layout. 3,000 rounds at chain 2, then 8,000 at chain 4 and 3,000
+at chain 8 with the judge in place, found nothing more.
+
 ### Proving nothing is lost
 
 The bargain above is only worth what it can be held to, so the Docs sync is fuzzed the

@@ -1648,7 +1648,7 @@ def _blocks_html(blocks: Sequence[Block], depth: int) -> list[str]:
         block = blocks[index]
         if block["kind"] == "item":
             run = _item_run(blocks, index)
-            lines += _list_html(blocks[index:index + run], depth)
+            lines += _list_html(blocks[index:index + run], depth, 0)
             index += run
             continue
         if block["kind"] == "table":
@@ -1687,21 +1687,32 @@ def _item_run(blocks: Sequence[Block], start: int) -> int:
     return end - start
 
 
-def _list_html(items: Sequence[Block], depth: int) -> list[str]:
+def _list_html(items: Sequence[Block], depth: int, base: int) -> list[str]:
+    """A run of items as nested lists, `base` being the level this list's own items have.
+
+    The file says a level by how deep the `<li>` stands and in no other way, so an item
+    deeper than `base` goes into a list of its own inside this one **whether or not an
+    item of this list stands in front of it**. A list that opens on a level-1 item - what
+    is left when a reader deletes the item above an indented one, or drags it away - used
+    to be written at the top like any other, read back as level 0, and then every sync
+    planned the level's change, which no request can write: two requests and a note, for
+    ever, on a document nobody had touched. The same for a step of two levels at once.
+    """
     tag = "ol" if items[0].get("ordered") else "ul"
     pad = " " * depth
     lines, index = [pad + f"<{tag}>"], 0
     while index < len(items):
-        level = items[index].get("level", 0)
-        deeper = index + 1
-        while deeper < len(items) and items[deeper].get("level", 0) > level:
-            deeper += 1
+        if items[index].get("level", 0) > base:
+            deeper = index
+            while deeper < len(items) and items[deeper].get("level", 0) > base:
+                deeper += 1
+            lines += _list_html(items[index:deeper], depth + 1, base + 1)
+            index = deeper
+            continue
         lines.append(pad + f" <li{_key_attr(items[index])}"
                            f"{_paragraph_attrs(items[index])}>"
                            f"{_runs_html(items[index].get('runs', []))}</li>")
-        if deeper > index + 1:
-            lines += _list_html(items[index + 1:deeper], depth + 1)
-        index = deeper
+        index += 1
     lines.append(pad + f"</{tag}>")
     return lines
 
@@ -2359,8 +2370,8 @@ class _Reader(HTMLParser):
         runs = self.block.setdefault("runs", [])
         if not runs and "\n" in data[:len(data) - len(data.lstrip())]:
             text = text.lstrip(" ")
-        if not text.strip(" \t\r\n") and not runs:
-            return      # layout in front of the first word; a no-break space is a word
+        if not text:
+            return      # nothing but the file's layout in front of the first word
         self.trailing = "\n" in data[len(data.rstrip()):]
         run: Run = {"text": text}
         apply_style(run, self._style())
