@@ -203,6 +203,16 @@ class ParagraphsMixin(LinesMixin):
                     rb = min(rb, o.x0)
         return lb, rb
 
+    def inner_right(self, panel: int, size: float) -> float:
+        """The right end of the text on `panel` (a tcolorbox, a beamer block): its box's right
+        edge less its left pad, mirrored - both pad their sides alike (tcolorbox's 4 mm + 1 mm,
+        14.2 pt). The left pad is the leftmost text's (an item's bullet included) on the box, at
+        most 1.5 em (as `find_hfill_pieces` takes it): a list's bullets stand 7.9 pt in from a
+        box's text edge, so a box of items measures its pad up to that much too wide."""
+        box = self.panels[panel].bbox
+        starts = [l.rect.x0 for l in self.all_lines if l.reason is None and l.content and self.panel_of(l.rect) == panel]
+        return box.x1 - min(max(0.0, min(starts, default=box.x0) - box.x0), 1.5 * size)
+
     @staticmethod
     def links_apart(a: Line, b: Line) -> bool:
         """Two lines each linked as a whole to a different page: two entries of a table of
@@ -403,10 +413,16 @@ class ParagraphsMixin(LinesMixin):
                 # another column: then this is the column's text below it, as narrow.
                 # A quotation is set in on both sides alike: a line of it ending where its left
                 # indent mirrors says that is the measure.
+                # On a panel (a tcolorbox, a block) the text ends where the panel's left pad
+                # mirrors (`inner_right`): wrapped items in a card 0.65 \textwidth wide, nothing
+                # beside it, were measured where the page margin mirrors, 27 pt further right, and every
+                # item's second line became a paragraph of its own (engtalk r_card).
                 column = self.column_edge(par, line)
                 quote = par.x0 > self.text_margin + par.size and abs(col_right - (self.W - par.x0)) <= 1.5
+                panel = self.panel_of(par.rect)
                 if not quote and (column is None or column < col_right - 4 * par.size):  # (a column's lines end a word or so apart)
-                    col_right = max(col_right, self.W - self.text_margin)
+                    col_right = max(col_right, self.W - self.text_margin if panel is None
+                                    else min(self.W - self.text_margin, self.inner_right(panel, par.size)))
             else:
                 # Something stands to the right (a column, a picture, the navigation): the column
                 # is at least as wide as the lines stacked above at this edge - a footnote's first

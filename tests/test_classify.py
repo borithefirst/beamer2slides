@@ -777,11 +777,13 @@ def test_braces_join_their_formula():
 
 def test_framed_paragraphs_are_shapes_with_wrapped_text():
     slide = deck("20_marks_edge_cases")["slides"][4]
-    # \fcolorbox: a panel with its frame as the outline, its words a text box on it
+    # \fcolorbox: a panel with its frame as the outline, its words a text box on it, the
+    # minipage's two lines one wrapped paragraph ('a' would not have fitted before the panel's
+    # inner edge: measured against the page's margin, it seemed to, and the lines were two)
     panel = shapes_of(slide)
     assert [(p["fill"], given(p.get("outline"))["color"]) for p in panel] == [("#e6e6ff", "#0000ff")]
     words = [e for e in texts(slide) if Rect.of(panel[0]["bbox"]).contains_rect(Rect.of(e["bbox"]), tol=0.5)]
-    assert len(words) == 1 and [p["align"] for p in words[0]["paragraphs"]] == ["left", "left"]
+    assert len(words) == 1 and [(p["align"], len(p["lines"])) for p in words[0]["paragraphs"]] == [("left", 2)]
     # \fbox: a one-cell table framed by its rules, the paragraph wrapped in its cell
     table = tables_of(slide)
     assert len(table) == 1 and given(table[0].get("row_lines")) == [2] and len(given(table[0].get("borders"))) == 2

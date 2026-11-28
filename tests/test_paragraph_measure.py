@@ -69,3 +69,45 @@ def test_a_right_column_paragraph_beside_a_table_is_measured_against_the_body_ma
     words += words_of(SS10, 10.909, 123.73, [("cases.", 236.22, 262.52)])
     rules = [rule(k, 18.9, 104.87, y) for k, y in enumerate((102.81, 116.76, 144.25))]
     assert "Theme content is handled well in most cases." in paragraphs(page(WIDE, words, rules), 10.9)
+
+
+def card_items() -> list[Word]:
+    """Two itemize items in a tcolorbox 0.65 \\textwidth wide, centred, titled (r_card frame 1)."""
+    words = words_of(SS12, 14.346, 21.06, [("Takeaways", 8.5, 69.88)])
+    words += words_of(SS10, 10.909, 100.57, [("Key", 97.51, 114.96), ("takeaways", 118.59, 163.85)])
+    for bullet, rows in ((121.77, [(123.02, [("Reservations", 119.33, 176.01), ("must", 179.65, 202.05),
+                                             ("expire", 205.7, 232.36), ("on", 235.99, 247.08)]),
+                                   (136.57, [("their", 119.33, 140.06), ("own", 143.69, 161.93), ("after", 165.56, 186.63),
+                                             ("a", 190.26, 195.5), ("timeout", 199.13, 234.19)])]),
+                         (151.86, [(153.11, [("Every", 119.33, 144.47), ("write", 148.1, 170.65), ("goes", 174.29, 194.53),
+                                             ("through", 198.16, 233.61), ("one", 237.25, 253.17)]),
+                                   (166.66, [("shard", 119.33, 143.42), ("per", 147.05, 161.55),
+                                             ("tenant", 165.19, 194.4)])])):
+        words.append(("▶", "MSAM10", 10.909, 105.39, 113.87, bullet))
+        for base, row in rows:
+            words += words_of(SS10, 10.909, base, row)
+    return words
+
+
+def test_wrapped_items_in_a_narrow_card_are_measured_against_its_inner_edge():
+    """Nothing stands beside the card, so its items were measured against the page margin
+    (334 pt): 'their' (reach 271 pt) seemed to fit after 'on' and every item's second line was
+    a paragraph of its own. The card's text ends where its left pad mirrors: 263 pt."""
+    panels = [box(0, 81.92, 88.74, 280.91, 178.7, "#000099"), box(1, 83.34, 106.94, 279.5, 177.28, "#f2f2ff")]
+    texts = paragraphs(page(PLAIN, card_items(), panels), 10.9)
+    assert "Reservations must expire on their own after a timeout" in texts, texts
+    assert "Every write goes through one shard per tenant" in texts, texts
+
+
+def test_lines_broken_by_hand_in_a_card_stay_apart():
+    """The inner edge is the card's measure, not its widest line: 'one' would have fitted after
+    'through' (reach 253 pt, the edge 263), so TeX's line was ended by hand (\\\\) and the next
+    is a paragraph of its own."""
+    words = [w for w in card_items() if w[5] < 150]
+    words += words_of(SS10, 10.909, 153.11, [("Every", 119.33, 144.47), ("write", 148.1, 170.65),
+                                              ("goes", 174.29, 194.53), ("through", 198.16, 233.61)])
+    words += words_of(SS10, 10.909, 166.66, [("one", 119.33, 135.25), ("shard", 138.88, 162.97)])
+    words.append(("▶", "MSAM10", 10.909, 105.39, 113.87, 151.86))
+    panels = [box(0, 81.92, 88.74, 280.91, 178.7, "#000099"), box(1, 83.34, 106.94, 279.5, 177.28, "#f2f2ff")]
+    texts = paragraphs(page(PLAIN, words, panels), 10.9)
+    assert "Every write goes through" in texts and "one shard" in texts, texts
