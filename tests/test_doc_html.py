@@ -106,6 +106,9 @@ def test_a_table_in_a_cell_stays_in_its_cell() -> None:
     (first, second), = rows_of(ir["blocks"][0])
     assert kinds(first) == ["paragraph", "table"] and texts(second) == ["b"]
     assert texts(rows_of(first[1])[0][0]) == ["inner"]
+    # The merge writes no edit inside it (it pairs a cell's paragraphs), so that is said
+    # wherever such a file is read, not found out when an edit quietly comes undone.
+    assert any("inside a table's cell" in note for note in ir.get("unsupported", []))
 
 
 def test_loose_text_in_a_known_container_is_a_paragraph() -> None:

@@ -2144,6 +2144,13 @@ class _Reader(HTMLParser):
             if self.outer:
                 self.table, self.row, self.cell = self.outer.pop()
                 self.cell.append(table)
+                # Read, kept and written back to the file - and that is all: the merge
+                # pairs a cell's paragraphs and has no word for a grid among them, so an
+                # edit made to it here is not written, and is taken back when the file
+                # is regenerated. Said on every read, because nothing else would say it.
+                self._note("nested", "a table inside a table's cell: the file shows it as "
+                                     "the document has it, but an edit made to it in the "
+                                     "file is not written to the document (edit it there)")
                 return
             self._emit(table)
         self.table = None

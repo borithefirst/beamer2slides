@@ -1213,6 +1213,12 @@ listing the one spelling that arrives: a paragraph per line, leading and repeate
 as no-break spaces. `push` sends `to_html` of what was read, never the page itself, so
 nothing here depends on how the importer treats a tag the dialect does not write.
 
+A table inside a table's cell is read (the importer and a document both have them) and
+written back to the file, and that is all: the merge pairs a cell's paragraphs and has no
+word for a grid among them, so an edit made inside one in the file is not written and is
+taken back by the settle. It was worse before - the inner `<table>` threw the outer one
+away - and it is said on every read of such a file (`unsupported`), not fixed.
+
 Owed: a soft break a reader types (Shift+Enter) is U+000B in the document and a literal
 control character in the file, which round-trips offline and which no import can carry -
 the dialect has no spelling for it that survives `push`, and `<br>` cannot be it.
@@ -1234,8 +1240,80 @@ sync after a sync, from the file as written, plans nothing). Its first 600 round
 | a paragraph opening on a space before a styled word (a reader deleted its first word) | `<p> <b>both</b>` - and the reader took a first run of white space for layout | **took the space out of the document**: one `deleteContentRange` nobody asked for |
 
 `_list_html` now nests a list as deep as its first item stands, and only white space
-holding a line break is layout. 3,000 rounds at chain 2, then 8,000 at chain 4 and 3,000
-at chain 8 with the judge in place, found nothing more.
+holding a line break is layout. With the judge in place: 3,000 rounds at chain 2 and 8,000
+at chain 4 found nothing more; 3,000 at chain 8 found one thing, and it was the judge's
+(seed 9400686: a reader typed `meadow` beside the `meadow.` the source was rewriting, the
+merge kept both edits, and the loss oracle counted tokens - `_twin_rewritten`).
+
+### The commands themselves, offline
+
+The campaign's sync was a re-implementation (`fuzz_docs.sync_once`, `settle`, `_report`):
+the planning is the real `doc_merge`, but `doc_sync.push`, `sync` and `adopt` - the base
+in Drive, the file rewritten, the re-plan on a moved revision, the report, the staging of
+pictures - ran only in hand-written unit tests and in the live suite, which needs an
+account. `devtools/doc_offline.py` is a Docs and a Drive over `doc_world.World` that
+satisfy `google_types`' Protocols (`offline()` installs them with `use_services`): a
+refused request is a real 400, a stale `requiredRevisionId` is refused as Google refuses
+it, an HTML upload is imported as the study measured an import (keys, glyphs, Title,
+every `UNIMPORTABLE` attribute and `<code>`'s face do not arrive), and every call is
+logged. On it:
+
+* `tests/test_doc_offline.py` runs the real commands;
+* `fuzz_docs --through commands` plays the same drawn scripts through the real
+  `doc_sync.sync` on a real file (`devtools/fuzz_docs_commands.py`; 73 rounds/s at chain 1
+  against 160 in memory);
+* `tools/docs_offline.py push|edit|sync|show|adopt` is the product with no account: the
+  same output as the CLI, then the API round trips one per line.
+
+What that found, the first evening (2026-11-28):
+
+| Found by | What | Now |
+|---|---|---|
+| a push through the offline importer | a **Title or Subtitle came back from its own push a paragraph**: the importer flattens it, `inherit_keys` pairs blocks of one kind, so the block took a new key and the settle never wrote TITLE back | `doc_sync.as_imported` pairs against the kinds an import leaves |
+| a push of a page with code | **`<code>` came back from its own push as body text**: the importer gives the tag no face (measured again that day), and the settle wrote that into the file | `doc_sync.embedded` sends it as `font-family`, which arrives |
+| commands, chain 1, seed 48 and seed 128 | the two file defects of "The file is a file" above, found independently | fixed there |
+| either driver, seed 789 (`opens_on_table`: reader `heading`, source `move` + `collide`) | **a heading the reader made of the paragraph under a table was undone when the source moved the table**: the move's delete takes the empty paragraph a body-opening table stands behind, Docs merges and keeps the first style, and the words were planned on the read made after the damage | `doc_merge.mend_requests`: a moved table's neighbours go back as they were read before the structural batch |
+| the same harness | `doc_world.latex()` keys the first tab `None` and `attach_latex` looks it up by id, so the in-memory campaign never attached an equation's LaTeX | the commands driver reads it as the settle does; the in-memory one still does not |
+
+After the fixes: 4,000 rounds at chain 1 from seed 0 and 3,000 at chain 4 in memory, 3,000
+at chain 1 and 1,500 + 1,200 at chain 3-4 through the commands, all `--strict`, 0 failed.
+
+**What it still cannot see** is whether `doc_world` and the offline importer are Google.
+Every rule in them was measured once on a live document; none was measured tonight, when
+no token for the Docs API was at hand (the importer's treatment of ordinary HTML was,
+through Drive - "Ordinary HTML at the door").
+
+### How fast
+
+Local work, CPU seconds (`tools/doc_bench.py`: a synthetic document of n blocks, three
+paragraphs edited in the file, `time.process_time`, minimum of 3 interleaved rounds):
+
+| blocks | HTML | plan | whole sync (offline world) | no-op sync |
+|---|---|---|---|---|
+| 100 | 22 KB | 0.01 | 0.08 | 0.05 |
+| 500 | 119 KB | 0.05 | 0.45 | 0.29 |
+| 2,000 | 488 KB | 0.26 | 1.9 | 1.5 |
+
+It was 1.07 s to plan and 10.5 s to sync 2,000 blocks: the plan ran difflib over every
+block nobody had changed (`merge._hunks`, `doc_merge._remarked`), and most of the rest was
+the *instrument* - the world re-measured the tab for every request, so naming 2,000 blocks
+took 38 s (`doc_world._keeps_places`). What is left is linear, and most of it is the world
+reading itself; `to_html` and `from_html` are 14 and 32 ms at 2,000 blocks.
+
+So a sync is its round trips. On a 50-block document (`tools/docs_offline.py` prints them):
+
+| | calls | which |
+|---|---|---|
+| push | 9 | import; read; anchors (one batch); read; tidy; read; `files.get`; base create; document's property |
+| sync that writes | 6 | base ‖ read ‖ comments; batch; read; base update |
+| sync, only the reader edited | 4 | base ‖ read ‖ comments; base update |
+| sync, nobody edited | 3 | base ‖ read ‖ comments |
+
+The first three of a sync run side by side (`in_background`). The last two rows were 5
+each: the settle read the document again though nothing had been sent to it, and uploaded
+a base Drive already held (`doc_sync.same_base`). Not measured tonight: the seconds. On
+the live document of 2026-09 a `documents.get` was the long pole; nothing here changed it.
+
 
 ### Proving nothing is lost
 
