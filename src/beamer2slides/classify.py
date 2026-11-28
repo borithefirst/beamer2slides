@@ -137,8 +137,13 @@ class PageClassifier(ReasonsMixin):
         self.text_margin = min((l.rect.x0 for l in body_lines), default=0.08 * self.W)
         if self.text_margin > 0.2 * self.W:
             # Nothing at the body size starts on the left (a frame of smaller items, and the
-            # slide number is what is left): the left edge of what text there is.
-            self.text_margin = min([l.rect.x0 for l in lines if l.reason is None] + [0.2 * self.W])
+            # slide number is what is left): the left edge of what text there is - no larger than
+            # the body's. Beamer sets the frame title left of the margin (8.5 pt to 28.45 in the
+            # default theme): a table or picture in the left column and prose in the right took
+            # the title's edge for the margin, and the prose's next word seemed to fit 3 pt short
+            # of where it mirrors (r3_right_column_split: 'cases.' cut off its line).
+            self.text_margin = min([l.rect.x0 for l in lines if l.reason is None and l.size < self.body + 1]
+                                   + [0.2 * self.W])
         paragraphs = self.display_pieces_apart(self.build_paragraphs(lines))
         for par in paragraphs:
             if par.first.code_number:
