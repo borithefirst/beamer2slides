@@ -13,7 +13,7 @@ from .classify_model import (
 )
 from .classify_text import (
     COMPOSED, FRACTION_SLASH, LABEL_SEP_EM, NBSP, THICK_SPACE_EM, TITLE_BAND, WIDE_ROOM_EM, NEGATION, cjk, code_indent, code_pitch, explicit_hyphen,
-    family_of, first_word_width, formula_groups, gap_between, glued, is_code, is_mono, last_word_width,
+    family_of, first_word_width, footnote_mark, formula_groups, gap_between, glued, is_code, is_mono, last_word_width,
     line_starts, line_word_width, look, math_family, math_pieces, math_text, negate, on_columns, prime_size,
     prose_spaces, raised_mark, reading_order, script_in_script, script_of, script_size, stretched, thick_spaces,
     thin_span, unscripted_mark,
@@ -80,6 +80,12 @@ class ScriptStart:
 @functools.cache
 def slides_fonts() -> FontMapper:
     return FontMapper()
+
+
+def opens_on_mark(line: Line) -> bool:
+    """Does `line` open on a footnote's raised mark (`footnote_mark`)?"""
+    words = line.content
+    return len(words) > 1 and footnote_mark(words[0], words[1])
 
 
 def set_run(r: Run, text: str) -> SetRun:
@@ -394,6 +400,12 @@ class ParagraphsMixin(LinesMixin):
             return None
         if line.tab is not None and par.first.tab is None and not self.label_is_word(line):
             return None  # (a line opening on a hanging label is an item of its own)
+        if opens_on_mark(line) and opens_on_mark(par.first) and abs(line.x0 - par.first.x0) <= 1.5:
+            # A line opening on a footnote's mark where the paragraph's first line opened on one
+            # is the next note. Beside the navigation symbols (side content) the notes' column was
+            # as wide as the first note, so the second ('2Second footnote.') seemed to wrap from it
+            # (layout hunt, footnotes_nav.tex).
+            return None
         left = abs(line.x0 - (par.x0 - par.indent)) <= 1.5
         right = abs(line.x1 - last.x1) <= 1.5
         if par.first.tab is not None:  # hanging label: wrapped lines start under the text

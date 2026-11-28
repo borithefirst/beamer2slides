@@ -1006,6 +1006,19 @@ def line_spaces(line: "Line") -> dict[str, float]:
     return out
 
 
+# A smaller mark this far (in ems of the words after it) above their baseline is a superscript.
+FOOTNOTE_RAISE_EM = 0.3
+
+
+def footnote_mark(first: Span, nxt: Span) -> bool:
+    """A line opening on a superscript mark (the `$^*$` of a footnote under a formula, '* plus
+    complicated models'): the mark of a note, no item label. As a hanging label it was written
+    `*<TAB>text`, and in a centred paragraph Slides took the tab to its own stop, the mark far
+    left of its words. (beamer raises its own item triangle 1.25 pt at \\scriptsize: 0.11 em of
+    an 11 pt item.)"""
+    return first.size < nxt.size and nxt.baseline - first.baseline >= FOOTNOTE_RAISE_EM * nxt.size
+
+
 def stretched(lines: list["Line"]) -> bool:
     """Were these lines' word spaces stretched or shrunk to fill the measure? Justified lines each
     get spaces of their own width; ragged lines (and a justified paragraph's last line) keep

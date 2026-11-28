@@ -146,7 +146,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   no longer known line; a lettered 'label' set off by a word space is a word, `label_is_word`;
   the gutter veto looks only at its rows' block, `block_of`; on a panel the measure ends where its
   left pad mirrors, `inner_right`; a \parindent first line ending at the measure joins the ragged
-  line under it, `ends_measure`; the margin's fallback ignores text larger than the body); classify records where wrapped lines start
+  line under it, `ends_measure`; a line opening on a footnote mark under one is the next note,
+  `opens_on_mark`; the margin's fallback ignores text larger than the body); classify records where wrapped lines start
   (`line_starts`: the whole first span, a space only where the page leaves one, a line opening on
   a hole at that hole) so emit measures a paragraph without TeX widths; CJK breaks anywhere and joins with no space (`classify.cjk`), but luatexja's xkanjiskip
   between CJK and Latin (0.08-0.21 em) is a U+2006 in the Latin run (`cjk_glue.py`; inverse drops
@@ -250,7 +251,7 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   caption lines its box holds count, `caption_above`, and are given back to the caption before
   paragraphs, `release_held_captions`, `StandingFigure`);
   a diagram's segments inside a filled node are drawn after the nodes (`on_filled_node`); a smaller
-  glyph raised 0.3 em over its words is a footnote mark, no label (`classify_reasons.footnote_mark`);
+  glyph raised 0.3 em over its words is a footnote mark, no label (`classify_text.footnote_mark`);
   a list number or letter is \labelsep off its words (`ENUM_SEP_EM` 0.47 em) or beside a sibling
   label (`enumerated_beside`): "3. März 2027" set off by a space is a date.
   A figure crop over words the layout carries (`on_layout`) is see-through where it paints

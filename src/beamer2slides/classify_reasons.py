@@ -10,8 +10,8 @@ from .classify_model import (
 )
 from .classify_text import (
     BULLET_GLYPHS, COMPOSED, DISPLAY_WORD_SHARE, ENUM_RE, EQ_NUMBER_RE, LABEL_SEP_EM, MATH_OPERATORS, OPERATOR_NAMES,
-    NEGATION, WORD_RE, accent_beside, bullet_shape, is_code, label_of, long_arrow_groups, math_content, prose_share,
-    script_of, unmeasured_symbols,
+    NEGATION, WORD_RE, accent_beside, bullet_shape, footnote_mark, is_code, label_of, long_arrow_groups, math_content,
+    prose_share, script_of, unmeasured_symbols,
 )
 from .classify_figures import FiguresMixin
 from .classify_lines import is_leader
@@ -32,8 +32,6 @@ CAPTION_RE = re.compile(r"^\S+\.?(\s+[\dIVXivx]+(\.\d+)*)?\s*[:.](\s|$)")
 RELATIONS = set("=<>≤≥≈≠≡∼≃≅∝⇒⇔→")
 # A tick label that is a number, or several touching ("1,0001,0501,100"; "10%", "−0.5").
 TICK_NUMBER_RE = re.compile(r"[-−+]?\d[\d.,−%]*")
-# A smaller mark this far (in ems of the words after it) above their baseline is a superscript.
-FOOTNOTE_RAISE_EM = 0.3
 # The least gap after a list number or letter ("3.", "b)") that is \labelsep (0.5 em: 0.501
 # measured after beamer's enumerate labels) rather than a word space: 0.333 em after "3.~", and
 # TeX's space after a sentence's stop 0.445 em ("12. Juni 2027"). A German date opening a line,
@@ -61,15 +59,6 @@ def bare_rule(r: Rect, graphics: list[Rect], body: float) -> bool:
     feet = [m for m in members if m.h <= 1.2 and m.w <= RULE_FOOT_EM * body]
     return len(members) == 2 and len(uprights) == 1 and len(feet) == 1 and \
         abs(feet[0].cy - uprights[0].y1) <= 1 and abs(feet[0].x0 - uprights[0].x0) <= 1
-
-
-def footnote_mark(first: Span, nxt: Span) -> bool:
-    """A line opening on a superscript mark (the `$^*$` of a footnote under a formula, '* plus
-    complicated models'): the mark of a note, no item label. As a hanging label it was written
-    `*<TAB>text`, and in a centred paragraph Slides took the tab to its own stop, the mark far
-    left of its words. (beamer raises its own item triangle 1.25 pt at \\scriptsize: 0.11 em of
-    an 11 pt item.)"""
-    return first.size < nxt.size and nxt.baseline - first.baseline >= FOOTNOTE_RAISE_EM * nxt.size
 
 
 class ReasonsMixin(FiguresMixin):

@@ -216,3 +216,43 @@ def test_hfill_pieces_stacked_at_one_edge_are_still_pieces():
                                              ("(2)", 320.0, 334.4)])
     texts = paragraphs(page(PLAIN, words, []), 10.9)
     assert not any("zones" in t and "Internationalisation" in t for t in texts), texts
+
+
+def test_two_footnotes_beside_the_navigation_symbols_are_two_paragraphs():
+    """The navigation symbols stand right of the second footnote, so the notes' column was
+    measured by the first note's own line and '2Second footnote.' seemed its wrapped tail. A
+    line opening on a raised mark under a line that opened on one is the next note."""
+    words = words_of(SS12, 14.346, 21.06, [("Two", 8.5, 34.24), ("footnotes", 38.92, 93.59)])
+    words += words_of(SS10, 10.909, 116.14, [("Structure", 28.35, 70.66), ("text", 74.3, 92.04)])
+    words += [("1", "CMSS8", 5.978, 41.26, 44.43, 253.31)] + words_of("CMSS9", 8.966, 257.12, [
+        ("A", 44.93, 51.08), ("footnote", 54.16, 86.52), ("at", 89.6, 97.34), ("the", 100.41, 112.58),
+        ("bottom.", 115.65, 146.39)])
+    words += [("2", "CMSS8", 5.978, 41.26, 44.43, 264.33)] + words_of("CMSS9", 8.966, 268.14, [
+        ("Second", 44.93, 72.34), ("footnote.", 75.4, 110.33)])
+    navigation = [drawing(k, [("re", [[x0, 264.64], [x1, 268.64]])], None, "#adade0", 0.4)
+                  for k, (x0, x1) in enumerate(((256.73, 272.73), (278.07, 294.07), (299.4, 315.4), (340.88, 359.28)))]
+    texts = paragraphs(page(PLAIN, words, navigation), 10.9)
+    assert "1A footnote at the bottom." in texts and "2Second footnote." in texts, texts
+
+
+def test_a_wrapped_footnote_beside_the_navigation_symbols_stays_whole():
+    """beamer's footnote: the mark set in 1.44 em, the note's wrapped line at the margin. Its
+    first line ends at 327.51, 'onto' (reach 347 pt) past where the margin mirrors (334.48): one
+    note, its mark the \\parindent of its first line, and the next note its own paragraph."""
+    words = words_of(SS12, 14.346, 21.06, [("Two", 8.5, 34.24), ("footnotes", 38.92, 93.59)])
+    words += words_of(SS10, 10.909, 116.14, [("Structure", 28.35, 70.66), ("text", 74.3, 92.04)])
+    words += [("1", "CMSS8", 5.978, 41.26, 44.43, 242.35)] + words_of("CMSS9", 8.966, 246.16, [
+        ("A", 44.93, 51.08), ("footnote", 54.16, 86.52), ("at", 89.6, 97.34), ("the", 100.41, 112.58),
+        ("bottom", 115.65, 143.83), ("of", 146.9, 154.32), ("the", 157.39, 169.56), ("frame", 172.62, 194.41),
+        ("that", 197.49, 213.31), ("runs", 216.39, 232.57), ("on", 235.64, 244.99), ("long", 248.07, 264.22),
+        ("enough", 267.28, 294.83), ("to", 297.9, 305.83), ("wrap", 308.9, 327.51)])
+    words += words_of("CMSS9", 8.966, 257.12, [("onto", 28.35, 45.62), ("a", 48.7, 53.12), ("second", 56.19, 82.0),
+                                              ("line", 85.08, 98.31), ("here.", 101.38, 120.01)])
+    words += [("2", "CMSS8", 5.978, 41.26, 44.43, 264.33)] + words_of("CMSS9", 8.966, 268.14, [
+        ("Second", 44.93, 72.34), ("footnote.", 75.4, 110.33)])
+    navigation = [drawing(k, [("re", [[x0, 264.64], [x1, 268.64]])], None, "#adade0", 0.4)
+                  for k, (x0, x1) in enumerate(((256.73, 272.73), (278.07, 294.07), (299.4, 315.4), (340.88, 359.28)))]
+    texts = paragraphs(page(PLAIN, words, navigation), 10.9)
+    assert "1A footnote at the bottom of the frame that runs on long enough to wrap onto a second line here." \
+        in texts, texts
+    assert "2Second footnote." in texts, texts

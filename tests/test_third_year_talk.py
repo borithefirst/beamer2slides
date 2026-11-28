@@ -2,7 +2,7 @@
 synthetic pages: a tree standing on its caption, a footnote's raised asterisk, a legend's line
 swatches on their key boxes."""
 
-from beamer2slides.classify_reasons import footnote_mark
+from beamer2slides.classify_text import footnote_mark
 from beamer2slides.emit import FontMapper, diagram_requests
 from beamer2slides.emit_diagrams import on_filled_node
 from beamer2slides.google_types import slides_json
