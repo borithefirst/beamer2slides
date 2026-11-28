@@ -668,6 +668,16 @@ def embedded(path: Path, ir: Ir) -> Ir:
         local = picture_file(path, run.get("src", ""))
         if local is not None and local.is_file():
             run["src"] = data_uri(local)
+    # And every `<code>` as the face it means. The importer gives the tag no face at all
+    # (measured again 2026-11-28: `<p><code>x</code></p>` arrives in Arial), while one
+    # font name in a `style` arrives verbatim - so a file's code came back from its own
+    # push as body text, and the settle wrote that into the file.
+    for part in doc_ir.parts(out):
+        for block in doc_ir._all_blocks(part["blocks"]):
+            for run in block.get("runs", []):
+                if run.get("code") and not run.get("font"):
+                    run["font"] = doc_ir.CODE_FAMILY
+                    run.pop("code")
     return out
 
 

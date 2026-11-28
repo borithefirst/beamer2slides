@@ -100,6 +100,24 @@ def test_a_title_the_import_cannot_carry_is_written_back_by_the_push(tmp_path: P
     assert again["requests"] == 0
 
 
+def test_code_survives_its_own_push(tmp_path: Path) -> None:
+    """The importer gives `<code>` no face (measured: it arrives in Arial), so a file's code
+    came back from its push as body text and the settle wrote that into the file. Sent as the
+    font it means, it arrives - a listing with its indentation too."""
+    google = Google()
+    path = _file(tmp_path, SOURCE.replace(
+        "<p>A closing line.</p>",
+        "<p>Run <code>make</code> first.</p><pre>def f(x):\n    return x\n</pre>"))
+    with doc_offline.offline(google):
+        doc_sync.push(path, None, False)
+        again = doc_sync.sync(path, None, False, None, True)
+    blocks = doc_ir.from_html(path.read_text(encoding="utf-8"))["blocks"]
+    faces = {run["text"]: run.get("font") for block in blocks for run in block.get("runs", [])}
+    assert faces["make"] == doc_ir.CODE_FAMILY and faces["Run "] is None
+    assert faces["def f(x):"] == faces["\u00a0\u00a0\u00a0\u00a0return x"] == doc_ir.CODE_FAMILY
+    assert again["requests"] == 0
+
+
 def test_a_sync_merges_a_reader_edit_and_a_source_edit_and_then_settles(tmp_path: Path) -> None:
     google = Google()
     with doc_offline.offline(google):
