@@ -1431,7 +1431,7 @@ def push(path: Path, name: str | None, new_doc: bool) -> PushReport:
     doc, live = read_document(docs, ident)
     # The importer builds what HTML can say; give what came back the file's keys, and
     # the ordered-ness the import threw away.
-    doc_merge.inherit_keys(source, live)
+    doc_merge.inherit_keys(as_imported(source), live)
     doc_merge.restore_unreadable(live, source)
     plant_ranges(docs, ident, live, None)
     # The other tabs are written the way a sync writes a tab the source added.
@@ -1446,6 +1446,21 @@ def push(path: Path, name: str | None, new_doc: bool) -> PushReport:
     return {"document": ident, "url": url(ident), "blocks": len(blocks),
             "anchored": sum(1 for b in blocks if b.get("rangeId")),
             "tabs": len(doc_ir.parts(live)), "notes": notes}
+
+
+def as_imported(source: Ir) -> Ir:
+    """The file's first tab as Drive's importer reads its kinds, for `push` to pair the blocks
+    it got back with the ones it sent: a Title or a Subtitle arrives as a plain paragraph
+    (`class`/`data-style` reach no named style), and `inherit_keys` pairs only blocks of one
+    kind. Without this the imported paragraph took a key of its own, so the settle never
+    learned it was the file's Title, never wrote TITLE back, and the file came back from the
+    push with its Title a paragraph (found by the offline Google, `devtools/doc_offline.py`).
+    A copy: the file's own blocks keep their kinds, which is what the settle writes back."""
+    out = copy.deepcopy(source)
+    for block in out["blocks"]:
+        if block["kind"] in doc_ir.NAMED_KINDS.values():
+            block["kind"] = "paragraph"
+    return out
 
 
 def adopt(document: str, path: Path | None, force: bool,
