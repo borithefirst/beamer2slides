@@ -619,13 +619,13 @@ def test_a_rename_drive_has_made_is_what_the_file_and_the_base_say(tmp_path: Pat
     path = tmp_path / "doc.html"
     live = doc_sync.settle(_OneRead("The old name"), "doc-1", path,
                            {"blocks": []}, {"blocks": []}, renamed="A better name", planned=None, drive=None,
-                           problems=None, name_unmodelled=False, base_fid=None, read=None)
+                           problems=None, name_unmodelled=False, base_fid=None, read=None, stored=None)
     assert live.get("title") == "A better name"
     assert "<title>A better name</title>" in path.read_text(encoding="utf-8")
     assert _local(path, "doc-1").get("title") == "A better name"
     # Without one, the settle says whatever the read said.
     doc_sync.settle(_OneRead("The old name"), "doc-1", path, {"blocks": []}, {"blocks": []}, planned=None,
-                    drive=None, problems=None, name_unmodelled=False, renamed=None, base_fid=None, read=None)
+                    drive=None, problems=None, name_unmodelled=False, renamed=None, base_fid=None, read=None, stored=None)
     assert "<title>The old name</title>" in path.read_text(encoding="utf-8")
 
 

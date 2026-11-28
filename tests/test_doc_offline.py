@@ -118,6 +118,29 @@ def test_code_survives_its_own_push(tmp_path: Path) -> None:
     assert again["requests"] == 0
 
 
+def test_a_sync_that_writes_nothing_is_the_three_reads_it_opens_with(tmp_path: Path) -> None:
+    """The base, the document and the comments, which run side by side - and no second
+    read of a document nothing was sent to, and no upload of a base Drive already has. It
+    was five round trips, the last two one after the other. A reader's edit still reaches
+    the file and the base: that sync stores the base, and reads the document once."""
+    google = Google()
+    with doc_offline.offline(google):
+        path, ident = _pushed(tmp_path, google)
+        google.calls.clear()
+        assert doc_sync.sync(path, None, False, None, True)["requests"] == 0
+        assert sorted(c.method for c in google.calls) == ["comments.list", "documents.get",
+                                                          "files.get_media"]
+        type_at_end(google.world(ident), "paragraph:a-closing-line", " Typed since.")
+        google.calls.clear()
+        doc_sync.sync(path, None, False, None, True)
+        assert sorted(c.method for c in google.calls) == ["comments.list", "documents.get",
+                                                          "files.get_media", "files.update"]
+        assert "A closing line. Typed since." in path.read_text(encoding="utf-8")
+        google.calls.clear()
+        assert doc_sync.sync(path, None, False, None, True)["requests"] == 0
+        assert len(google.calls) == 3
+
+
 def test_a_sync_merges_a_reader_edit_and_a_source_edit_and_then_settles(tmp_path: Path) -> None:
     google = Google()
     with doc_offline.offline(google):

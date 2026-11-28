@@ -1241,7 +1241,8 @@ def settle(docs: DocsService, ident: str, path: Path, ours: Ir | None, base: Ir 
            planned: Mapping[str | None, list[Block]] | None,
            drive: DriveService | None, problems: list[str] | None,
            name_unmodelled: bool, renamed: str | None,
-           base_fid: str | None, read: tuple[Document, Ir] | None) -> Ir:
+           base_fid: str | None, read: tuple[Document, Ir] | None,
+           stored: StoredBase | None) -> Ir:
     """After a write: read the document, anchor what is new, and let that read be both
     the new base and the new canonical file. File, document and base agree from here.
 
@@ -1258,7 +1259,9 @@ def settle(docs: DocsService, ident: str, path: Path, ours: Ir | None, base: Ir 
     `read` is a read of the document still current, for a caller that has just made
     one and written nothing since (`adopt`): the document cannot have moved, so
     reading it twice in a row is a round trip for nothing. `base_fid` is the base
-    file in Drive this run already found (`load_base`)."""
+    file in Drive this run already found (`load_base`), and `stored` that base as Drive
+    holds it, when this run read it from there: a settle that ends on the very same
+    base uploads nothing (`same_base`)."""
     planned = planned or {}
     doc, live = read if read is not None else _read_both(docs, ident, ours, base)
     for line in unmodelled_notes(doc, name_unmodelled):
@@ -1288,6 +1291,8 @@ def settle(docs: DocsService, ident: str, path: Path, ours: Ir | None, base: Ir 
         live["title"] = renamed
     fetch_pictures(path, live, drive, ident)
     write_file(path, live, ident)
+    if stored is not None and same_base(stored, live):
+        return live     # Drive already says exactly this, and so does the cache beside the file
     refused = store_base(path, live, drive, ident, _generation(base), base_fid=base_fid)
     if refused and drive is not None:
         line = (f"the base could not be stored in Drive ({refused}); the copy in {STATE_DIR}/ "
@@ -1296,6 +1301,21 @@ def settle(docs: DocsService, ident: str, path: Path, ours: Ir | None, base: Ir 
         if problems is not None:
             problems.append(line)
     return live
+
+
+def same_base(stored: Mapping[str, object], live: Ir) -> bool:
+    """Whether the base a settle is about to store is the one Drive already holds.
+
+    A sync of a pair nobody touched ends on the base it started from, and uploading it
+    again was a round trip at the very end of the run, where nothing is left to overlap
+    it with. Compared as the JSON that would be written (`store_base`): without the
+    count that only rises, without where the base file is, and without a picture's
+    `uri`, which Google issues anew on every read.
+    """
+    def said(base: Mapping[str, object]) -> object:
+        kept = {key: value for key, value in base.items() if key not in ("generation", BASE_FID)}
+        return json.loads(json.dumps(_without(kept, "uri"), ensure_ascii=False))
+    return said(stored) == said(dict(live))
 
 
 def _read_both(docs: DocsService, ident: str, ours: Ir | None,
@@ -1452,7 +1472,8 @@ def push(path: Path, name: str | None, new_doc: bool) -> PushReport:
     planned: dict[str | None, list[Block]] = {None: source["blocks"]}
     planned.update({w.stamp: w.result.blocks for w in written})
     notes = limits(source)
-    live = settle(docs, ident, path, source, source, planned, drive, notes, True, renamed=None, base_fid=None, read=None)
+    live = settle(docs, ident, path, source, source, planned, drive, notes, True, renamed=None, base_fid=None, read=None,
+                  stored=None)
     blocks = [b for part in doc_ir.parts(live) for b in part["blocks"]]
     return {"document": ident, "url": url(ident), "blocks": len(blocks),
             "anchored": sum(1 for b in blocks if b.get("rangeId")),
@@ -1516,7 +1537,8 @@ def adopt(document: str, path: Path | None, force: bool,
     notes = limits(live)
     # Nothing has been written since that read, so the document cannot have moved:
     # `settle` reading it again would be a round trip for the same answer.
-    live = settle(docs, ident, path, None, None, None, drive, notes, True, read=(doc, live), renamed=None, base_fid=None)
+    live = settle(docs, ident, path, None, None, None, drive, notes, True, read=(doc, live), renamed=None, base_fid=None,
+                  stored=None)
     blocks = [b for part in doc_ir.parts(live) for b in part["blocks"]]
     return {"document": ident, "url": url(ident), "file": str(path), "blocks": len(blocks),
             "anchored": sum(1 for b in blocks if b.get("rangeId")),
@@ -1600,9 +1622,18 @@ def sync(path: Path, document: str | None, dry_run: bool,
     if kept:
         info["backup"] = str(kept)
     info["notes"] = troubles + info["notes"] + batched + rewrite_losses(doc, written)
+    # A sync that sent the document nothing has its read still: the settle works on that
+    # one instead of asking for it again, and a base that comes out as Drive has it is
+    # not uploaded (`same_base`). The sync of a pair nobody touched is then the three
+    # reads it opens with, which run side by side, and nothing after them.
+    wrote = bool(tabs.requests or tabs.create or renamed) or any(
+        each.result.requests or each.result.structure or each.shaped or each.attempts
+        for each in written)
     live = settle(docs, ident, path, ours, base,
                   {each.stamp: each.result.blocks for each in written}, drive,
-                  info["notes"], renamed=renamed, base_fid=found.get("fid"), name_unmodelled=False, read=None)
+                  info["notes"], renamed=renamed, base_fid=found.get("fid"), name_unmodelled=False,
+                  read=None if wrote else (doc, document_ir(doc, ident, ours, base)),
+                  stored=stored if where == "drive" else None)
     info["blocks"] = sum(len(part["blocks"]) for part in doc_ir.parts(live))
     info["report"] = str(write_report(path, info))
     return info
