@@ -17,6 +17,8 @@ from .fonts import font_info
 
 LINE_LABEL_RE = re.compile(r"^(\d{1,3}:|\[\d{1,3}\])$")
 NUMBERING_RE = re.compile(r"^\(?(\d{1,2}(\.\d{1,2}){0,3}|[a-z]|[ivx]{1,4})[.)]?$")  # an item's number: 2.1, (b), iv.
+# An item's code for a label: \item[RQ1], \item[H2], \item[C3a]: capitals and a number, no word
+CODE_LABEL_RE = re.compile(r"^[A-Z]{1,3}\d{1,2}[a-z]?[.:)]?$")
 GUTTER_PROSE_EM = 8.0  # a column's line beside a gutter is wider than this; ticks and table cells are not
 CODE_GAP_EM = 6.0  # monospaced words this far apart on a row are one code line, aligned by spaces
 # A gap between two words of prose on a row wider than a word space (0.33 em in LM Sans) or a
@@ -795,6 +797,24 @@ class LinesMixin(GraphicsMixin):
                     if spans[k].rect.x0 - spans[k - 1].rect.x1 >= LABEL_SEP_EM * line.size
                     and spans[k - 1].rect.x1 - spans[0].rect.x0 <= 0.45 * width}
 
+        def look(span: Span) -> tuple[str, str]:
+            return span.color, span.font
+
+        def set_apart(line: Line, k: int) -> bool:
+            """The words before spans[k] are an item's label by more than where they stand: a code
+            (RQ1, H2), or one colour and face that the text after them does not share. Beamer sets
+            \\item[RQ1] and a description's labels in the structure colour (#3333b3 on black
+            words, talks-4); equally wide ones start together, and the pairing skipped them, each
+            wrapped item two boxes. Ragged prose whose word edges line up is one look throughout.
+            A label of no letter or digit is no word: a glyph is a bullet's or a picture's (lualatex's
+            unread MSAM ▶ came as U+FFFD, an align*'s ⇐⇒ is a hole)."""
+            label = line.spans[:k]
+            if not any(ch.isalnum() for s in label for ch in s.text):
+                return False
+            if len(label) == 1 and CODE_LABEL_RE.match(label[0].text.strip()):
+                return True
+            return len({look(s) for s in label}) == 1 and look(label[0]) != look(line.spans[k])
+
         # (an item without a label may sit between two labelled ones)
         for k, i in [(step, i) for step in (1, 2) for i in range(len(out) - step)]:
             a, b = out[i], out[i + k]
@@ -804,17 +824,21 @@ class LinesMixin(GraphicsMixin):
                 continue
             if k == 2 and out[i + 1].tab is not None:
                 continue
-            if abs(a.spans[0].rect.x0 - b.spans[0].rect.x0) <= 0.6 and \
-                    not (NUMBERING_RE.match(a.spans[0].text.strip()) and NUMBERING_RE.match(b.spans[0].text.strip())):
-                # labels start together: ordinary text already lines up the same way (unless
-                # they are numbers: a nested enumerate's 2.1, 2.2)
+            # Labels starting together: ordinary text already lines up the same way, so they pair
+            # only as numbers (a nested enumerate's 2.1, 2.2), as codes, or set apart from their
+            # text in a look of their own (`set_apart`).
+            together = abs(a.spans[0].rect.x0 - b.spans[0].rect.x0) <= 0.6 and \
+                not (NUMBERING_RE.match(a.spans[0].text.strip()) and NUMBERING_RE.match(b.spans[0].text.strip()))
+            if together and not any(set_apart(a, ka) for ka in splits(a)):
                 continue
             if abs(a.rect.cx - b.rect.cx) <= 0.6:
                 continue  # centred lines (a quote): word edges line up only by chance
             sa, sb = splits(a), splits(b)
             for ka, span_a in sa.items():
                 kb = next((k for k, s in sb.items() if abs(s.rect.x0 - span_a.rect.x0) <= 0.6
-                           and abs(b.spans[k - 1].rect.x1 - a.spans[ka - 1].rect.x1) <= 0.6), None)
+                           and abs(b.spans[k - 1].rect.x1 - a.spans[ka - 1].rect.x1) <= 0.6
+                           and (not together or set_apart(a, ka) and set_apart(b, k)
+                                and look(a.spans[0]) == look(b.spans[0]))), None)
                 if kb is not None and (a.tab is None or a.tab is span_a) and (b.tab is None or b.tab is sb[kb]):
                     a.tab, b.tab = span_a, sb[kb]
                     break
