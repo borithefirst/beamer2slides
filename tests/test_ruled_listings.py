@@ -157,3 +157,22 @@ def test_an_icon_with_no_unicode_in_a_table_is_a_picture_over_its_cell():
 def test_a_math_glyph_with_no_unicode_still_keeps_the_table_a_picture():
     slide = page(status("CMEX10"), BOOKTABS)
     assert "table/table" not in kinds(slide)
+
+
+TIGHT: list[tuple[list[str], float]] = [
+    (["option", "short", "meaning"], 114.14), (["--verbose", "-v", "print-more"], 133.33),
+    (["--quiet", "-q", "print-less"], 146.88), (["--output", "-o", "write-file"], 160.43),
+    (["--help", "-h", "show-help"], 173.98)]
+
+
+def test_a_tight_ttfamily_tables_columns_stay_apart():
+    """\\setlength{\\tabcolsep}{3pt}: a \\ttfamily booktabs table's columns stand 6.0 pt apart
+    (0.55 em at 11 pt), under the 0.65 em two monospaced words of a cell may stand. The head's
+    'short' and 'meaning' were one cell, the last column empty. 'meaning' starts 6.044 CMTT
+    columns after 'short', off the font's grid: a column of its own."""
+    words: list[Word] = [(t, "CMTT10", 10.909, x0, x0 + 5.727 * len(t), base - 8.0, base + 2.91, base)
+                         for row, base in TIGHT for t, x0 in zip(row, [106.71, 164.24, 198.85])]
+    slide = page(words, [rule(16, 103.72, 259.11, 101.07, 0.87), rule(17, 103.72, 259.11, 120.42, 0.55),
+                         rule(18, 103.72, 259.11, 180.42, 0.87)])
+    assert kinds(slide) == ["table/table"]
+    assert cells(slide) == [row for row, _ in TIGHT]  # the head was ['option', 'short meaning', '']

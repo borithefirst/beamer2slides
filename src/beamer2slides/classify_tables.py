@@ -522,12 +522,31 @@ def framed_listing(box: Rect, inside: list[RawSpan]) -> bool:
 # their own ("git" | "log") and the table a picture. Columns stand 2 \tabcolsep apart (12 pt:
 # 1.1 em at 11 pt).
 MONO_SPACE_EM = 0.65
+# How far off a whole number of columns two monospaced words of one cell may start, in columns:
+# PDF coordinates come rounded to 0.01 pt (git / log 3.999 CMTT columns apart; a tight table's
+# 'short' to 'meaning', \tabcolsep=3pt, 6.044).
+MONO_GRID_COLUMNS = 0.02
 
 
 def word_space(a: Span, b: Span, size: float) -> float:
     """The widest gap between a and b that is a word space in a table of `size`: half an em,
-    one column when both are monospaced (`MONO_SPACE_EM`)."""
-    return (MONO_SPACE_EM if a.info.family == "mono" and b.info.family == "mono" else 0.5) * size
+    one column (`MONO_SPACE_EM`) when both are monospaced in one font and size and b starts a
+    whole number of a's columns after a (`on_grid`). A cell's words lie on its font's grid;
+    the next column starts 2 \\tabcolsep after the widest cell's end, off it: \\tabcolsep=3pt
+    at 11 pt is 6.0 pt, 1.047 CMTT columns but 0.55 em, and a tight \\ttfamily table's head
+    'short' and 'meaning' were one cell."""
+    return (MONO_SPACE_EM if on_grid(a, b) else 0.5) * size
+
+
+def on_grid(a: Span, b: Span) -> bool:
+    """a and b are monospaced in one font and size, b starting a whole number of a's columns
+    (its advance over its characters) after a's start, to MONO_GRID_COLUMNS."""
+    if a.info.family != "mono" or b.info.family != "mono" or a.font != b.font or \
+            abs(a.size - b.size) > 0.01 * a.size or not a.text:
+        return False
+    pitch = a.rect.w / len(a.text)
+    cols = (b.rect.x0 - a.rect.x0) / pitch if pitch > 0 else 0.5
+    return abs(cols - round(cols)) <= MONO_GRID_COLUMNS
 
 
 # The widest gap between a list item's mark and its first word, per em of the word's size:
