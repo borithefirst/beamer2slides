@@ -1180,8 +1180,11 @@ layout - a reader's own document can say that one; an `<a>` with no `href` was a
 nowhere that never merged with its neighbours). 60,000 seeds over three pages run clean;
 1,200 are kept in the suite.
 
-Text straight inside `<body>`, a list, a row or a tag the reader does not know is still
+Text straight inside a list, a table, a row or a tag the reader does not know is still
 refused: that is the mistyped `<it>`, and tolerance is for HTML that means something.
+Text straight inside `<body>` is a paragraph, as it is in a browser and in the importer -
+a mistyped block tag there is still caught, because its words are inside the tag nobody
+knows.
 
 **What the importer does with the same page**, measured the same day through Drive (an
 HTML upload converted to a document, read back through its HTML and plain-text exports -

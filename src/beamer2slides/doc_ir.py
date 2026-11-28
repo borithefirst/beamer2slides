@@ -1876,8 +1876,9 @@ _VOID: Final[frozenset[str]] = frozenset({
 #: Ordinary HTML whose own text is a paragraph, though the dialect never writes one of
 #: them: a file somebody wrote by hand, or a Markdown renderer did (`_Reader`).
 _LOOSE: Final[frozenset[str]] = frozenset({
-    "address", "blockquote", "caption", "dd", "div", "dt", "figcaption", "summary", "td",
-    "th"})
+    "address", "article", "aside", "blockquote", "body", "caption", "dd", "details", "div",
+    "dt", "figcaption", "footer", "header", "html", "main", "nav", "section", "summary",
+    "td", "th"})
 #: Inline elements: text inside one belongs to whatever holds the element.
 _INLINE: Final[frozenset[str]] = frozenset({
     "a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "data", "del", "dfn",
@@ -1885,7 +1886,7 @@ _INLINE: Final[frozenset[str]] = frozenset({
     "span", "strike", "strong", "sub", "sup", "time", "tt", "u", "var"})
 #: Elements that end the paragraph in front of them, as they do in a browser.
 _ENDS_BLOCK: Final[frozenset[str]] = _LOOSE | {
-    "dl", "figure", "hr", "ol", "pre", "section", "table", "tr", "ul"}
+    "dl", "figure", "hr", "ol", "pre", "table", "tr", "ul"}
 #: A line break in the file with the indentation around it: layout, read as one space.
 #: The tags that mean inside a `<pre>` what they mean outside one.
 _IN_PRE: Final[frozenset[str]] = frozenset({"br", "pre", "script", "style"})
@@ -1914,8 +1915,9 @@ class _Reader(HTMLParser):
       unclosed `<p>`, an `<li>` holding a nested list. Before this the open block was
       dropped with its words, and those words were in no `stray` either - the one way a
       sentence left a file with nothing said;
-    * text straight inside a `<div>`, `<blockquote>`, `<td>`, `<th>`, `<dt>`, `<dd>`,
-      `<caption>`, `<figcaption>` is a paragraph (`_LOOSE`), a `<th>`'s a bold one;
+    * text straight inside `<body>`, a `<div>`, `<blockquote>`, `<td>`, `<th>`, `<dt>`,
+      `<dd>`, `<caption>`, `<figcaption>` or one of HTML's sectioning elements is a
+      paragraph (`_LOOSE`), a `<th>`'s a bold one;
     * the first `<p>` of an `<li>` is the item; cells and rows end where the next one
       starts; a row shorter than its table (a `colspan`, which the IR has no word for) is
       filled with empty cells, and that is said (`ir["unsupported"]`);
@@ -1937,8 +1939,8 @@ class _Reader(HTMLParser):
     block reaches the document through nothing at all, and a sync writes the file again
     from what the document then says, so it would go without a trace: one mistyped tag
     (`<it>` for `<li>`) and a person's sentence is dropped twice over, in silence. Such
-    text - straight inside `<body>`, a list, a row, or any tag this reader does not know -
-    is collected in `ir["stray"]` and `doc_sync.read_file` refuses the file until it is
+    text - straight inside a list, a table or a row, or in any tag this reader does not
+    know - is collected in `ir["stray"]` and `doc_sync.read_file` refuses the file until it is
     one that can be read whole. The same rule as `checks.lost_ink` and
     `doc_ir.unmodelled`: what nothing accounts for is said out loud.
 
@@ -2052,7 +2054,7 @@ class _Reader(HTMLParser):
             if tag in _INLINE:
                 continue
             return tag if tag in _LOOSE else None
-        return None
+        return "body"       # a file that never says <body> is inside one all the same
 
     def _break(self) -> None:
         """A `<br>`: the block ends and another of its kind starts (the class docstring

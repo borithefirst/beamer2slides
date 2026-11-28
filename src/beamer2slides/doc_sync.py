@@ -626,9 +626,9 @@ def stray_refusal(path: Path, stray: list[str]) -> str:
     rest = f" and {len(stray) - STRAY_SAID} more" if len(stray) > STRAY_SAID else ""
     return (f"{path.name} says {said}{rest} outside any block, so nothing would carry "
             f"those words into the document.\n"
-            f"  Words belong in a <p>, <h1>-<h6>, <li> or table cell (a <div>, <blockquote> or "
-            f"<pre> is read too): look at the tag around that text (a mistyped <it> for <li>, "
-            f"text straight in <body>).\n"
+            f"  Words belong in a <p>, <h1>-<h6>, <li> or table cell: look at the tag around "
+            f"that text (a mistyped <it> for <li>, words between a list's items or a "
+            f"table's cells).\n"
             f"  Nothing was read and nothing written.")
 
 

@@ -146,6 +146,14 @@ def test_a_wrapped_paragraph_reads_as_its_words() -> None:
     assert texts(read("<p> led and trailed </p>")["blocks"]) == [" led and trailed "]
 
 
+def test_text_straight_in_the_body_is_a_paragraph() -> None:
+    # As it is in a browser and in Drive's importer; a mistyped tag is still caught,
+    # because its words are inside a tag nobody knows (the test below).
+    ir = read("<body>loose words<h1>T</h1>more<footer>the foot</footer></body>")
+    assert texts(ir["blocks"]) == ["loose words", "T", "more", "the foot"]
+    assert texts(read("<h1>T</h1>no body at all")["blocks"]) == ["T", "no body at all"]
+
+
 def test_a_bare_section_is_no_tab() -> None:
     ir = read("<section><h2>One</h2><p>a</p></section><section><p>b</p></section>")
     assert "tabs" not in ir and texts(ir["blocks"]) == ["One", "a", "b"]
@@ -169,8 +177,9 @@ def test_a_rule_no_request_can_draw_is_said() -> None:
 
 def test_words_under_nothing_known_are_still_refused() -> None:
     # The door `doc_sync.read_file` shuts: tolerance is for HTML that means something.
-    assert doc_ir.from_html("<body>loose<p>fine</p></body>").get("stray") == ["loose"]
+    assert doc_ir.from_html("<ul>loose<li>fine</li></ul>").get("stray") == ["loose"]
     assert doc_ir.from_html("<ul><it>typo</li></ul>").get("stray") == ["typo"]
+    assert doc_ir.from_html("<body><pp>typo</p></body>").get("stray") == ["typo"]
     assert doc_ir.from_html("<table><tr>between cells<td>x</td></tr></table>").get("stray") \
         == ["between cells"]
 
