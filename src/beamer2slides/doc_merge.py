@@ -754,6 +754,8 @@ def _remarked(was: Block, now: Block) -> bool:
     """
     was_styles, now_styles = _char_styles(was), _char_styles(now)
     now_text = block_text(now)
+    if was_styles == now_styles and block_text(was) == now_text:
+        return False   # every character pairs with itself, and each is marked alike
     return any(now_text[i] != FROZEN and now_styles[i] != was_styles[w]
                for w, i in _word_pairs(block_text(was), now_text))
 
@@ -1685,8 +1687,10 @@ def _at_size(size: float) -> Callable[[Run], bool]:
 
 def _mask(block: Block, asks: Callable[[Run], bool]) -> list[bool]:
     """For each index unit of a block's words, whether its run is as `asks` wants."""
-    return [asks(run) for run in block.get("runs", [])
-            for _ in range(doc_ir.utf16_len(run.get("text", "")))]
+    out: list[bool] = []
+    for run in block.get("runs", []):
+        out += [asks(run)] * doc_ir.utf16_len(run.get("text", ""))
+    return out
 
 
 def _gaps(mine: list[bool], live: list[bool], at: int) -> list[list[int]]:

@@ -214,6 +214,8 @@ def tokens(text: str) -> list[str]:
 
 
 def _hunks(base: Sequence[str], other: Sequence[str]) -> list[Hunk]:
+    if base == other:
+        return []      # what the matcher says of a side that changed nothing, unasked
     sm = SequenceMatcher(None, base, other, autojunk=False)
     return [(i1, i2, list(other[j1:j2])) for op, i1, i2, j1, j2 in sm.get_opcodes() if op != "equal"]
 
