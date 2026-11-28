@@ -61,6 +61,17 @@ def bare_rule(r: Rect, graphics: list[Rect], body: float) -> bool:
         abs(feet[0].cy - uprights[0].y1) <= 1 and abs(feet[0].x0 - uprights[0].x0) <= 1
 
 
+def drawn_mark(line: Line) -> Rect | None:
+    """The graphic a line took as its bullet (`detect_bullet`): the small box or circle its number
+    is drawn on, a vector ball or square, a vector icon; None for a glyph or image bullet."""
+    b = line.bullet
+    if b is None:
+        return None
+    if b["kind"] == "icon" or (b["kind"] == "number" or b["kind"] == "shape") and b.get("patch"):
+        return Rect.of(b["bbox"])
+    return None
+
+
 class ReasonsMixin(FiguresMixin):
     """Methods of classify.PageClassifier; the state they share is `classify_state.PageState`."""
 
@@ -699,7 +710,11 @@ class ReasonsMixin(FiguresMixin):
         # printed on it: its own labels are its pixels. "Alice Smith" 5.05 pt under a headshot,
         # within 0.8 em, went into its picture, and "Lead" under that by the chain. pgfplots'
         # raster plot has drawn axes and keeps its tick labels, as a TikZ icon node its label.)
-        bullets = [s.rect for l in lines for s in l.bullet_spans if s.info.family == "icon"]
+        # (Nor is the box or circle a list number is drawn on - Berlin's squares, [circle] - or a
+        # vector ball: "Steps" 6.9 pt over the first square, under 0.8 em, went into the
+        # background as its label, its list native beside it.)
+        bullets = [s.rect for l in lines for s in l.bullet_spans if s.info.family == "icon"] + \
+            [m for l in lines for m in [drawn_mark(l)] if m is not None]
         photos = [r for r in self.raster_regions if not self.band_ornament(r)]
         regions = [r for r in self.regions if not self.band_ornament(r)
                    and not any(b.contains_rect(r, tol=0.5) for b in bullets)

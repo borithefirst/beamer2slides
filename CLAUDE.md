@@ -126,7 +126,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   join, nest and wrap by the right edge); bidi marks take no room (`bidi.MARKS`). Type 3 EC/LH/TC bitmap fonts are named by their TFM widths (`type3.py`,
   `calibration/tex_fonts.json` from `tools/tex_fonts.py`): ligatures, dashes, weights, TS1, T2A. OT1's `\_` is a rule, read back as `_` (`classify.underscores`, span
   `drawn`: no page object; a bar only with a baseline under it within `UNDER_RULE_EM`, never the
-  next line's); an inline icon a line took as its bullet is no figure region, and a line wrapped
+  next line's); an inline icon a line took as its bullet, or the box or ball its number is drawn on
+  (`drawn_mark`), is no figure region, and a line wrapped
   under it no label (`wrapped_end` counts the bullet); a CMEX glyph hangs from its origin, so an inline `\sum` between words
   is joined to their line (`join_hanging_operators`) and becomes part of its formula hole.
   Text the PDF hides (off the page, outside its clip, under a later opaque fill or image, alpha 0:
@@ -331,7 +332,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   widens a panel as far as its Slides words run past min(left pad, PDF right margin, 0.5 em), its
   frame panel with it. A `\colorbox` alone on
   its line is a panel, inside a line a highlight padded by no-break spaces.
-- Decorations on words: underline/strike/highlight runs; words on small graphics and complex inline
+- Decorations on words: underline/strike/highlight runs (ulem's pieces chained: \uuline's overlapping
+  ones, \dashuline's at one pitch, `dash_gap`); words on small graphics and complex inline
   formulas become **holes** (no-break Roboto Mono spaces) with the picture placed over them by
   measurement on scratch slides (`emit.measure_places`), predicted from the measured advances
   before the hole on its PDF line (`emit_holes.slides_hole_x`, the paragraph as its box holds it

@@ -20,6 +20,8 @@ from .raw_types import RawColor, RawDrawing, RawPage, RawSpan
 
 FRAME_RULE_PT = 1.5  # a filled box this thin is a rule (\fcolorbox's \fboxrule, a tcolorbox's frame)
 FRAME_REACH = 1.5    # how far a frame's rule may lie from the edge of the box it frames
+DASH_TOLERANCE = 0.05  # pt two dashes' lengths, or two gaps between them, may differ by (raw.json's 0.01 pt rounding)
+DASH_MAX_PT = 6.0  # the longest piece of a dashed underline (\dashuline 0.3 em: 3.25 pt at 10.91 pt)
 DECOR_SHORT = 0.12 # em a decoration ends before its span's end for its trailing punctuation to be left out
 PAGE_FRAME_INSET = 0.075  # of the page's width and height: how far in from each edge a border framing the page lies
 UNDER_RULE_EM = 1.05  # em below a short rule a baseline set under it lies within (`underscores`); the next line lies further
@@ -167,6 +169,33 @@ def drawings_of(e: Element) -> list[str]:
     return []
 
 
+def dash_gap(group: list[RawDrawing]) -> float | None:
+    """The gap between the pieces of a chain of rule pieces that are dashes (\\dashuline's 3.25 pt
+    every 6.07 pt): every piece one length, every gap one width and over 1 pt; None for one
+    piece, or pieces that touch or vary."""
+    rects = sorted((Rect.of(g["bbox"]) for g in group), key=lambda r: r.x0)
+    gaps = [b.x0 - a.x1 for a, b in zip(rects, rects[1:])]
+    if not gaps or min(gaps) <= 1 or max(gaps) - min(gaps) > DASH_TOLERANCE or \
+            max(r.w for r in rects) - min(r.w for r in rects) > DASH_TOLERANCE:
+        return None
+    return gaps[0]
+
+
+def dashes_on(group: list[RawDrawing], d: RawDrawing, gap: float) -> bool:
+    """Whether rule piece `d`, `gap` after the end of the chain `group`, is its next dash: of the
+    pieces' length and stroke, at most 1.5 lengths on, and at the chain's pitch when it has one.
+    A dash is no longer than DASH_MAX_PT (ulem's 0.3 em, arydshln's 4 pt)."""
+    r, first = Rect.of(d["bbox"]), group[0]
+    w = Rect.of(first["bbox"]).w
+    if not 1 < gap <= 1.5 * w or abs(r.w - w) > DASH_TOLERANCE or w > DASH_MAX_PT or \
+            d["stroke"] != first["stroke"] or d["fill"] != first["fill"] or d["width"] != first["width"]:
+        return False
+    if len(group) == 1:
+        return True
+    pitch = dash_gap(group)
+    return pitch is not None and abs(gap - pitch) <= DASH_TOLERANCE
+
+
 class GraphicsMixin(TablesMixin):
     """PageClassifier's graphics (after its tables, whose hairlines `analyse_graphics` asks for)."""
 
@@ -200,13 +229,25 @@ class GraphicsMixin(TablesMixin):
             return d["type"] == "f" and d["items"] == "re" and bool(d.get("fill")) and not is_rule(d, r)
         candidates: list[tuple[list[RawDrawing], Rect]] = [([d], r) for d, r in drawings if not is_rule(d, r) and not is_box(d, r)]
         pieces = sorted(((d, r) for d, r in drawings if is_rule(d, r) or is_box(d, r)), key=lambda x: (round(x[1].cy), x[1].x0))
+        # (\uuline's two rules are \leaders pieces 2.17 pt long every 1.52 pt, each 0.65 pt into
+        # the one before: a piece reaching past the chain's end continues it however far it
+        # overlaps. Unchained, ~90 tiny rules stayed graphics and the item read as a formula.)
+        # (\dashuline's dashes, 3.25 pt every 6.07 pt, are one rule too: pieces of one length
+        # at one pitch, `dash_gap`.)
         for d, r in pieces:
             last = next((c for c in reversed(candidates) if is_rule(c[0][0], c[1]) == is_rule(d, r)), None)
-            if last and last[0][0]["type"] == d["type"] and abs(last[1].cy - r.cy) <= 0.2 and -0.6 <= r.x0 - last[1].x1 <= 1 \
+            gap = r.x0 - last[1].x1 if last else 0.0
+            if last and last[0][0]["type"] == d["type"] and abs(last[1].cy - r.cy) <= 0.2 and (
+                    gap <= 1 and (gap >= -0.6 or is_rule(d, r) and r.x1 > last[1].x1)
+                    or is_rule(d, r) and dashes_on(last[0], d, gap)) \
                     and (is_rule(d, r) or (abs(last[1].h - r.h) <= 0.2 and last[0][0]["fill"] == d["fill"] and r.x0 < last[1].x1)):
                 candidates[candidates.index(last)] = (last[0] + [d], last[1].union(r))
             else:
                 candidates.append(([d], r))
+        # (two pieces of one length a gap apart are two rules - "\uline{ab} \uline{cd}" - until a
+        # third at the same pitch makes them dashes)
+        candidates = [c for group, r in candidates
+                      for c in ([([g], Rect.of(g["bbox"])) for g in group] if len(group) == 2 and dash_gap(group) else [(group, r)])]
 
         def run_of(s: Span) -> Rect:
             """The words joined to s on its row."""
@@ -224,12 +265,13 @@ class GraphicsMixin(TablesMixin):
             # page, which is_decoration takes for a theme hairline: the line then read as a
             # formula over two dozen fraction bars. A theme's hairline is one piece.)
             chain = len(group) >= 2 and is_rule(d, r)
+            dash = dash_gap(group) if chain else None
             if (self.is_decoration(r) and not chain) or r.w < 2 or r.w * r.h >= 0.95 * self.W * self.H:
                 continue
             ops = d["items"]
             if is_rule(d, r):
                 def within(s: Span) -> bool:
-                    return r.x0 - 1 <= s.rect.x0 and s.rect.x1 <= r.x1 + max(1.0, 0.3 * s.size)  # "out," past the rule
+                    return r.x0 - 1 <= s.rect.x0 and s.rect.x1 <= r.x1 + max(1.0, 0.3 * s.size) + (dash or 0.0)  # "out," past the rule
                 words = sorted((s for s in flat if within(s) and 0 < r.cy - s.baseline <= 0.45 * s.size), key=lambda s: s.rect.x0)
                 # \sout: the rule runs through the middle of the lower-case letters.
                 struck = sorted((s for s in flat if within(s) and 0.12 * s.size <= s.baseline - r.cy <= 0.4 * s.size),
@@ -258,8 +300,11 @@ class GraphicsMixin(TablesMixin):
                                            for s in flat)
                 if below or covered < 0.8 * r.w or any(g > 0.6 * size for g in gaps) or \
                         (strike and max(s.baseline for s in words) - min(s.baseline for s in words) > 0.1 * size) or \
-                        abs(words[0].rect.x0 - r.x0) > 0.3 * size or abs(words[-1].rect.x1 - r.x1) > 0.3 * size:
+                        abs(words[0].rect.x0 - r.x0) > 0.3 * size or \
+                        not -0.3 * size <= words[-1].rect.x1 - r.x1 <= (dash or 0.0) + 0.3 * size:
                     continue
+                if dash:  # (dashes stop where the next would not fit: "words" ran 3.5 pt on)
+                    r = r.union(Rect(r.x0, r.y0, words[-1].rect.x1, r.y1))
                 for s in words:
                     if strike:
                         s.strike = True
