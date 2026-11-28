@@ -19,6 +19,7 @@ Two things are different from the Slides side, and both come from measurement
 
 from __future__ import annotations
 
+import copy
 from bisect import bisect_left
 from collections import Counter
 from difflib import SequenceMatcher
@@ -558,6 +559,47 @@ def tidy_requests(live: Ir) -> list[DocsRequest]:
                                                              "alignment": "START"}}}]
             out += plain
     return out
+
+
+def mend_requests(before: Ir, after: Ir, shaped: Sequence[Told]) -> list[DocsRequest]:
+    """What puts a moved table's neighbours back as they were read before the move.
+
+    A move deletes the table where the document has it, and where that delete takes a
+    paragraph mark with it - the empty paragraph a body that opens on a table starts
+    with, the mark in front of the body's last table (`_delete_range`) - Docs merges the
+    paragraphs on either side and keeps the first one's style. The block behind comes
+    out of the structural batch wearing it: a heading the reader had just made of the
+    paragraph under the table was body text again. And the words are planned against a
+    read made *after* that batch, so the plan took the damage for the document's own
+    state and nothing ever said so (offline seed 789, shape `opens_on_table`: reader
+    `heading`, source `move` + `collide`; the reader's heading undone).
+
+    `before` is the read the structural batch was planned on and `after` the one made
+    once it was sent; nothing but that batch wrote in between. Only the blocks beside a
+    table `shaped` says was moved are asked about, and only a difference is written:
+    the named style, the bullet, and the paragraph's own measurements whole - the
+    repairs `carry_unimported` makes for a delete in the batch of words, pointed at
+    the read instead of the plan, because here the read *is* what should have stayed.
+    """
+    moved = {told.key for told in shaped if told.moved and told.key}
+    blocks = before["blocks"]
+    wanted: list[Block] = []
+    for index, block in enumerate(blocks):
+        if block.get("kind") != "table" or block.get("key") not in moved:
+            continue
+        for beside in (index - 1, index + 1):
+            if 0 <= beside < len(blocks) and blocks[beside].get("kind") != "table" \
+                    and blocks[beside].get("key"):
+                was = copy.deepcopy(blocks[beside])
+                was["paragraph_merged"] = True
+                wanted.append(was)
+    if not wanted:
+        return []
+    scratch = copy.deepcopy(after)      # `carry_unimported` writes its findings on the blocks
+    if not carry_unimported(scratch, wanted):
+        return []
+    return (restore_bullets(scratch, True) + unimported_requests(scratch)
+            + restore_bullets(scratch, False))
 
 
 def unimported_requests(live: Ir) -> list[DocsRequest]:

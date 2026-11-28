@@ -277,9 +277,6 @@ def test_a_paragraph_opening_on_a_space_survives_the_file() -> None:
     assert fuzz_docs_commands.run_script(script, Counter()) == []
 
 
-@pytest.mark.xfail(strict=True, reason="doc_merge: a reader's heading on the paragraph under a table "
-                                       "the source moves to the end is undone (both drivers, "
-                                       "`fuzz_docs --replay 789`)")
 def test_a_heading_the_reader_made_survives_a_table_moved_past_it() -> None:
     script = _script("opens_on_table", ((("heading", 287189178),), (("move", 653705817), ("collide", 659293242))))
     assert fuzz_docs.run_script(script, Counter()) == []

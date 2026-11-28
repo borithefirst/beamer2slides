@@ -70,7 +70,7 @@ from typing import TYPE_CHECKING, Generic, Literal, TypeVar
 from .. import doc_ir, doc_merge, drive_folder, google_auth
 from ..doc_ir import Block, Ir, Run
 from ..google_types import (About, AboutResource, Comment, CommentList, Comments, DocsBatchUpdateResponse,
-                            DocsRequest, DocsStructuralElement, Document, Documents, DriveFile, Empty, FileBody, FileList, Files,
+                            DocsStructuralElement, Document, Documents, DriveFile, Empty, FileBody, FileList, Files,
                             MediaBody, Permission, Permissions, Request, Revision, RevisionList,
                             Revisions, docs_request_kind)
 from . import doc_world
@@ -824,7 +824,7 @@ class OfflineDocuments:
 def _world_of(google: Google, ident: str) -> World:
     entry = google.files.get(ident)
     if entry is None or entry.world is None:
-        raise http_error(404, "NOT_FOUND", f"Requested entity was not found.")
+        raise http_error(404, "NOT_FOUND", "Requested entity was not found.")
     return entry.world
 
 

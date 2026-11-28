@@ -1784,7 +1784,17 @@ def _write_structure(docs: DocsService, ident: str, tab: str | None, ours: Ir, b
             result = doc_merge.plan(was, mine, theirs)
             continue
         shaped += result.shaped
+        before = theirs
         doc, theirs = read_part(docs, ident, tab, ours, base)
+        # The style a moved table's delete handed to the paragraph beside it, taken
+        # back before anything is planned on this read (`doc_merge.mend_requests`).
+        if mend := doc_merge.mend_requests(before, theirs, result.shaped):
+            try:
+                send(docs, ident, doc_merge.on_tab(mend, tab), doc.get("revisionId"), notes=None)
+            except HttpError as err:
+                if not moved_on(err):
+                    raise
+            doc, theirs = read_part(docs, ident, tab, ours, base)
         # A table the *reader* beheaded in the browser carries no range either
         # (`doc_merge.recover_tables`), and this read is the one place that had
         # nobody to recover it: `anchor_tables` then saw a table with no key where

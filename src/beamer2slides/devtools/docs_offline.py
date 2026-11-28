@@ -22,7 +22,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .. import doc_ir, doc_sync
+from .. import doc_ir
 from . import doc_offline
 from .doc_offline import Google
 

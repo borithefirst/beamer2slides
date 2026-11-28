@@ -309,9 +309,13 @@ def _write_structure(world: doc_world.World, tab: str | None, ours: Ir, base: Ir
     for _ in range(3):
         if not result.structure:
             break
+        before = doc_world.part_ir(world, tab, ours, base)
         _send(world, doc_merge.on_tab(result.structure, tab), seen)
         shaped += result.shaped
         theirs = doc_world.part_ir(world, tab, ours, base)
+        if mend := doc_merge.mend_requests(before, theirs, result.shaped):
+            _send(world, doc_merge.on_tab(mend, tab), seen)
+            theirs = doc_world.part_ir(world, tab, ours, base)
         found = doc_merge.recover_tables(
             was, theirs, {key for t in result.shaped if (key := t.key)})
         anchored = doc_merge.anchor_tables(theirs, result.shaped)
