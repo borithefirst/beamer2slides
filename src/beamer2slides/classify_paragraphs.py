@@ -56,6 +56,11 @@ TITLE_STEP = 1.05
 # stand at one place (`numbers_flush`).
 NUMBER_FLUSH = 0.6  # pt
 ADDRESS_MARKS = "/:.@?=&#"  # what an address has and a word does not (`link_continues`)
+# TeX's \baselineskip at the class's \normalsize, in its size: 12 pt at 10pt (1.20), 13.6 at
+# 11pt (1.24), 14.5 at 12pt (1.21) - the pitch of smaller lines whose size group closed before
+# their paragraph ended (`continues`). A \small bibliography's entries, \itemsep apart, stand
+# 15.05 pt apart at 11pt (1.38): entries, not one wrapped paragraph (talks ml p14).
+OUTER_PITCH = (1.15, 1.3)
 BOX_PAD = " "   # a padded \colorbox's \fboxsep, highlighted (a no-break space: the box never breaks)
 
 
@@ -420,7 +425,14 @@ class ParagraphsMixin(LinesMixin):
             # paragraph that Slides wrapped at its own width, real_defense-defense 8 and 28).
             return None
         pitch = line.baseline - last.baseline
-        if not 0 < pitch <= 1.45 * par.size:  # (Google themes use line spacing 1.15: 1.38 em)
+        # (Google themes use line spacing 1.15: 1.38 em.) Lines smaller than the body may stand
+        # at the body's own pitch (`OUTER_PITCH`): a size switched in a group closed before its
+        # paragraph ends ({\scriptsize ...} with no \par inside) has TeX set the small lines at
+        # the outer \baselineskip, 13.55 pt at 11pt - 1.70 em of \scriptsize, 2.27 of \tiny -
+        # and every wrap of a figure credit or a statistics note was a paragraph of its own
+        # (talks r_smallpar, bio). The wrap tests below still part lines broken by hand.
+        outer = par.size < self.body - 0.5 and OUTER_PITCH[0] * self.body <= pitch <= OUTER_PITCH[1] * self.body
+        if not (0 < pitch <= 1.45 * par.size or outer):
             return None
         if self.panel_of(line.rect) != self.panel_of(par.rect):
             return None

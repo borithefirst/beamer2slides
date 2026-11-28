@@ -256,3 +256,83 @@ def test_a_wrapped_footnote_beside_the_navigation_symbols_stays_whole():
     assert "1A footnote at the bottom of the frame that runs on long enough to wrap onto a second line here." \
         in texts, texts
     assert "2Second footnote." in texts, texts
+
+
+SS8 = "CMSS8"
+NOTE_FIRST = [("***", 28.35, 41.04), ("p", 43.86, 48.23), ("<", 51.05, 53.73), ("0.001,", 56.55, 78.18),
+              ("two-way", 81.01, 109.69), ("ANOVA", 112.52, 140.73), ("with", 143.55, 158.77), ("Tukey’s", 161.59, 188.19),
+              ("post-hoc", 191.01, 221.56), ("test;", 224.38, 239.84), ("n", 242.67, 247.04), ("=", 249.86, 256.44),
+              ("12", 259.26, 267.73), ("mice", 270.55, 286.81), ("per", 289.63, 300.88), ("group,", 303.7, 326.14)]
+NOTE_LAST = [("three", 28.35, 46.18), ("independent", 49.0, 91.8), ("experiments,", 94.62, 139.04), ("data", 141.86, 157.41),
+             ("shown", 160.24, 181.99), ("as", 184.82, 192.12), ("mean", 194.95, 213.86), ("and", 216.68, 229.48),
+             ("SEM.", 232.3, 251.82)]
+
+
+def note_page(first: list[tuple[str, float, float]], last: list[tuple[str, float, float]]) -> RawPage:
+    """A body line, then a \\scriptsize note in a group closed before the paragraph ends
+    ({\\scriptsize ...} with no \\par inside, talks r_smallpar): TeX sets its lines at the
+    outer \\baselineskip, 13.55 pt at 11pt - 1.70 em of their own size."""
+    words = words_of(SS12, 14.346, 21.06, [("Results", 8.5, 60.0)])
+    words += words_of(SS10, 10.909, 115.33, [("Results", 28.35, 60.75), ("were", 64.38, 84.94), ("consistent", 88.58, 133.8)])
+    words += words_of(SS8, 7.97, 134.55, first) + words_of(SS8, 7.97, 148.1, last)
+    return page(PLAIN, words, [])
+
+
+def test_a_small_note_set_at_the_body_pitch_stays_one_paragraph():
+    """'three' (reach 346 pt) would not have fitted after 'group,' (326.14) before the margin
+    mirrors (334.48): a wrap, 13.55 pt below - over the 1.45 em a line's own size allowed, and
+    the note was two paragraphs."""
+    texts = paragraphs(note_page(NOTE_FIRST, NOTE_LAST), 10.9)
+    assert " ".join(w for w, _, _ in NOTE_FIRST + NOTE_LAST) in texts, texts
+
+
+def test_small_lines_broken_by_hand_at_the_body_pitch_stay_apart():
+    """The same note broken by hand after 'with' (\\\\): 'Tukey’s' would have fitted above."""
+    texts = paragraphs(note_page(NOTE_FIRST[:7], NOTE_LAST), 10.9)
+    assert "*** p < 0.001, two-way ANOVA with" in texts, texts
+
+
+def test_a_tiny_credit_under_a_picture_in_a_column_stays_one_paragraph():
+    """{\\tiny Image: ...} under a \\rule in a column 0.45 \\textwidth wide: 13.55 pt between its
+    lines, 2.27 em of its 5.98 pt."""
+    words = words_of(SS12, 14.346, 21.06, [("Credit", 8.5, 44.04)])
+    words += words_of(SS10, 10.909, 99.74, [("Some", 24.0, 49.01), ("text", 52.65, 70.4), ("on", 74.04, 85.12),
+                                            ("the", 88.76, 103.17), ("left.", 106.8, 124.53)])
+    words += words_of(SS8, 5.978, 162.41, [("Image:", 201.07, 218.68), ("SA-beta-gal", 221.5, 252.84),
+                                           ("staining,", 254.96, 277.24), ("courtesy", 279.36, 301.26),
+                                           ("of", 303.38, 308.49), ("the", 310.61, 318.99)])
+    words += words_of(SS8, 5.978, 175.96, [("Histology", 201.07, 225.75), ("Core", 227.86, 239.9),
+                                           ("facility", 242.01, 259.4)])
+    texts = paragraphs(page(PLAIN, words, [box(0, 201.07, 92.17, 338.83, 148.86, "#000000")]), 10.9)
+    assert "Image: SA-beta-gal staining, courtesy of the Histology Core facility" in texts, texts
+
+
+SFSS9 = "SFSS0900"
+BIBLIOGRAPHY = {  # beamer's \small thebibliography at 11pt, 16:9 (talks ml p14), \itemsep apart
+    95.7: [("Tim", 10.91, 26.72), ("Dettmers", 29.78, 65.25), ("and", 68.33, 82.25), ("Artidoro", 85.32, 116.99),
+           ("Pagnoni.", 120.06, 153.57), ("Qlora:", 157.65, 181.13), ("Efficient", 185.22, 216.7),
+           ("finetuning", 219.77, 257.92), ("of", 260.99, 268.41), ("quantized", 271.48, 308.52), ("llms.", 311.59, 329.38),
+           ("NeurIPS,", 333.76, 368.42), ("2023.", 371.48, 392.44)],
+    110.75: [("Alexey", 10.91, 35.92), ("Dosovitskiy", 38.99, 82.59), ("and", 85.66, 99.59), ("Lucas", 102.66, 124.47),
+             ("Beyer.", 127.54, 151.55), ("An", 155.63, 166.53), ("image", 169.61, 192.23), ("is", 195.29, 201.01),
+             ("worth", 204.09, 225.69), ("16x16", 228.77, 251.41), ("words.", 254.47, 278.83), ("ICLR,", 283.2, 305.21),
+             ("2021.", 308.28, 329.23)],
+    125.8: [("Kaiming", 10.91, 42.8), ("He,", 45.87, 59.02), ("Xiangyu", 62.1, 93.21), ("Zhang,", 96.29, 122.99),
+            ("Shaoqing", 126.06, 161.5), ("Ren,", 164.57, 181.93), ("and", 185.0, 198.93), ("Jian", 201.99, 217.72),
+            ("Sun.", 220.79, 237.97), ("Deep", 242.05, 261.64), ("residual", 264.7, 293.78), ("learning.", 296.86, 329.31),
+            ("In", 333.39, 340.72), ("CVPR,", 344.15, 370.61), ("2016.", 373.69, 394.63)],
+    140.85: [("Edward", 10.91, 39.3), ("Hu", 42.37, 53.63), ("and", 56.7, 70.63), ("Yelong", 73.7, 99.32),
+             ("Shen.", 102.38, 123.64), ("Lora:", 127.73, 147.22), ("Low-rank", 151.31, 186.87), ("adaptation", 189.93, 230.9),
+             ("of", 233.98, 241.39), ("large", 244.46, 262.66), ("language", 265.73, 299.56), ("models.", 302.63, 331.92),
+             ("ICLR,", 336.32, 358.33), ("2022.", 361.39, 382.35)],
+}
+
+
+def test_bibliography_entries_a_little_further_apart_than_the_body_pitch_stay_apart():
+    """\\small entries stand 15.05 pt apart, 1.38 em of the 10.9 pt body: not the outer
+    \\baselineskip (1.24 em) a closed size group's lines stand at, and each is its own entry."""
+    words = words_of(SS12, 14.346, 21.22, [("References", 8.5, 68.77)])
+    for base, row in BIBLIOGRAPHY.items():
+        words += words_of(SFSS9, 8.966, base, row)
+    texts = paragraphs(page(WIDE, words, []), 10.9)
+    assert len([t for t in texts if t != "References"]) == 4, texts

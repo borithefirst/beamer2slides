@@ -150,7 +150,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   the gutter veto looks only at its rows' block, `block_of`; on a panel the measure ends where its
   left pad mirrors, `inner_right`; a \parindent first line ending at the measure joins the ragged
   line under it, `ends_measure`; a line opening on a footnote mark under one is the next note,
-  `opens_on_mark`; the margin's fallback ignores text larger than the body); classify records where wrapped lines start
+  `opens_on_mark`; the margin's fallback ignores text larger than the body; lines smaller than
+  the body may stand at its \baselineskip, a size group closed before its \par, `OUTER_PITCH`); classify records where wrapped lines start
   (`line_starts`: the whole first span, a space only where the page leaves one, a line opening on
   a hole at that hole) so emit measures a paragraph without TeX widths; CJK breaks anywhere and joins with no space (`classify.cjk`), but luatexja's xkanjiskip
   between CJK and Latin (0.08-0.21 em) is a U+2006 in the Latin run (`cjk_glue.py`; inverse drops
