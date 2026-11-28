@@ -41,6 +41,8 @@ LEADER_END_RE = re.compile(r"\.(?:\s+\.){3,}\s*$")  # (dots set apart: a word's 
 LEADER_ITEM_RE = re.compile(r"\s*(?P<bullet>[•◦▪‣▸▶►●■□○★⋆])(?P<leader>\s*" + LEADER_DOTS + r")\s*")
 BULLET_ADVANCE_EM = 0.5  # the bullet's advance: CMSY's \bullet, and \textbullet as EC sets it (0.497 em)
 DOT_ADVANCE_EM = 0.278   # a Computer Modern period's: how far a leader's last dot reaches past its origin
+LINE_NUMBER_SHARE = 0.85  # a line number beside prose is set this much smaller than it, or less
+                          # (algorithm2e's: 7.97 pt beside 10.91, 0.73)
 TURNED_TALL = 2.0    # a turned glyph joining a level line stands at most this many times its words' height
 TURNED_REACH = 1.5   # em: from the turned glyph's centre to the words on either side of it
 
@@ -401,25 +403,43 @@ class LinesMixin(GraphicsMixin):
                     break
         return out
 
-    @staticmethod
-    def split_line_numbers(lines: list[Line]) -> list[Line]:
+    def split_line_numbers(self, lines: list[Line]) -> list[Line]:
         """A listing's line numbers (listings/minted `numbers=left`, fancyvrb `numbers`): a
         column of numbers ending at one x, counting up line by line, beside monospaced code.
         Each becomes a line of its own (`code_number`), the column one right-aligned box, and
         the code lines stay code. Joined to its line a number made the line prose: joined by an
         em space or a tab, whichever the gap made it, the code moved off its column, and the
         numbers of lines whose code starts further right were left alone, pictures under the
-        listing's panels (r2_code_v1, r2_code_v4)."""
+        listing's panels (r2_code_v1, r2_code_v4). So are a numbered algorithm's beside its
+        statements (algorithm2e's linesnumbered, `statement`): as cells of a plain table's first
+        column the statements lost their indents, as lines of their own they were figure labels
+        or formulas (`numbered_statement`)."""
         found: list[tuple[Line, Span, bool]] = []
+        marks = [Rect.of(d["bbox"]) for d in self.raw["drawings"]] + [Rect.of(im["bbox"]) for im in self.raw["images"]]
+
+        def statement(words: list[Span], num: Span) -> bool:
+            """Words a line number stands beside: code, or a numbered algorithm's statement, most
+            of its pieces larger than the number and on its baseline (algorithm2e's
+            linesnumbered: 7.97 pt numbers beside 10.91 pt statements; a footnote's mark is
+            raised, a table's rank column set in its rows' size), the number on no ball or
+            square of its own (an enumerate's or a table of contents' numbers, in beamer's
+            balls 0.7 em across, are its items' labels)."""
+            if is_code(words):
+                return True
+            if any(m.contains(num.rect.cx, num.rect.cy) and max(m.w, m.h) <= 3 * num.size for m in marks):
+                return False
+            set_by = [s for s in words if s.text.strip()]
+            on = [s for s in set_by if num.size <= LINE_NUMBER_SHARE * s.size and abs(s.baseline - num.baseline) <= 0.1 * s.size]
+            return bool(on) and 2 * len(on) >= len(set_by)
         for line in lines:
             content = sorted(line.content, key=lambda s: s.rect.x0)
             if not content or line.bullet or not re.fullmatch(r"\d{1,4}", content[0].text.strip()):
                 continue
             num, rest = content[0], content[1:]
-            if rest and (not is_code(rest) or rest[0].rect.x0 - num.rect.x1 < 0.25 * num.size):
+            if rest and (not statement(rest, num) or rest[0].rect.x0 - num.rect.x1 < 0.25 * num.size):
                 continue
             # (its code may be a line of its own: indented code is further off than a gutter)
-            beside = rest or [s for o in lines if o is not line and is_code(o.content)
+            beside = rest or [s for o in lines if o is not line and statement(o.content, num)
                               and abs(o.baseline - num.baseline) <= 0.3 * num.size for s in o.content if s.rect.x0 > num.rect.x1]
             found.append((line, num, bool(beside)))
         columns: list[list[tuple[Line, Span, bool]]] = []

@@ -131,11 +131,15 @@ def test_bare_regions_are_the_image_box(converted: tuple[Path, RawDoc, JsonObjec
     out, raw, deck = converted
     boxes = {i["id"]: i["bbox"] for p in raw["pages"] for i in p["images"]}
     bare = {jstr(el, "image"): el for el in figures(deck).values() if el.get("image")}
-    assert len(bare) == 9, sorted(bare)  # every image of the deck but the labelled one
+    assert len(bare) == 10, sorted(bare)  # every image of the deck
     for image_id, el in bare.items():
         assert el["bbox"] == boxes[image_id]
-    labelled = [el for el in figures(deck).values() if not el.get("image")]
-    assert len(labelled) == 1 and labelled[0]["spans"]  # frame 6: the caption keeps the crop
+    # frame 6: a photo's caption is no label of its picture (its labels are its pixels,
+    # `raster_regions`): "Fig. 2" stays text and the photo keeps its own file
+    assert not [el for el in figures(deck).values() if not el.get("image")]
+    captions = ["".join(jstr(r, "text") for r in jobjs(p, "runs")) for s in jobjs(deck, "slides") if jint(s, "page") == 5
+                for e in jobjs(s, "elements") if e["kind"] == "text" for p in jobjs(e, "paragraphs")]
+    assert any(c.replace("\u00a0", " ") == "Fig. 2" for c in captions), captions
 
 
 def test_pictures_written(converted: tuple[Path, RawDoc, JsonObject]) -> None:
@@ -149,7 +153,7 @@ def test_pictures_written(converted: tuple[Path, RawDoc, JsonObject]) -> None:
     assert [el.get("picture") for el in by_page[2]] == [None, "decoded"]      # the logo's alpha: a crop
     assert [el.get("picture") for el in by_page[3]] == [None, None]
     assert [el.get("picture") for el in by_page[4]] == [None, None]
-    assert [el.get("picture") for el in by_page[5]] == [None]                 # labelled: a crop
+    assert [el.get("picture") for el in by_page[5]] == ["raw"]                # its caption is text
 
     photo = by_page[0][0]
     assert jstr(photo, "file").endswith(".jpg") and photo["px"] == [2400, 1600]

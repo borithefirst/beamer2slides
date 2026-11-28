@@ -87,6 +87,8 @@ def upright_strokes(drawings: list[RawDrawing]) -> list[Rect]:
     return [r for r in boxes if r.w <= 1.2 and r.h >= 3.0]
 
 
+PHOTO_CLEAR_EM = 0.8  # of the body size: a raster region with no drawing this near is a photo
+                     # (`raster_regions`), as far as a short line is a figure's label
 BOX_GAP_EM = 0.4  # of the body size: rules further apart with nothing between them close two boxes
                   # (an \hline\hline's are \doublerulesep, 2 pt, apart)
 
@@ -738,6 +740,7 @@ class GraphicsMixin(TablesMixin):
         self.bars = [b for b in self.bars if b not in touching]
         graphics += touching
         self.graphic_drawings.update((i, r) for i, r in bar_ids if any(r is t for t in touching))
+        rasters: list[Rect] = []
         for im in self.raw["images"]:
             r = Rect.of(im["bbox"])
             if min(r.w, r.h) < SMALL_IMAGE_PT:
@@ -749,11 +752,17 @@ class GraphicsMixin(TablesMixin):
                                          corners={}, opacity=1.0, image=True, frame=None, tiles=[]))
             else:
                 graphics.append(r)
+                rasters.append(r)
         # Glyphs of symbol fonts (Creative Commons badges, FontAwesome) are artwork.
         graphics += [Rect.of(s["bbox"]) for s in self.raw["spans"] if font_info(s["font"]).family == "icon"]
         self.graphics = graphics
         self._artwork = None  # see artwork_of
         self.regions = cluster_rects(graphics, gap=3.0) if graphics else []
+        # (a raster joined to drawings - a pgfplots heatmap's axes, a TikZ node's icon an arrow
+        # leaves 3.3 pt from, its label=below under it - is a figure of both, labels and all)
+        drawn = [g for g in graphics if not any(g is r for r in rasters)]  # (by identity, as above)
+        self.raster_regions = [reg for reg in self.regions if any(reg.contains_rect(r, tol=0.01) for r in rasters)
+                               and not any(reg.expand(PHOTO_CLEAR_EM * self.body).intersects(g) for g in drawn)]
         self.title_bridges = []  # see axis_titles
         self.column_bridges = []  # see axis_label_column
 

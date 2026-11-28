@@ -195,7 +195,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   `wrap_limit` (`emit_text.unmeasured_end`); `\hfill` pieces are their own right-aligned lines (`find_hfill_pieces`);
   a `\quad` is an em space at max(0.9, word space + 0.4) em; thin-spaced digits keep NBSP
   (`thin_span`). Code keeps its columns: spaces from glyph x over the column pitch (`code_pitch`),
-  line numbers a right-aligned box of their own (`split_line_numbers`, Line `code_number`); a
+  line numbers a right-aligned box of their own (`split_line_numbers`, Line `code_number`; so
+  are algorithm2e's beside statements, `LINE_NUMBER_SHARE` smaller and on no ball, and its
+  statements no formulas, `numbered_statement`; a vline on a foot is a `bare_rule`); a
   mono listing on columns wider than its glyphs (listings' columns=fixed: 0.6 em over CMTT's
   0.525) carries its block's column `pitch` (`classify_text.wide_columns`, `WIDE_COLUMNS`); a
   line's baseline is the one most of its letters stand on (`Line.main`); code lines are never
@@ -206,12 +208,14 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   `\includegraphics` keeps the author's file byte for byte when it decodes identically
   (`classify.bare_image`, `render.image_file`). A chart's tick rows and centred titles belong to its
   picture (`tick_row`, `axis_titles`, `axis_label_column`, `release_stranded_labels`); a caption
-  ("Figure:") stays text. A legend box is never a highlight; a drawn frame is a panel
-  (`box_outline`); a chart's bar series are not panels. A figure box ends at a band drawn after it
-  (`clip_to_bands`). A display formula is one picture grown to its glyph ink (`render.grow_to_ink`,
-  CMEX ink hangs an em below its box); a bar as wide as one part with the other centred is a
-  fraction bar (`typeset_fraction`); hanging CMEX/√ signs go to the line below
-  (`drop_hanging_glyphs`); `extension_font` names every math-extension font. A glyph a picture
+  ("Figure:") stays text, and a short line beside a photo is no label (rasters with no drawing
+  within `PHOTO_CLEAR_EM`, `raster_regions`: its labels are its pixels). A legend box is never a
+  highlight; a drawn frame is a panel (`box_outline`); a chart's bar series are not panels. A
+  figure box ends at a band drawn after it (`clip_to_bands`). A display formula is one picture
+  grown to its glyph ink (`render.grow_to_ink`, CMEX ink hangs an em below its box); a bar as
+  wide as one part with the other centred is a fraction bar (`typeset_fraction`); hanging CMEX/√
+  signs go to the line below (`drop_hanging_glyphs`); `extension_font` names every
+  math-extension font. A glyph a picture
   owns stays for its crop (`render.owned_by`), as does one a span left in the background owns
   inside a native line's band; a much smaller span off the baseline is a script, never a word
   (`classify_text.scripted`), and no overlay crosses a math line; a figure takes the glyphs its box holds and ignores

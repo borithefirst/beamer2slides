@@ -39,6 +39,28 @@ FOOTNOTE_RAISE_EM = 0.3
 # TeX's space after a sentence's stop 0.445 em ("12. Juni 2027"). A German date opening a line,
 # \date{3.~März 2027} or babel's \today "28. November 2026", became a numbered item.
 ENUM_SEP_EM = 0.47
+# The longest foot (in ems of the body size) a vertical rule may end on and stay a bare rule:
+# algorithm2e's vlined block line ends on a 5.5 pt foot (0.5 em at 10.91 pt).
+RULE_FOOT_EM = 0.6
+
+
+def bare_rule(r: Rect, graphics: list[Rect], body: float) -> bool:
+    """A region that is a bare vertical rule, labelling no words (`assign_reasons`): 4 pt wide or
+    less and 25 pt tall or more, or one such upright stroke and a foot of at most RULE_FOOT_EM
+    drawn from its bottom end and nothing else of the page's `graphics` in it: an L.
+    algorithm2e's vlined (0.4 pt upright, 5.5 pt foot) made a region 5.7 pt wide, no bare
+    rule, so every short statement within 0.8 em of it was its label, chained down the block,
+    and the whole algorithm one picture. (A y-axis's ticks are several short strokes, and the
+    x-axis of an L of axes is longer than an em.)"""
+    if r.w <= 4 and r.h >= 25:
+        return True
+    if r.h < 25 or r.w > RULE_FOOT_EM * body + 1.2:
+        return False
+    members = [g for g in graphics if r.contains_rect(g, tol=0.01)]
+    uprights = [m for m in members if m.w <= 1.2 and m.h >= 25]
+    feet = [m for m in members if m.h <= 1.2 and m.w <= RULE_FOOT_EM * body]
+    return len(members) == 2 and len(uprights) == 1 and len(feet) == 1 and \
+        abs(feet[0].cy - uprights[0].y1) <= 1 and abs(feet[0].x0 - uprights[0].x0) <= 1
 
 
 def footnote_mark(first: Span, nxt: Span) -> bool:
@@ -369,6 +391,15 @@ class ReasonsMixin(FiguresMixin):
                     return True
         return False
 
+    def numbered_statement(self, line: Line) -> bool:
+        """A numbered algorithm's or listing's statement: one of its line numbers
+        (`split_line_numbers`) stands on the line's baseline, left of it. algorithm2e's
+        linesnumbered sets its 7.97 pt numbers 2 em left of the statements, lines of their own
+        (no tab label, as algpseudocode's "2:" is), and "i ← j − 1;" (4/6 italic letters and
+        operators) went complex, the block's other statements with it, one picture."""
+        return any(o.code_number and o.rect.x1 < line.x0 and abs(o.baseline - line.baseline) <= 0.3 * line.size
+                   for o in self.all_lines)
+
     def wrapped_formula(self, line: Line) -> bool:
         """A paragraph's inline formula wrapped onto a line of its own ("(O(√n))" under an item's
         "Separator theorems"): no bullet or label of its own, one pitch below a line of words in
@@ -611,10 +642,11 @@ class ReasonsMixin(FiguresMixin):
             return "complex"
         # (an item's or a labelled line's formula is no display: `\item $n = 10$`, algpseudocode's
         # "2: while lo ≤ hi do" - 4/5 and 5/12 mathy in beamer's italic sans math - went into one
-        # picture with their bullets and numbers, a neighbour's item with them; its 2-D math still
-        # goes complex below, by its scripts, bars and big operators)
+        # picture with their bullets and numbers, a neighbour's item with them; nor a numbered
+        # statement, `numbered_statement`; its 2-D math still goes complex below, by its
+        # scripts, bars and big operators)
         if formula_like and not (line.bullet or line.tab is not None or self.continues_prose(line)
-                                 or self.wrapped_formula(line)):
+                                 or self.wrapped_formula(line) or self.numbered_statement(line)):
             return "complex"
         if any(extension_font(s.font) for s in spans):
             return "complex"  # big operators, large delimiters
@@ -665,13 +697,17 @@ class ReasonsMixin(FiguresMixin):
         # (Nor is an icon a line took as its bullet - an inline \faUserPlus opening a heading - a
         # figure: the heading's words TeX wrapped under it went into the background as its label,
         # and the card's panel with them.)
+        # (A photo - raster images with no drawing near, `raster_regions` - labels only words
+        # printed on it: its own labels are its pixels. "Alice Smith" 5.05 pt under a headshot,
+        # within 0.8 em, went into its picture, and "Lead" under that by the chain. pgfplots'
+        # raster plot has drawn axes and keeps its tick labels, as a TikZ icon node its label.)
         bullets = [s.rect for l in lines for s in l.bullet_spans if s.info.family == "icon"]
+        photos = [r for r in self.raster_regions if not self.band_ornament(r)]
         regions = [r for r in self.regions if not self.band_ornament(r)
-                   and not any(b.contains_rect(r, tol=0.5) for b in bullets)] + \
+                   and not any(b.contains_rect(r, tol=0.5) for b in bullets)
+                   and not any(r is p for p in photos)] + \
             [l.rect for l in self.axis_label_column(lines)]
-
-        def bare_rule(r: Rect) -> bool:
-            return r.w <= 4 and r.h >= 25
+        bare = {id(r) for r in regions if bare_rule(r, self.graphics, self.body)}
         joined: list[Line] = []
         changed = True
         while changed:
@@ -681,10 +717,11 @@ class ReasonsMixin(FiguresMixin):
                         not (len(line.text.replace(" ", "")) <= 12 or self.tick_row(line)) or self.wrapped_end(line, lines):
                     continue
                 words = [s for s in line.content if s.text.strip() and not TICK_NUMBER_RE.fullmatch(s.text.strip())]
-                nearby = [reg for reg in regions if reg.distance(line.rect) <= 0.8 * line.size]
-                if any(not bare_rule(reg) for reg in nearby) or (nearby and not words):
+                nearby = [reg for reg in regions if reg.distance(line.rect) <= 0.8 * line.size] + \
+                    [p for p in photos if p.intersects(line.rect)]
+                if any(id(reg) not in bare for reg in nearby) or (nearby and not words):
                     line.reason = "figure"
-                    if any(not bare_rule(reg) for reg in nearby):
+                    if any(id(reg) not in bare for reg in nearby):
                         regions.append(line.rect)
                     joined.append(line)
                     changed = True

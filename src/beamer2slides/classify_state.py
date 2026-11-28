@@ -150,6 +150,9 @@ class PageState:
         self.panels: list[Panel] = []
         self.regions: list[Rect] = []
         """Figure regions: clusters of graphics."""
+        self.raster_regions: list[Rect] = []
+        """The regions of raster images with no drawing, rule or icon glyph in or near them
+        (`PHOTO_CLEAR_EM`): photos, whose labels are their own pixels (`assign_reasons`)."""
         self.bars: list[Rect] = []
         """Fraction bars and radical overbars."""
         self.small_images: list[tuple[RawImage, Rect]] = []
