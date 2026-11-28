@@ -19,6 +19,17 @@ LINE_LABEL_RE = re.compile(r"^(\d{1,3}:|\[\d{1,3}\])$")
 NUMBERING_RE = re.compile(r"^\(?(\d{1,2}(\.\d{1,2}){0,3}|[a-z]|[ivx]{1,4})[.)]?$")  # an item's number: 2.1, (b), iv.
 GUTTER_PROSE_EM = 8.0  # a column's line beside a gutter is wider than this; ticks and table cells are not
 CODE_GAP_EM = 6.0  # monospaced words this far apart on a row are one code line, aligned by spaces
+# A gap between two words of prose on a row wider than a word space (0.33 em in LM Sans) or a
+# sentence's (0.44 em) may be a gutter, and gutter() is asked. Columns set with [onlytextwidth]
+# abut: the only gap between them is a line's ragged end plus a word space, 0.52 and 0.63 em on two
+# rows of a 0.5 + 0.5 pair whose words interleaved into one paragraph (hunt layout-2). Other pairs
+# are asked from GUTTER_WIDE_EM: one code space is 0.525 em, and an align*'s '=' stands 0.54 em
+# before '\sup' (a relation's thick space and the glyphs' bearings).
+GUTTER_ASK_EM = 0.5
+GUTTER_WIDE_EM = 0.8
+LABEL_REACH_EM = 2.0  # the words before a gap's left word are its line's within this (build_lines' join)
+# A trailing comment's opening, the words right of an aligned code column's spaces
+COMMENT_RE = re.compile(r"(#|//|--|%|;|/\*|\(\*|<!--)")
 DELIMITERS = set("|‖∣∥()[]{}⟨⟩⌊⌋⌈⌉")
 # A dot leader: dots set one pitch apart along a line (\dotfill, \cleaders\hbox to .5em{.}\hfill, a
 # form's blank to fill in). Extract reads the gap between two of its dots as a space (". . . .").
@@ -201,6 +212,7 @@ class LinesMixin(GraphicsMixin):
         # Nor is a row of words of another size printed over a row's (overprinted_rows): the same
         # overfull block over a footline the deck does not repeat whole.
         row = self.overprinted_rows(spans)
+        words = [self.prose_word(s) and any(c.isalpha() for c in s.text) for s in spans]
 
         def one_grid(a: Span, b: Span) -> bool:
             """Spans on one listing's column grid (extract.column_grid): one pitch, whole columns apart."""
@@ -208,6 +220,36 @@ class LinesMixin(GraphicsMixin):
                 return False
             cols = (b.grid[1] - a.grid[1]) / a.grid[0]
             return abs(cols - round(cols)) <= 0.15
+
+        def reaches(c: Span, s: Span) -> bool:
+            """`c` is near enough `s` on a row to join it (2 em; code's spaces CODE_GAP_EM)."""
+            reach = CODE_GAP_EM if c.info.family == "mono" and s.info.family == "mono" else 2.0
+            return max(0.0, s.rect.x0 - c.rect.x1, c.rect.x0 - s.rect.x1) <= reach * max(c.size, s.size)
+
+        def between(i: int, j: int, code: bool) -> bool:
+            """A word on the row of spans i and j stands between them, and their join is not
+            theirs to make: it reaches the right one (the join is left to it, so a gutter beside
+            it is not crossed around it), or it stands apart from the left one (another column's
+            start). Abutting prose columns' 'runs' reached 'Prose' 1.87 em away over 'on', the
+            last word before the gutter, whose own gap gutter() had refused (hunt layout-2);
+            three columns of \\texttt API names joined 'GetQuota(tenant)' to 'Reserve(bytes)'
+            4.45 em away, over the next column's ▶ bullet (engtalk-3). A \\sum's upper limit
+            between it and a fraction's numerator, 2.1 em from the numerator, does not chain
+            them: the sum keeps its line. Between two pieces of `code`, anything not monospaced
+            is no code's: two justified minipages joined 'NOT NULL' to the next one's \\texttt
+            'Reserve' 4.85 em away over the prose full stop after 'NULL'."""
+            a, b = spans[i], spans[j]
+            left, right = (a, b) if a.rect.x0 < b.rect.x0 else (b, a)
+
+            def on_row(c: Span, s: Span) -> bool:
+                return abs(c.baseline - s.baseline) <= 0.5 * max(c.size, s.size) \
+                    and min(c.rect.y1, s.rect.y1) > max(c.rect.y0, s.rect.y0)
+            return any(k != i and k != j and panel[k] == panel[i] and artwork[k] == artwork[i]
+                       and furniture[k] == furniture[i] and (row[k] is None or row[i] is None or row[k] == row[i])
+                       and c.rect.x0 >= left.rect.x1 - 0.5 and c.rect.x1 <= right.rect.x0 + 0.5
+                       and on_row(c, a) and on_row(c, b)
+                       and (reaches(c, right) or not reaches(c, left) or code and c.info.family != "mono")
+                       for k, c in enumerate(spans))
         for i in range(n):
             a = spans[i]
             pi = panel[i]
@@ -242,18 +284,23 @@ class LinesMixin(GraphicsMixin):
                 # (text colour changes with the panel; a dark number on a light box across the
                 # edge still belongs to its line; so does a piece running over its panel's edge
                 # right after a word in it - an overfull listing line's closing comma)
+                both_mono = a.info.family == "mono" and b.info.family == "mono"
+                asked = gap > (GUTTER_ASK_EM if words[i] and words[j] and not both_mono else GUTTER_WIDE_EM) * big
                 if same_row and gap <= 2.0 * big and (panel[i] == panel[j] or a.color == b.color
                                                       or self.over_panel_edge(a, b, panel[i], panel[j], gap, big)) \
                         and artwork[i] == artwork[j] \
-                        and not (gap > 0.8 * big and self.gutter(spans, a, b, big)) \
+                        and not (asked and (between(i, j, False)
+                                            or not self.comment_column(a, b) and self.gutter(spans, a, b, big))) \
                         and not self.figure_label_apart(spans, a, b, gap, big):
                     parent[find(i)] = find(j)
                 elif same_row and pi is not None and pi in listing and pi == panel[j] and gap <= 0.6 * self.panels[pi].bbox.w \
                         and not any(s.info.family != "mono" and re.fullmatch(r"\d{1,4}", s.text.strip()) for s in (a, b)):
                     parent[find(i)] = find(j)  # a listing's line: a comment far right of its code is spaces
-                elif same_row and a.info.family == "mono" and b.info.family == "mono" and abs(a.size - b.size) <= 0.05 * big \
+                elif same_row and both_mono and abs(a.size - b.size) <= 0.05 * big \
                         and (gap <= CODE_GAP_EM * big or one_grid(a, b) and gap <= 0.6 * self.W) \
-                        and artwork[i] == artwork[j] and panel[i] == panel[j] and not self.gutter(spans, a, b, big):
+                        and artwork[i] == artwork[j] and panel[i] == panel[j] \
+                        and not between(i, j, True) \
+                        and (self.comment_column(a, b) or not self.gutter(spans, a, b, big)):
                     # code aligned in columns (Haskell's guards "| n <= 1      = 1", a comment
                     # column on one listing's grid): its spaces, unless the gap is a gutter
                     # between two listings side by side
@@ -263,6 +310,23 @@ class LinesMixin(GraphicsMixin):
             groups.setdefault(find(i), []).append(s)
         lines = sorted((new_line(g) for g in groups.values()), key=lambda l: (l.baseline, l.rect.x0))
         return self.join_line_labels(lines)
+
+    @staticmethod
+    def comment_column(a: Span, b: Span) -> bool:
+        """`b` is a trailing comment after code `a`'s spaces: two monospaced spans of one font
+        and size, the right one opening on a comment marker a whole number of `a`'s advances
+        from its start. An unframed verbatim's aligned '# ...' column was split off on two of
+        three rows: other rows have words both sides of its gap, as a gutter's do (hunt code-6,
+        'clean(x)' to '#' 7.0 advances). Two listings side by side are seldom on one grid, and
+        seldom both open on a comment."""
+        left, right = (a, b) if a.rect.x0 < b.rect.x0 else (b, a)
+        if left.info.family != "mono" or right.info.family != "mono" or left.font != right.font \
+                or abs(left.size - right.size) > 0.01 * left.size or not left.text \
+                or not COMMENT_RE.match(right.text.lstrip()):
+            return False
+        pitch = left.rect.w / len(left.text)
+        cols = (right.rect.x0 - left.rect.x0) / pitch if pitch > 0 else 0.5
+        return abs(cols - round(cols)) <= 0.1
 
     @staticmethod
     def drop_hanging_glyphs(lines: list[Line]) -> list[Line]:
@@ -575,19 +639,28 @@ class LinesMixin(GraphicsMixin):
 
     @staticmethod
     def gutter(spans: list[Span], a: Span, b: Span, size: float) -> bool:
-        """The gap between two words on one baseline is the gutter between columns: no text
-        just above or below crosses it, and other lines there have words on both sides.
+        """`gutter_of`, looking back past a gutter before the gap's left word."""
+        return LinesMixin.gutter_of(spans, a, b, size, True)
 
-        That is enough after a long word. A short word left of the gap is a label or number
-        before its text (a TOC entry, a list label), a tick label or a table cell - or the last
-        word of a column's line, which ends on a short word as often as not ("for", "a"; a
-        multicol gutter is 1.3-1.8 em, under the 2 em words join at). A column needs more
+    @staticmethod
+    def gutter_of(spans: list[Span], a: Span, b: Span, size: float, look_back: bool) -> bool:
+        """The gap between two words on one baseline is the gutter between columns: no text
+        just above or below crosses it, and another line there has a gap as wide (over 0.8 em)
+        between words on both sides.
+
+        That is enough after a long word, when the gap itself is that wide. A short word left
+        of the gap is a label or number before its text (a TOC entry, a list label), a tick
+        label or a table cell - or the last word of a column's line, which ends on a short word
+        as often as not ("for", "a"; a multicol gutter is 1.3-1.8 em, under the 2 em words join
+        at; abutting columns leave half an em). A column needs more
         evidence, and a long word's gap is a gutter with it too: the gap is not at the start
         of its line; another line has as wide a gap there with one side keeping to the same
         edge - a column starts (or a justified one ends) there; and on this line or such a
         one the words beside the gap run on like prose, wider than a table cell or tick.
         Words of a justified paragraph leave a channel of stretched spaces by chance, never
-        edges, and this line's own words are no evidence (a \\framebox wider than its words)."""
+        edges, and this line's own words are no evidence (a \\framebox wider than its words).
+        A label starts its line when the words before it on its baseline are another column's:
+        more than 2 em away, or (`look_back`) a number or bullet behind a gutter of their own."""
         left, right = (a, b) if a.rect.x0 < b.rect.x0 else (b, a)
         mid = (left.rect.x1 + right.rect.x0) / 2
         y0, y1 = min(a.rect.y0, b.rect.y0) - 4 * size, max(a.rect.y1, b.rect.y1) + 4 * size
@@ -595,17 +668,43 @@ class LinesMixin(GraphicsMixin):
                 and s.size <= 1.5 * size]  # (a frame title above spans all columns)
         if any(s.rect.x0 < mid < s.rect.x1 for s in LinesMixin.block_of(band, a, b, size)):
             return False
-        if len(left.text.strip()) >= 6:
-            rows_left = {round(s.baseline) for s in band if s.rect.x1 <= mid}
-            rows_right = {round(s.baseline) for s in band if s.rect.x0 >= mid}
-            if rows_left & rows_right:
-                return True
         # (as build_lines has it: a script, a table cell a little off the paragraph's baseline)
         def same_line(s: Span, t: Span) -> bool:
             return abs(s.baseline - t.baseline) <= 0.5 * size and min(s.rect.y1, t.rect.y1) > max(s.rect.y0, t.rect.y0)
+        others = [s for s in band if not (same_line(s, left) or same_line(s, right))]
+        if right.rect.x0 - left.rect.x1 > 0.8 * size and len(left.text.strip()) >= 6:
+            # Another row's own gap across the middle, as wide: this row's words are no evidence,
+            # nor is a word space on another row - in two justified minipages a loose line's
+            # 0.89 em spaces were 'gutters' by the line's own words either side and by the next
+            # row's 0.35 em space under them (hunt engtalk-5b)
+            rows: dict[int, tuple[float, float]] = {}
+            for s in others:
+                lo, hi = rows.get(round(s.baseline), (float("-inf"), float("inf")))
+                if s.rect.x1 <= mid:
+                    lo = max(lo, s.rect.x1)
+                elif s.rect.x0 >= mid:
+                    hi = min(hi, s.rect.x0)
+                rows[round(s.baseline)] = (lo, hi)
+            if any(lo > float("-inf") and hi < float("inf") and hi - lo > 0.8 * size for lo, hi in rows.values()):
+                return True
         pool = band + [a, b]
-        if not any(s.rect.x1 <= left.rect.x0 + 0.5 and same_line(s, left) for s in band):
-            return False  # a label at the start of its line
+        before = [s for s in band if s.rect.x1 <= left.rect.x0 + 0.5 and same_line(s, left)
+                  and left.rect.x0 - s.rect.x1 <= LABEL_REACH_EM * size]
+        if not before:
+            # a label at the start of its line, the words further left on its baseline another
+            # column's (a \small ball's '1' 0.83 em before 'Shard', the left column's item 5.7 em
+            # before it, hunt engtalk-6; a two-column TOC's '7' 0.81 em before 'Ablations', the
+            # other column's 'work' 2.6 em before it on a row of another pitch, themes-2)
+            return False
+        prev = max(before, key=lambda s: s.rect.x1)
+        label = left.text.strip()
+        if look_back and left.rect.x0 - prev.rect.x1 > GUTTER_WIDE_EM * size \
+                and (NUMBERING_RE.match(label) or label in BULLET_GLYPHS) \
+                and LinesMixin.gutter_of(spans, prev, left, size, False):
+            # likewise behind a gutter of its own: the TOC in Warsaw, 'work' 1.04 em before '7'.
+            # (A justified line's stretched space can be wider than the gutter: 1.86 em between
+            # 'rows' and 'where', 1.26 em before the next minipage - and 'where' is no number.)
+            return False
         if len(left.text.strip()) < 6 and len(right.text.strip()) < 6 and \
                 not any(s.rect.x0 >= right.rect.x1 - 0.5 and same_line(s, right) for s in band):
             return False  # (right to left: its number ball, at the end)
@@ -621,7 +720,6 @@ class LinesMixin(GraphicsMixin):
                 edge = s
             return max(start.rect.x1, edge.rect.x1) - min(start.rect.x0, edge.rect.x0)
 
-        others = [s for s in band if not (same_line(s, left) or same_line(s, right))]
         on_left = [s for s in others if s.rect.x1 <= mid]
         on_right = [s for s in others if s.rect.x0 >= mid]
         pairs: list[tuple[Span, Span]] = []

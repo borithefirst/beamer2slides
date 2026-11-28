@@ -130,7 +130,10 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   Text the PDF hides (off the page, outside its clip, under a later opaque fill or image, alpha 0:
   5 of 9 samples) is dropped at extract (`extract.Visibility`, `PageObject.clip`, raw `hidden_text`).
   Side-by-side text is split only with evidence (`gutter`: `GUTTER_PROSE_EM` plus an edge aligned
-  on another line; `column_edge`); rows of words of different sizes printed over each other are
+  on another line; `column_edge`; asked from `GUTTER_ASK_EM` between prose words, abutting
+  [onlytextwidth] columns; two words with a third between join only through it, `build_lines`'
+  `between`; a label starts its line past 2 em or a gutter; aligned code comments are no column,
+  `comment_column`); rows of words of different sizes printed over each other are
   separate lines (`overprinted_rows`), and smaller words at the page foot well under or printed
   over a box join no box (`joins_box`, `printed_over`); a lone line starting where its neighbours
   (a bulleted one's: its siblings anywhere; a bulleted line by a list's lines, never page-centred,

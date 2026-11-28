@@ -1,0 +1,317 @@
+"""Where a row of words splits into columns (`build_lines`, `gutter`), on the geometry of
+pdflatex reproducers from the v0.15.1 review (hunt layout-2, engtalk-3/5b/6, code-6, themes-2):
+
+- prose columns under [onlytextwidth] abut: the only gap between them is a line's ragged end and
+  a word space (0.52 em), and 'runs' joined 'Prose' 1.87 em away over the gap's own 'on';
+- \\texttt words of three columns joined over the next column's ▶ bullet, 4.45 em apart;
+- a loose line of a justified minipage: the line's own words and the next row's word space were
+  'evidence' of a gutter at each of its 0.89 em spaces;
+- a \\small ball's number, and a two-column TOC's, behind another column's words on its baseline;
+- an unframed verbatim's aligned '#' comments, split off as a column;
+
+and what must hold still: a justified line's 1.86 em stretched space before the gutter, a prose
+full stop between two minipages' \\texttt words, an align*'s 0.54 em relation space."""
+
+from beamer2slides.classify import Line, PageClassifier, Rect, Span, classify_page, new_span
+from beamer2slides.fonts import font_info
+
+from .test_columns import page
+
+Word = tuple[str, float, float, float, float, float, float, str]
+"""(text, x0, x1, top, bottom, baseline, size, font), as PDFium gave them."""
+
+
+def words(rows: list[Word]) -> list[Span]:
+    return [new_span(id=f"s{i}", text=t, font=font, size=size, color="#000000", rect=Rect(x0, y0, x1, y1),
+                     baseline=base, horizontal=True, info=font_info(font), link=None, drawn=False, visual=None)
+            for i, (t, x0, x1, y0, y1, base, size, font) in enumerate(rows)]
+
+
+def lines(rows: list[Word]) -> list[list[str]]:
+    spans = words(rows)
+    found: list[Line] = PageClassifier(page(spans), 10.91).build_lines(spans)
+    return [[s.text for s in sorted(l.spans, key=lambda s: s.rect.x0)] for l in found]
+
+
+def together(found: list[list[str]], *texts: str) -> bool:
+    return any(all(t in l for t in texts) for l in found)
+
+
+HALF_COLUMNS: list[Word] = [
+    ('Prose', 28.35, 53.50, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('in', 57.14, 65.36, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('the', 69.00, 83.42, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('left', 87.05, 101.75, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('column', 105.39, 138.20, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('runs', 141.84, 161.00, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('on', 164.63, 175.72, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('Prose', 181.42, 206.57, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('in', 210.21, 218.43, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('the', 222.08, 236.49, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('right', 240.12, 261.46, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('column', 265.09, 297.90, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('also', 301.55, 319.01, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('for', 28.35, 40.54, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('a', 44.19, 49.42, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('while', 53.06, 76.17, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('so', 79.80, 89.44, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('that', 93.08, 111.81, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('it', 115.46, 121.99, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('wraps', 125.62, 151.84, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('over', 155.47, 174.52, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('runs', 181.42, 200.57, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('on', 204.21, 215.29, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('for', 218.93, 231.13, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('a', 234.76, 240.00, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('while', 243.63, 266.75, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('so', 270.39, 280.02, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('that', 283.66, 302.40, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('it', 306.03, 312.57, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('several', 28.35, 58.79, 137.58, 148.49, 146.11, 10.91, 'CMSS10'),
+    ('lines', 62.43, 82.27, 137.58, 148.49, 146.11, 10.91, 'CMSS10'),
+    ('here.', 85.91, 107.97, 137.58, 148.49, 146.11, 10.91, 'CMSS10'),
+    ('wraps', 181.42, 207.63, 137.58, 148.49, 146.11, 10.91, 'CMSS10'),
+    ('over', 211.26, 230.31, 137.58, 148.49, 146.11, 10.91, 'CMSS10'),
+    ('lines.', 233.96, 256.82, 137.58, 148.49, 146.11, 10.91, 'CMSS10'),
+]
+
+API_COLUMNS: list[Word] = [
+    ('Reads', 17.23, 41.62, 109.09, 118.06, 116.10, 8.97, 'CMSSBX10'),
+    ('Writes', 132.43, 159.06, 109.09, 118.06, 116.10, 8.97, 'CMSSBX10'),
+    ('Admin', 247.63, 274.32, 109.09, 118.06, 116.10, 8.97, 'CMSSBX10'),
+    ('▶', 26.62, 33.59, 120.83, 129.80, 129.80, 8.97, 'MSAM10'),
+    ('▶', 141.82, 148.79, 120.83, 129.80, 129.80, 8.97, 'MSAM10'),
+    ('▶', 257.02, 263.99, 120.83, 129.80, 129.80, 8.97, 'MSAM10'),
+    ('GetQuota(tenant)', 39.05, 114.37, 124.46, 133.43, 131.04, 8.97, 'CMTT9'),
+    ('Reserve(bytes)', 154.25, 220.16, 124.46, 133.43, 131.04, 8.97, 'CMTT9'),
+    ('SetLimit(limit)', 269.45, 340.06, 124.46, 133.43, 131.04, 8.97, 'CMTT9'),
+    ('▶', 26.62, 33.59, 135.77, 144.74, 144.74, 8.97, 'MSAM10'),
+    ('▶', 141.82, 148.79, 135.77, 144.74, 144.74, 8.97, 'MSAM10'),
+    ('▶', 257.02, 263.99, 135.77, 144.74, 144.74, 8.97, 'MSAM10'),
+    ('ListUsage(token)', 39.05, 114.37, 139.41, 148.37, 145.98, 8.97, 'CMTT9'),
+    ('Release(id)', 154.25, 206.03, 139.41, 148.37, 145.98, 8.97, 'CMTT9'),
+    ('Drain(shard)', 269.45, 325.94, 139.41, 148.37, 145.98, 8.97, 'CMTT9'),
+]
+
+MINIPAGES: list[Word] = [
+    ('Data', 28.35, 52.87, 108.85, 119.75, 117.37, 10.91, 'CMSSBX10'),
+    ('loss', 56.87, 74.84, 108.85, 119.75, 117.37, 10.91, 'CMSSBX10'),
+    ('Latency', 187.54, 226.48, 108.85, 119.75, 117.37, 10.91, 'CMSSBX10'),
+    ('Backfill', 28.35, 62.06, 122.39, 133.30, 130.92, 10.91, 'CMSS10'),
+    ('skips', 76.79, 98.70, 122.39, 133.30, 130.92, 10.91, 'CMSS10'),
+    ('rows', 113.44, 133.95, 122.39, 133.30, 130.92, 10.91, 'CMSS10'),
+    ('where', 148.68, 175.17, 122.39, 133.30, 130.92, 10.91, 'CMSS10'),
+    ('Spanner', 187.54, 224.28, 122.39, 133.30, 130.92, 10.91, 'CMSS10'),
+    ('commit', 233.97, 268.13, 122.39, 133.30, 130.92, 10.91, 'CMSS10'),
+    ('adds', 277.81, 298.49, 122.39, 133.30, 130.92, 10.91, 'CMSS10'),
+    ('about', 308.17, 334.37, 122.39, 133.30, 130.92, 10.91, 'CMSS10'),
+    ('deleted', 28.35, 68.44, 136.47, 147.38, 144.47, 10.91, 'CMTT10'),
+    ('_', 69.12, 72.56, 136.47, 147.38, 144.47, 10.91, 'CMTT10'),
+    ('at', 72.56, 84.02, 136.47, 147.38, 144.47, 10.91, 'CMTT10'),
+    ('IS', 89.74, 101.20, 136.47, 147.38, 144.47, 10.91, 'CMTT10'),
+    ('NOT', 106.92, 124.11, 136.47, 147.38, 144.47, 10.91, 'CMTT10'),
+    ('NULL', 129.83, 152.74, 136.47, 147.38, 144.47, 10.91, 'CMTT10'),
+    ('.', 152.74, 155.76, 135.94, 146.85, 144.47, 10.91, 'CMSS10'),
+    ('8 ms', 187.54, 207.66, 135.94, 146.85, 144.47, 10.91, 'CMSS10'),
+    ('per', 211.29, 225.79, 135.94, 146.85, 144.47, 10.91, 'CMSS10'),
+    ('Reserve', 229.60, 269.69, 136.47, 147.38, 144.47, 10.91, 'CMTT10'),
+    ('.', 269.69, 272.71, 135.94, 146.85, 144.47, 10.91, 'CMSS10'),
+]
+
+BALL_COLUMNS: list[Word] = [
+    ('1', 201.09, 204.26, 108.48, 114.46, 113.15, 5.98, 'CMSS8'),
+    ('30%', 40.46, 58.72, 106.94, 116.91, 114.73, 9.96, 'CMSS10'),
+    ('of', 62.04, 70.06, 106.94, 116.91, 114.73, 9.96, 'CMSS10'),
+    ('writes', 73.39, 97.79, 106.94, 116.91, 114.73, 9.96, 'CMSS10'),
+    ('go', 101.11, 111.07, 106.94, 116.91, 114.73, 9.96, 'CMSS10'),
+    ('through', 114.39, 146.77, 106.94, 116.91, 114.73, 9.96, 'CMSS10'),
+    ('the', 150.10, 163.26, 106.94, 116.91, 114.73, 9.96, 'CMSS10'),
+    ('Shard', 212.56, 236.27, 106.78, 116.74, 114.56, 9.96, 'CMSS10'),
+    ('the', 239.58, 252.75, 106.78, 116.74, 114.56, 9.96, 'CMSS10'),
+    ('database', 256.07, 292.54, 106.78, 116.74, 114.56, 9.96, 'CMSS10'),
+    ('by', 295.85, 305.31, 106.78, 116.74, 114.56, 9.96, 'CMSS10'),
+    ('tenant', 308.64, 335.31, 106.78, 116.74, 114.56, 9.96, 'CMSS10'),
+    ('reservation', 40.46, 85.38, 118.90, 128.86, 126.69, 9.96, 'CMSS10'),
+    ('path', 88.70, 107.36, 118.90, 128.86, 126.69, 9.96, 'CMSS10'),
+    ('id', 212.56, 220.07, 118.73, 128.70, 126.52, 9.96, 'CMSS10'),
+    ('2', 201.09, 204.26, 138.37, 144.34, 143.04, 5.98, 'CMSS8'),
+    ('Move', 212.56, 235.27, 136.67, 146.63, 144.45, 9.96, 'CMSS10'),
+    ('the', 238.59, 251.75, 136.67, 146.63, 144.45, 9.96, 'CMSS10'),
+    ('shards', 255.08, 280.89, 136.67, 146.63, 144.45, 9.96, 'CMSS10'),
+    ('to', 284.21, 292.78, 136.67, 146.63, 144.45, 9.96, 'CMSS10'),
+    ('Spanner', 296.11, 329.66, 136.67, 146.63, 144.45, 9.96, 'CMSS10'),
+    ('p99', 40.46, 55.56, 136.83, 146.79, 144.62, 9.96, 'CMSS10'),
+    ('latency', 58.88, 88.21, 136.83, 146.79, 144.62, 9.96, 'CMSS10'),
+    ('is', 91.54, 97.72, 136.83, 146.79, 144.62, 9.96, 'CMSS10'),
+    ('1.8 s', 101.04, 119.24, 136.83, 146.79, 144.62, 9.96, 'CMSS10'),
+    ('3', 201.09, 204.26, 156.30, 162.28, 160.97, 5.98, 'CMSS8'),
+    ('Dual-write', 212.56, 255.95, 154.60, 164.56, 162.38, 9.96, 'CMSS10'),
+    ('behind', 259.27, 286.91, 154.60, 164.56, 162.38, 9.96, 'CMSS10'),
+    ('a', 290.22, 295.01, 154.60, 164.56, 162.38, 9.96, 'CMSS10'),
+    ('flag', 298.33, 313.44, 154.60, 164.56, 162.38, 9.96, 'CMSS10'),
+]
+
+COMMENTS: list[Word] = [
+    ('x', 28.35, 34.07, 111.04, 121.95, 119.04, 10.91, 'CMTT10'),
+    ('=', 39.80, 45.53, 111.04, 121.95, 119.04, 10.91, 'CMTT10'),
+    ('load(path)', 51.26, 108.53, 111.04, 121.95, 119.04, 10.91, 'CMTT10'),
+    ('#', 137.16, 142.89, 111.04, 121.95, 119.04, 10.91, 'CMTT10'),
+    ('read', 148.62, 171.53, 111.04, 121.95, 119.04, 10.91, 'CMTT10'),
+    ('the', 177.26, 194.44, 111.04, 121.95, 119.04, 10.91, 'CMTT10'),
+    ('file', 200.16, 223.07, 111.04, 121.95, 119.04, 10.91, 'CMTT10'),
+    ('y', 28.35, 34.07, 124.59, 135.50, 132.59, 10.91, 'CMTT10'),
+    ('=', 39.80, 45.53, 124.59, 135.50, 132.59, 10.91, 'CMTT10'),
+    ('clean(x)', 51.26, 97.07, 124.59, 135.50, 132.59, 10.91, 'CMTT10'),
+    ('#', 137.16, 142.89, 124.59, 135.50, 132.59, 10.91, 'CMTT10'),
+    ('drop', 148.62, 171.53, 124.59, 135.50, 132.59, 10.91, 'CMTT10'),
+    ('empty', 177.26, 205.89, 124.59, 135.50, 132.59, 10.91, 'CMTT10'),
+    ('rows', 211.62, 234.53, 124.59, 135.50, 132.59, 10.91, 'CMTT10'),
+    ('z', 28.35, 34.07, 138.14, 149.05, 146.14, 10.91, 'CMTT10'),
+    ('=', 39.80, 45.53, 138.14, 149.05, 146.14, 10.91, 'CMTT10'),
+    ('model.fit(y)', 51.26, 119.98, 138.14, 149.05, 146.14, 10.91, 'CMTT10'),
+    ('#', 137.16, 142.89, 138.14, 149.05, 146.14, 10.91, 'CMTT10'),
+    ('train', 148.62, 177.26, 138.14, 149.05, 146.14, 10.91, 'CMTT10'),
+]
+
+TOC_WARSAW: list[Word] = [
+    ('5', 186.71, 190.94, 135.79, 143.76, 142.02, 7.97, 'CMSS8'),
+    ('Theoretical', 199.73, 250.55, 134.27, 145.18, 142.80, 10.91, 'CMSS10'),
+    ('analysis', 254.19, 288.86, 134.27, 145.18, 142.80, 10.91, 'CMSS10'),
+    ('1', 28.65, 32.89, 141.32, 149.29, 147.55, 7.97, 'CMSS8'),
+    ('Introduction', 41.68, 97.47, 139.80, 150.71, 148.33, 10.91, 'CMSS10'),
+    ('6', 186.71, 190.94, 149.39, 157.36, 155.62, 7.97, 'CMSS8'),
+    ('Experiments', 199.73, 255.62, 147.87, 158.78, 156.40, 10.91, 'CMSS10'),
+    ('2', 28.65, 32.89, 157.61, 165.58, 163.84, 7.97, 'CMSS8'),
+    ('Background', 41.68, 95.87, 156.09, 167.00, 164.62, 10.91, 'CMSS10'),
+    ('and', 99.50, 115.99, 156.09, 167.00, 164.62, 10.91, 'CMSS10'),
+    ('related', 119.63, 150.43, 156.09, 167.00, 164.62, 10.91, 'CMSS10'),
+    ('work', 154.08, 175.41, 156.09, 167.00, 164.62, 10.91, 'CMSS10'),
+    ('7', 186.71, 190.94, 162.99, 170.96, 169.22, 7.97, 'CMSS8'),
+    ('Ablations', 199.73, 242.26, 161.47, 172.38, 170.00, 10.91, 'CMSS10'),
+    ('3', 28.65, 32.89, 173.90, 181.87, 180.13, 7.97, 'CMSS8'),
+    ('Problem', 41.68, 79.55, 172.38, 183.29, 180.91, 10.91, 'CMSS10'),
+    ('definition', 83.18, 125.34, 172.38, 183.29, 180.91, 10.91, 'CMSS10'),
+    ('8', 186.71, 190.94, 176.59, 184.56, 182.82, 7.97, 'CMSS8'),
+    ('Limitations', 199.73, 250.46, 175.07, 185.98, 183.60, 10.91, 'CMSS10'),
+    ('4', 28.65, 32.89, 190.19, 198.16, 196.42, 7.97, 'CMSS8'),
+    ('9', 186.71, 190.94, 190.19, 198.16, 196.42, 7.97, 'CMSS8'),
+    ('Our', 41.68, 59.06, 188.67, 199.58, 197.19, 10.91, 'CMSS10'),
+    ('method', 62.69, 97.15, 188.67, 199.58, 197.19, 10.91, 'CMSS10'),
+    ('Conclusion', 199.73, 248.70, 188.67, 199.58, 197.19, 10.91, 'CMSS10'),
+]
+
+LOOSE_MINIPAGES: list[Word] = [
+    ('Data', 10.91, 35.43, 110.74, 121.65, 119.27, 10.91, 'CMSSBX10'),
+    ('loss', 39.44, 57.40, 110.74, 121.65, 119.27, 10.91, 'CMSSBX10'),
+    ('Latency', 188.24, 227.17, 110.74, 121.65, 119.27, 10.91, 'CMSSBX10'),
+    ('Backfill', 10.91, 44.62, 124.29, 135.20, 132.82, 10.91, 'CMSS10'),
+    ('skips', 64.94, 86.85, 124.29, 135.20, 132.82, 10.91, 'CMSS10'),
+    ('rows', 107.16, 127.66, 124.29, 135.20, 132.82, 10.91, 'CMSS10'),
+    ('where', 147.98, 174.47, 124.29, 135.20, 132.82, 10.91, 'CMSS10'),
+    ('Spanner', 188.24, 224.98, 124.29, 135.20, 132.82, 10.91, 'CMSS10'),
+    ('commit', 232.97, 267.12, 124.29, 135.20, 132.82, 10.91, 'CMSS10'),
+    ('adds', 275.10, 295.77, 124.29, 135.20, 132.82, 10.91, 'CMSS10'),
+    ('˜8 ms', 303.76, 329.33, 124.29, 135.20, 132.82, 10.91, 'CMSS10'),
+    ('per', 337.30, 351.80, 124.29, 135.20, 132.82, 10.91, 'CMSS10'),
+    ('deleted', 10.91, 51.00, 138.37, 149.28, 146.37, 10.91, 'CMTT10'),
+    ('_', 51.69, 55.12, 138.37, 149.28, 146.37, 10.91, 'CMTT10'),
+    ('at', 55.12, 66.58, 138.37, 149.28, 146.37, 10.91, 'CMTT10'),
+    ('IS', 72.30, 83.76, 138.37, 149.28, 146.37, 10.91, 'CMTT10'),
+    ('NOT', 89.49, 106.67, 138.37, 149.28, 146.37, 10.91, 'CMTT10'),
+    ('NULL', 112.40, 135.30, 138.37, 149.28, 146.37, 10.91, 'CMTT10'),
+    ('.', 135.30, 138.33, 137.84, 148.75, 146.37, 10.91, 'CMSS10'),
+    ('Reserve', 188.24, 228.33, 138.37, 149.28, 146.37, 10.91, 'CMTT10'),
+    ('.', 228.33, 231.35, 137.84, 148.75, 146.37, 10.91, 'CMSS10'),
+]
+
+ALIGN_ROWS: list[Word] = [
+    ('λ', 64.25, 69.19, 109.10, 117.07, 115.33, 7.97, 'LMMathItalic8-Regular'),
+    ('X', 69.19, 74.84, 109.10, 117.07, 115.33, 7.97, 'LMSans8-Oblique'),
+    ('log', 36.07, 49.57, 111.30, 122.21, 119.83, 10.91, 'LMSans10-Regular'),
+    (' E', 49.57, 58.81, 108.92, 119.83, 119.83, 10.91, 'MSBM10'),
+    ('e', 58.81, 63.66, 111.30, 122.21, 119.83, 10.91, 'LMSans10-Oblique'),
+    ('=', 79.29, 87.76, 111.30, 122.21, 119.83, 10.91, 'LMSans10-Regular'),
+    ('sup', 93.63, 109.07, 111.30, 122.21, 119.83, 10.91, 'LMSans10-Regular'),
+    ('λ', 118.58, 124.94, 111.30, 122.21, 119.83, 10.91, 'LMMathItalic10-Regular'),
+    (' E', 124.94, 134.03, 108.92, 119.83, 119.83, 10.91, 'MSBM10'),
+    ('X', 141.19, 148.46, 111.30, 122.21, 119.83, 10.91, 'LMSans10-Oblique'),
+    ('−', 152.18, 160.66, 111.16, 122.07, 119.83, 10.91, 'LMMathSymbols10-Regular'),
+    (' D', 160.66, 170.97, 111.30, 122.21, 119.83, 10.91, 'LMSans10-Oblique'),
+    ('(', 171.55, 175.78, 111.30, 122.21, 119.83, 10.91, 'LMSans10-Regular'),
+    ('Q', 175.79, 183.82, 111.30, 122.21, 119.83, 10.91, 'LMSans10-Oblique'),
+    (' ∥', 183.82, 191.68, 111.16, 122.07, 119.83, 10.91, 'LMMathSymbols10-Regular'),
+    (' P', 191.68, 200.46, 111.30, 122.21, 119.83, 10.91, 'LMSans10-Oblique'),
+    (')', 201.34, 205.57, 111.30, 122.21, 119.83, 10.91, 'LMSans10-Regular'),
+    ('(Donsker–Varadhan)', 222.18, 315.80, 111.30, 122.21, 119.83, 10.91, 'LMSans10-Regular'),
+    ('Q', 134.04, 140.28, 115.38, 123.35, 121.61, 7.97, 'LMSans8-Oblique'),
+    ('Q', 90.80, 97.05, 122.92, 130.89, 129.15, 7.97, 'LMSans8-Oblique'),
+    ('≪', 97.46, 105.93, 122.81, 130.78, 129.15, 7.97, 'LMMathSymbols8-Regular'),
+    ('P', 105.93, 111.33, 122.92, 130.89, 129.15, 7.97, 'LMSans8-Oblique'),
+    ('2', 98.36, 102.59, 134.15, 142.12, 140.38, 7.97, 'LMSans8-Regular'),
+    ('2', 109.72, 113.95, 134.15, 142.12, 140.38, 7.97, 'LMSans8-Regular'),
+    ('λ', 92.00, 98.36, 135.81, 146.72, 144.34, 10.91, 'LMMathItalic10-Regular'),
+    ('σ', 103.09, 109.32, 135.81, 146.72, 144.34, 10.91, 'LMMathItalic10-Regular'),
+    ('≤', 79.29, 87.76, 143.05, 153.96, 151.72, 10.91, 'LMMathSymbols10-Regular'),
+    ('if', 222.18, 228.11, 143.19, 154.10, 151.72, 10.91, 'LMSans10-Regular'),
+    ('X', 231.76, 239.02, 143.19, 154.10, 151.72, 10.91, 'LMSans10-Oblique'),
+    ('is', 243.96, 250.73, 143.19, 154.10, 151.72, 10.91, 'LMSans10-Regular'),
+    ('σ', 254.38, 260.61, 143.19, 154.10, 151.72, 10.91, 'LMMathItalic10-Regular'),
+    ('-sub-Gaussian.', 261.01, 326.68, 143.19, 154.10, 151.72, 10.91, 'LMSans10-Regular'),
+    ('2', 100.50, 105.95, 150.67, 161.58, 159.20, 10.91, 'LMSans10-Regular'),
+]
+
+
+def test_abutting_prose_columns_are_two_paragraphs() -> None:
+    spans = words(HALF_COLUMNS)
+    slide = classify_page(page(spans), 10.91)
+    texts = ["".join(r["text"] for r in p["runs"]) for e in slide["elements"] if e["kind"] == "text"
+             for p in e["paragraphs"]]
+    assert sorted(texts) == ["Prose in the left column runs on for a while so that it wraps over several lines here.",
+                             "Prose in the right column also runs on for a while so that it wraps over lines."], texts
+
+
+def test_code_words_do_not_join_over_the_next_columns_bullet() -> None:
+    found = lines(API_COLUMNS)
+    assert not together(found, "GetQuota(tenant)", "Reserve(bytes)"), found
+    assert not together(found, "ListUsage(token)", "Release(id)"), found
+    assert ["▶", "Reserve(bytes)"] in found or together(found, "▶", "Reserve(bytes)"), found
+
+
+def test_a_loose_justified_line_is_one_line() -> None:
+    found = lines(MINIPAGES)
+    assert ["Spanner", "commit", "adds", "about"] in found, found
+
+
+def test_a_small_ball_number_beside_another_column_keeps_its_item() -> None:
+    found = lines(BALL_COLUMNS)
+    assert together(found, "1", "Shard") and together(found, "2", "Move"), found
+    assert not together(found, "through", "Shard"), found
+
+
+def test_toc_numbers_behind_the_other_column_keep_their_entries() -> None:
+    """Warsaw's two-column TOC: 'work' 1.04 em before '7', on a row of the other column's pitch."""
+    found = lines(TOC_WARSAW)
+    for number, entry in (("7", "Ablations"), ("8", "Limitations")):
+        assert [number, entry] in found, found
+    assert not together(found, "work", "7"), found
+
+
+def test_aligned_comments_stay_on_their_code_lines() -> None:
+    found = lines(COMMENTS)
+    for code, comment in (("load(path)", "read"), ("clean(x)", "drop"), ("model.fit(y)", "train")):
+        assert together(found, code, "#", comment), found
+
+
+def test_minipages_stay_apart_over_stretched_spaces_and_a_full_stop() -> None:
+    """'rows' 1.86 em before 'where', which ends its line 1.26 em before the other minipage: no
+    label starting its line; 'NULL' and its full stop 4.85 em before the other's \\texttt."""
+    found = lines(LOOSE_MINIPAGES)
+    assert not together(found, "where", "Spanner"), found
+    assert not together(found, "NULL", "Reserve"), found
+    assert together(found, "Backfill", "where") and together(found, "deleted", "NULL", "."), found
+
+
+def test_a_relation_space_in_a_formula_joins_its_row() -> None:
+    """An align*'s '=' 0.54 em before '\\sup': no word of prose, no gutter asked."""
+    found = lines(ALIGN_ROWS)
+    assert together(found, "log", "=", "sup", ")"), found
