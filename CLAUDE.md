@@ -233,7 +233,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   caption lines its box holds count, `caption_above`, and are given back to the caption before
   paragraphs, `release_held_captions`, `StandingFigure`);
   a diagram's segments inside a filled node are drawn after the nodes (`on_filled_node`); a smaller
-  glyph raised 0.3 em over its words is a footnote mark, no label (`classify_reasons.footnote_mark`).
+  glyph raised 0.3 em over its words is a footnote mark, no label (`classify_reasons.footnote_mark`);
+  a list number or letter is \labelsep off its words (`ENUM_SEP_EM` 0.47 em) or beside a sibling
+  label (`enumerated_beside`): "3. März 2027" set off by a space is a date.
   A figure crop over words the layout carries (`on_layout`) is see-through where it paints
   nothing (`render.crop_ground` `in_place`, `clear_in_place`): the footline shows through it.
 - `table`: text framed by rules (or rule-less `plain_tables`), with borders, merges, fills. Column

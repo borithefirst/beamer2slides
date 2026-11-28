@@ -34,6 +34,11 @@ RELATIONS = set("=<>≤≥≈≠≡∼≃≅∝⇒⇔→")
 TICK_NUMBER_RE = re.compile(r"[-−+]?\d[\d.,−%]*")
 # A smaller mark this far (in ems of the words after it) above their baseline is a superscript.
 FOOTNOTE_RAISE_EM = 0.3
+# The least gap after a list number or letter ("3.", "b)") that is \labelsep (0.5 em: 0.501
+# measured after beamer's enumerate labels) rather than a word space: 0.333 em after "3.~", and
+# TeX's space after a sentence's stop 0.445 em ("12. Juni 2027"). A German date opening a line,
+# \date{3.~März 2027} or babel's \today "28. November 2026", became a numbered item.
+ENUM_SEP_EM = 0.47
 
 
 def footnote_mark(first: Span, nxt: Span) -> bool:
@@ -92,7 +97,11 @@ class ReasonsMixin(FiguresMixin):
                 line.bullet = {"kind": "icon", "text": "", "bbox": first.rect.as_list(), "spans": [first.id]}
                 line.bullet_spans, line.tab = [first], None
                 return
-            lettered =ENUM_RE.match(token) and not any(ch.isdigit() for ch in token)  # a) (b) iv.
+            # (a number or letter set off by a word space only is a label beside another one
+            # whose item text starts where this line's does: "1. Foo" typed over "2. Bar")
+            enumerated = bool(ENUM_RE.match(token)) and gap >= 0.25 * line.size and (
+                gap >= ENUM_SEP_EM * line.size or self.enumerated_beside(line, nxt))
+            lettered = enumerated and not any(ch.isdigit() for ch in token)  # a) (b) iv.
             # A dash followed by a word space opens an attribution ("--- Richard Thaler") or a
             # line of dialogue; an \item[--] label is set off by \labelsep, wider than a space.
             dash = token in ("—", "–") and gap < LABEL_SEP_EM * line.size
@@ -105,7 +114,7 @@ class ReasonsMixin(FiguresMixin):
                 return
             # (a bullet glyph opening a leader stands right against its dots: `leader_item`)
             apart = gap >= 0.25 * line.size or token in BULLET_GLYPHS and is_leader(nxt.text)
-            if apart and (token in BULLET_GLYPHS or ENUM_RE.match(token)) and not on_ball and not dash and not mark:
+            if apart and (token in BULLET_GLYPHS or enumerated) and not on_ball and not dash and not mark:
                 if token in BULLET_GLYPHS:
                     line.bullet = {"kind": "glyph", "text": token, "color": first.color, "bbox": first.rect.as_list(),
                                    "label": label_of([first])}
@@ -163,6 +172,18 @@ class ReasonsMixin(FiguresMixin):
                     icon = union_all([g] + [ir for _, ir in self.small_images if ir.intersects(g)])
                     line.bullet = {"kind": "icon", "text": "", "bbox": icon.as_list(), "spans": []}
                 return
+
+    def enumerated_beside(self, line: Line, text: Span) -> bool:
+        """Another line of this size opening on a list number or letter set off by a word space or
+        more, its words starting where `text` starts: a list typed by hand, its labels set off by
+        TeX's spaces, not by \\labelsep."""
+        for o in self.all_lines:
+            if o is line or o.reason is not None or len(o.spans) < 2 or abs(o.size - line.size) > 0.5 or \
+                    not ENUM_RE.match(o.spans[0].text.strip()):
+                continue
+            if o.spans[1].rect.x0 - o.spans[0].rect.x1 >= 0.25 * o.size and abs(o.spans[1].rect.x0 - text.rect.x0) <= 1.0:
+                return True
+        return False
 
     def detect_rtl_bullet(self, line: Line) -> None:
         """`detect_bullet` for a line read right to left (a Hebrew or Arabic item): its bullet

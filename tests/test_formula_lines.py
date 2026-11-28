@@ -9,7 +9,10 @@ geometry of review reproducers, trimmed to what matters):
   gap the icon was no bullet and the title a picture of tofu (`detect_bullet`);
 - \\neq, \\notin and \\not\\cong in sans math: the slash set over its relation was taken for
   glyphs printed over each other, and the relation's span ("= 0.") went into a hole picture
-  (`graphic_holes`); the pieces are one relation (≠, ∉, ≇)."""
+  (`graphic_holes`); the pieces are one relation (≠, ∉, ≇).
+
+And a German date opening a line ("3. März 2027", "12. Juni 2027"): its day was a list number,
+set off by a word space where enumerate's labels are 0.5 em off (`detect_bullet`, ENUM_SEP_EM)."""
 
 from beamer2slides import ir
 from beamer2slides.classify import classify_page
@@ -164,3 +167,41 @@ def test_glyphs_printed_over_each_other_are_still_one_picture():
                   "#000000")
     slide = classify_page(page(words), BODY)
     assert len(pictures(slide)) == 1 and "○" not in " ".join(texts(slide))
+
+
+def labels(slide: ir.Slide) -> list[str]:
+    """Each paragraph's bullet or hanging label: '' for none."""
+    return [(p["bullet"] or {}).get("text", "") + ("\t" if any("\t" in r["text"] for r in p["runs"]) else "")
+            for e in slide["elements"] if e["kind"] == "text" for p in e["paragraphs"]]
+
+
+def test_a_date_opening_a_line_is_no_list_number():
+    # "\centering 12. Juni 2027" (TeX's sentence space, 0.445 em) and "2. Auflage erscheint bald."
+    words = spans([("Der", "CMSS10", BODY, 10.91, 27.35, 95.83, 104.35), ("Vortrag", "CMSS10", BODY, 30.98, 65.17, 95.83, 104.35),
+                   ("findet", "CMSS10", BODY, 68.8, 94.69, 95.83, 104.35), ("statt:", "CMSS10", BODY, 98.32, 122.57, 95.83, 104.35),
+                   ("12.", "CMSS10", BODY, 149.78, 163.71, 121.33, 129.86), ("Juni", "CMSS10", BODY, 168.56, 187.56, 121.33, 129.86),
+                   ("2027", "CMSS10", BODY, 191.2, 213.02, 121.33, 129.86),
+                   ("2.", "CMSS10", BODY, 10.91, 19.39, 146.84, 155.36), ("Auflage", "CMSS10", BODY, 24.23, 58.51, 146.84, 155.36),
+                   ("erscheint", "CMSS10", BODY, 62.15, 102.37, 146.84, 155.36), ("bald.", "CMSS10", BODY, 106.0, 128.12, 146.84, 155.36),
+                   # \date{3.~März 2027} on the title page: a tie, 0.333 em
+                   ("3.", "CMSS10", BODY, 151.0, 159.48, 162.8, 171.32), ("März", "CMSS10", BODY, 163.11, 186.34, 162.8, 171.32),
+                   ("2027", "CMSS10", BODY, 189.99, 211.8, 162.8, 171.32)], "#000000")
+    slide = classify_page(page(words), BODY)
+    assert labels(slide) == ["", "", "", ""]  # each date or sentence was a list number with a tab
+    said = [t.replace(" ", "") for t in texts(slide)]
+    assert "12. Juni 2027" in said and "2. Auflage erscheint bald." in said and "3. März 2027" in said
+
+
+def test_list_numbers_set_off_by_labelsep_or_by_hand_are_still_labels():
+    # the guard the date fix narrowed: enumerate's labels 0.5 em off their items, and a list
+    # typed by hand ("1. Ship it" over "2. Watch it"), its labels a sentence space off
+    enumerate = spans([("1.", "CMSS10", BODY, 36.22, 44.7, 102.48, 111.01), ("First", "CMSS10", BODY, 50.16, 70.8, 102.48, 111.01),
+                       ("item", "CMSS10", BODY, 74.43, 94.47, 102.48, 111.01),
+                       ("2.", "CMSS10", BODY, 36.22, 44.7, 119.02, 127.54), ("Second", "CMSS10", BODY, 50.16, 82.61, 119.02, 127.54),
+                       ("item", "CMSS10", BODY, 86.24, 106.28, 119.02, 127.54)], BLUE)
+    by_hand = spans([("1.", "CMSS10", BODY, 28.35, 36.82, 160.0, 168.52), ("Ship", "CMSS10", BODY, 41.67, 61.0, 160.0, 168.52),
+                     ("it", "CMSS10", BODY, 64.64, 71.0, 160.0, 168.52),
+                     ("2.", "CMSS10", BODY, 28.35, 36.82, 176.5, 185.02), ("Watch", "CMSS10", BODY, 41.67, 70.0, 176.5, 185.02),
+                     ("it", "CMSS10", BODY, 73.64, 80.0, 176.5, 185.02)], "#000000")
+    slide = classify_page(page(enumerate + by_hand), BODY)
+    assert all(label for label in labels(slide)) and len(labels(slide)) == 4

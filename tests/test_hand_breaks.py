@@ -158,10 +158,11 @@ def labelled_line(gap: float) -> Line:
 
 
 def test_a_label_set_off_by_labelsep_still_opens_an_item():
-    """Both lines' '(a)' is a label by its shape (`detect_bullet`); only the one set off by more
-    than \\labelsep's share of an em, wider than a word space, hangs an item."""
+    """Only the '(a)' set off by \\labelsep, wider than a word space, hangs an item: a word space
+    after it makes no label at all now (`detect_bullet`, ENUM_SEP_EM), and a label set off by no
+    more than the line's own spaces is still a word (`label_is_word`)."""
     word, label = labelled_line(3.3), labelled_line(6.0)
-    assert word.tab is not None and PageClassifier.label_is_word(word)
+    assert word.tab is None
     assert label.tab is not None and not PageClassifier.label_is_word(label)
 
 
