@@ -2175,6 +2175,9 @@ def offline_round(seed: int, chain: int, script: Script | None,
 
 #: What counts as the same failure, to the shrinker: the findings that still fail.
 Still = Callable[[list[Finding]], list[Finding]]
+#: What plays a round: `run_script` (the in-memory driver) or
+#: `fuzz_docs_commands.run_script` (through the real commands, `--through commands`).
+Play = Callable[[Script, Counter[str]], list[Finding]]
 
 
 def shrink(script: Script, rounds: int, still: Still | None) -> Script:
@@ -2186,6 +2189,11 @@ def shrink(script: Script, rounds: int, still: Still | None) -> Script:
     reduction at all — it would shrink the new defect away and print a reproduction
     of an old one. `rounds` bounds the reductions tried (200 from the command line).
     """
+    return shrink_with(script, rounds, still, run_script)
+
+
+def shrink_with(script: Script, rounds: int, still: Still | None, play: Play) -> Script:
+    """`shrink`, each reduction played by `play`."""
     fails: Still = still or oracle.failures
     best = script
     tried = 0
@@ -2196,7 +2204,7 @@ def shrink(script: Script, rounds: int, still: Still | None) -> Script:
             tried += 1
             if tried > rounds:
                 break
-            if fails(_quiet(candidate)):
+            if fails(_quiet_with(candidate, play)):
                 best, changed = candidate, True
                 break
     return best
@@ -2217,8 +2225,12 @@ def _reductions(script: Script) -> Iterator[Script]:
 
 
 def _quiet(script: Script) -> list[Finding]:
+    return _quiet_with(script, run_script)
+
+
+def _quiet_with(script: Script, play: Play) -> list[Finding]:
     try:
-        return run_script(script, Counter())
+        return play(script, Counter())
     except Exception:                                  # noqa: BLE001
         return [oracle.finding("crash", "loss", "the harness itself raised", None, None)]
 
@@ -2358,12 +2370,19 @@ def _unknown(found: list[Finding]) -> list[Finding]:
 
 def run_offline(rounds: int, seed: int, chain: int, do_shrink: bool,
                 shape: str | None, strict: bool) -> int:
+    return run_offline_with(rounds, seed, chain, do_shrink, shape, strict, run_script, "")
+
+
+def run_offline_with(rounds: int, seed: int, chain: int, do_shrink: bool,
+                     shape: str | None, strict: bool, play: Play, flag: str) -> int:
+    """`run_offline`, every round played by `play`; `flag` is what a replay line adds
+    to say which driver it was (`--through commands`)."""
     seen: Counter[str] = Counter()
     started, bad = time.time(), 0
     hit: Counter[str] = Counter()
     for n in range(rounds):
         script = draw(seed + n, chain, shape)
-        found = offline_round(seed + n, chain, script, seen)
+        found = play(script, seen)
         unknown, known = triage(found)
         hit.update(known)
         if not unknown and not (strict and known):
@@ -2373,12 +2392,12 @@ def run_offline(rounds: int, seed: int, chain: int, do_shrink: bool,
         print(oracle.describe(found))
         print(describe_script(script))
         if do_shrink:
-            small = shrink(script, 200, _unknown if unknown else None)
+            small = shrink_with(script, 200, _unknown if unknown else None, play)
             if small != script:
                 print("  shrunk to:")
                 print(describe_script(small))
-                print(oracle.describe(_quiet(small)))
-        print("  replay: --replay %d --chain %d" % (seed + n, chain))
+                print(oracle.describe(_quiet_with(small, play)))
+        print("  replay: --replay %d --chain %d%s" % (seed + n, chain, flag))
     took = time.time() - started
     print(f"\n{rounds} rounds, chain {chain}, {bad} failed, "
           f"{rounds / max(took, 1e-9):.1f} rounds/s")
@@ -2423,6 +2442,10 @@ def main(argv: list[str] | None) -> int:
     ap.add_argument("--shape", choices=SHAPES)
     ap.add_argument("--replay", type=int)
     ap.add_argument("--no-shrink", action="store_true")
+    ap.add_argument("--through", choices=["memory", "commands"], default="memory",
+                    help="memory (default): the in-memory re-implementation of the sync; commands: "
+                         "the real doc_sync.adopt/sync on a temporary folder against the offline "
+                         "Google (devtools/doc_offline.py)")
     ap.add_argument("--strict", action="store_true",
                     help="fail on the known defects too (KNOWN): how a fix is checked")
     args = ap.parse_args(argv)
@@ -2430,24 +2453,29 @@ def main(argv: list[str] | None) -> int:
     shape: str | None = args.shape
     strict: bool = args.strict
     shrinking = not args.no_shrink
+    play: Play = run_script
+    flag = ""
+    if args.through == "commands":
+        from . import fuzz_docs_commands
+        play, flag = fuzz_docs_commands.run_script, " --through commands"
     if args.replay is not None:
         replay: int = args.replay
         script = draw(replay, chain, shape)
-        found = offline_round(replay, chain, script, Counter())
+        found = play(script, Counter())
         print(describe_script(script))
         print(oracle.describe(found))
         unknown, known = triage(found)
         for bug in known:
             print(f"  known: {bug}")
         if oracle.failures(found) and shrinking:
-            small = shrink(script, 200, _unknown if unknown else None)
+            small = shrink_with(script, 200, _unknown if unknown else None, play)
             print("shrunk to:")
             print(describe_script(small))
-            print(oracle.describe(_quiet(small)))
+            print(oracle.describe(_quiet_with(small, play)))
         return 1 if unknown or (strict and known) else 0
     rounds: int = args.rounds
     seed: int = args.seed
-    return run_offline(rounds, seed, chain, shrinking, shape, strict)
+    return run_offline_with(rounds, seed, chain, shrinking, shape, strict, play, flag)
 
 
 if __name__ == "__main__":

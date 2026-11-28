@@ -1688,11 +1688,31 @@ def _item_run(blocks: Sequence[Block], start: int) -> int:
 
 
 def _list_html(items: Sequence[Block], depth: int) -> list[str]:
+    return _list_at(items, depth, 0)
+
+
+def _list_at(items: Sequence[Block], depth: int, base: int) -> list[str]:
+    """The items as one `<ul>`/`<ol>` whose own items are at nesting level `base`.
+
+    An item deeper than `base` with no item of its own level in front of it - the
+    second item of a nested pair once a paragraph went in between, or a level skipped -
+    gets lists of its own around it and no `<li>`, which is how the reader counts its
+    level (`<ul><ul><li>` is level 1). Written as one list it read back a level
+    shallower than the document holds it, and since no request can write a nesting
+    level, every sync planned the change again and none ever settled (found through the
+    real commands by `fuzz_docs --through commands`, shape `prose`)."""
     tag = "ol" if items[0].get("ordered") else "ul"
     pad = " " * depth
     lines, index = [pad + f"<{tag}>"], 0
     while index < len(items):
         level = items[index].get("level", 0)
+        if level > base:
+            deeper = index
+            while deeper < len(items) and items[deeper].get("level", 0) > base:
+                deeper += 1
+            lines += _list_at(items[index:deeper], depth + 1, base + 1)
+            index = deeper
+            continue
         deeper = index + 1
         while deeper < len(items) and items[deeper].get("level", 0) > level:
             deeper += 1
@@ -1700,7 +1720,7 @@ def _list_html(items: Sequence[Block], depth: int) -> list[str]:
                            f"{_paragraph_attrs(items[index])}>"
                            f"{_runs_html(items[index].get('runs', []))}</li>")
         if deeper > index + 1:
-            lines += _list_html(items[index + 1:deeper], depth + 1)
+            lines += _list_at(items[index + 1:deeper], depth + 1, level + 1)
         index = deeper
     lines.append(pad + f"</{tag}>")
     return lines

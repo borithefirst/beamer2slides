@@ -6,12 +6,13 @@ the comments and the picture staging run as they do against Google."""
 from __future__ import annotations
 
 import shutil
+from collections import Counter
 from pathlib import Path
 
 import pytest
 
 from beamer2slides import doc_ir, doc_sync
-from beamer2slides.devtools import doc_offline, fuzz_docs
+from beamer2slides.devtools import doc_offline, fuzz_docs, fuzz_docs_commands
 from beamer2slides.devtools.doc_offline import Call, Google
 from beamer2slides.devtools.doc_world import World
 from beamer2slides.gapi import HttpError, status_of
@@ -230,3 +231,44 @@ def test_the_fakes_refuse_as_google_does() -> None:
     with pytest.raises(doc_offline.Unmodelled, match="revisions.list"):
         drive.revisions().list(fileId=ident)
     assert [c.method for c in google.calls] == ["documents.batchUpdate"] * 3 + ["files.get"]
+
+
+def test_an_item_left_deeper_than_the_list_around_it_keeps_its_level_in_the_file(tmp_path: Path) -> None:
+    """A paragraph the source puts between `beta` and its nested `gamma` leaves `gamma` at
+    level 1 with no level-0 item in front of it. The file wrote it as a plain `<ul><li>`, which
+    reads back at level 0, and since no request can write a nesting level every sync planned
+    the change again: the real commands never settled (`fuzz_docs --through commands`, shape
+    `prose`, source `append(230896507)`)."""
+    script = _script("prose", ((), (("append", 230896507),)))
+    assert fuzz_docs_commands.run_script(script, Counter()) == []
+    lone: doc_ir.Ir = {"blocks": [{"kind": "paragraph", "runs": [{"text": "between"}]},
+                                  {"kind": "item", "level": 1, "ordered": False, "runs": [{"text": "gamma"}]}]}
+    assert [b.get("level") for b in doc_ir.from_html(doc_ir.to_html(lone))["blocks"]] == [None, 1]
+
+
+def _script(shape: str, *steps: tuple[tuple[fuzz_docs.Op, ...], tuple[fuzz_docs.Op, ...]]) -> fuzz_docs.Script:
+    return fuzz_docs.Script(shape=shape, steps=tuple(fuzz_docs.Step(reader=r, source=s) for r, s in steps))
+
+
+def test_the_commands_driver_plays_a_round_through_the_real_sync() -> None:
+    seen: Counter[str] = Counter()
+    assert fuzz_docs_commands.run_script(fuzz_docs.draw(3, 2, "tabs"), seen) == []
+    assert seen["settled"] == 2 and seen["batch"] > 0
+
+
+@pytest.mark.xfail(strict=True, reason="doc_ir._Reader drops a block's leading white-space-only text "
+                                       "(`if not text.strip() and not runs: return`), so a paragraph that "
+                                       "opens on a space before a tag, or holds only spaces, loses them in "
+                                       "the file and the next sync deletes them from the document")
+def test_a_paragraph_opening_on_a_space_survives_the_file() -> None:
+    # The reader deletes `Before`, leaving " both." with `both` bolded: `<p> <b>both</b>.</p>`.
+    script = _script("two_tables", ((("delete_word", 781631667), ("bold_word", 1037659505)), ()))
+    assert fuzz_docs_commands.run_script(script, Counter()) == []
+
+
+@pytest.mark.xfail(strict=True, reason="doc_merge: a reader's heading on the paragraph under a table "
+                                       "the source moves to the end is undone (both drivers, "
+                                       "`fuzz_docs --replay 789`)")
+def test_a_heading_the_reader_made_survives_a_table_moved_past_it() -> None:
+    script = _script("opens_on_table", ((("heading", 287189178),), (("move", 653705817), ("collide", 659293242))))
+    assert fuzz_docs.run_script(script, Counter()) == []
