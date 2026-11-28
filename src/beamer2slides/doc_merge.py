@@ -2772,15 +2772,45 @@ def text_requests(live: Block, target: str) -> list[DocsRequest]:
     """deleteContentRange / insertText turning a live block's text into `target`.
 
     Back to front, so the indices of the edits still to come stay valid, and never
-    across a frozen run: those characters are equal on both sides by construction,
-    so the diff never puts a hunk through one.
+    across a frozen run: no request can retype a chip, so a hunk that holds one is not
+    written.
+
+    Which is why the words are compared **between the chips**, stretch by stretch,
+    whenever both sides hold the same number of them. Compared whole, the matcher is
+    free to pair a word in front of a chip with the same word behind it: the source made
+    "zephyr [Ada] before [date]" into "meadow [Ada] zephyr [date]", the matcher kept
+    `zephyr` and read the rest as an insert and a delete that each took a chip along,
+    both hunks were skipped, and nothing was written at all - the file was then
+    regenerated from the document and the source's rewording was gone, with a report
+    that said nothing (offline chain-4 seed 54605, shape `chips`). A chip is a fixed
+    point of the paragraph; diffing around it is what "never across a frozen run" was
+    always meant to say.
     """
     current = block_text(live)
     if current == target:
         return []
     at = _positions(live)
+    mine, theirs = target.split(FROZEN), current.split(FROZEN)
+    if len(mine) != len(theirs):
+        # A chip added or taken away: the stretches do not pair, and the whole text is
+        # compared as it always was, a hunk through a chip left unwritten.
+        return _hunk_requests(at, 0, current, target)
+    out: list[DocsRequest] = []
+    starts: list[int] = []
+    offset = 0
+    for stretch in theirs:
+        starts.append(offset)
+        offset += len(stretch) + 1
+    for start, was, now in reversed(list(zip(starts, theirs, mine))):
+        out += _hunk_requests(at, start, was, now)
+    return out
+
+
+def _hunk_requests(at: Sequence[int], offset: int, current: str, target: str) -> list[DocsRequest]:
+    """The edits turning `current`, which starts `offset` characters into its block, into
+    `target`; `at` says where each character of the block stands in the document."""
     a, b = tokens(current), tokens(target)
-    offsets = [0]
+    offsets = [offset]
     for token in a:
         offsets.append(offsets[-1] + len(token))
     out: list[DocsRequest] = []
@@ -2789,7 +2819,7 @@ def text_requests(live: Block, target: str) -> list[DocsRequest]:
             continue
         start, end = at[offsets[i1]], at[offsets[i2]]
         insert = "".join(b[j1:j2])
-        if FROZEN in current[offsets[i1]:offsets[i2]] or FROZEN in insert:
+        if FROZEN in "".join(a[i1:i2]) or FROZEN in insert:
             continue  # never rewrite a chip
         # The new words go in at the *end* of the hunk, before the old ones leave.
         # Docs gives inserted text the style of the character in front of it, so

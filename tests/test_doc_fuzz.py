@@ -4237,3 +4237,28 @@ def test_a_word_typed_beside_its_twin_is_not_lost_when_the_source_rewrites_the_t
     assert oracle._twin_rewritten("meadow", theirs, base, said("in willow."), said("in willow meadow."))
     assert not oracle._twin_rewritten("meadow", theirs, base, said("in meadow."), said("in meadow."))
     assert not oracle._twin_rewritten("meadow", theirs, base, said("in willow."), said("in willow."))
+
+
+def test_a_rewording_on_both_sides_of_a_chip_is_written_between_the_chips() -> None:
+    # Offline chain-4 seed 54605, shape `chips`: the source made "zephyr [Ada] before
+    # [date]" into "meadow [Ada] zephyr [date]". Compared whole, the matcher kept `zephyr`
+    # and read the rest as two hunks that each took a chip along; both were skipped, so
+    # nothing was written, the file was regenerated from the document, and the source's
+    # rewording was gone with a report that said nothing.
+    script = fuzz_docs.Script(shape="chips", steps=(
+        fuzz_docs.Step(reader=(("measure", 892622575),),
+                       source=(("append", 969217315), ("collide", 925209779))),
+        fuzz_docs.Step(reader=(), source=(("reword", 78488509), ("reword", 623648429)))))
+    assert fuzz_docs.run_script(script, Counter()) == []
+
+    chip: Run = {"chip": "person", "frozen": True, "text": "Ada", "width": u16s(1)[0]}
+    live: Block = {"kind": "paragraph", "span": u16s(1, 17),
+                   "runs": [{"text": "zephyr "}, chip, {"text": " before"}]}
+    wanted = "meadow " + doc_merge.FROZEN + " zephyr"
+    requests = doc_merge.text_requests(live, wanted)
+    # Each stretch its own edit, back to front, and no range reaches the chip at 8.
+    assert requests == [
+        {"insertText": {"location": {"index": 16}, "text": "zephyr"}},
+        {"deleteContentRange": {"range": {"startIndex": 10, "endIndex": 16}}},
+        {"insertText": {"location": {"index": 7}, "text": "meadow"}},
+        {"deleteContentRange": {"range": {"startIndex": 1, "endIndex": 7}}}]

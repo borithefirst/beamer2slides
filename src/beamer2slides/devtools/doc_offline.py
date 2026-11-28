@@ -407,12 +407,11 @@ def markdown(world: World) -> str:
     doc = world.read()
     latex = world.latex()
     tabs = doc_ir.tabs_of(doc)
-    first = world.tabs[0].id
     lines: list[str] = []
     for tab in tabs:
         props = tab.get("tabProperties", {})
         tab_id = props.get("tabId")
-        keyed = None if tab_id == first else tab_id
+        keyed = tab_id
         if len(tabs) > 1:
             lines.append(f"# **{props.get('title', '')}**")
         content = tab.get("documentTab", {}).get("body", {}).get("content", [])

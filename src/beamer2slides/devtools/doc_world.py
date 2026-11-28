@@ -549,14 +549,19 @@ class World:
 
     def latex(self) -> dict[tuple[str | None, int], str]:
         """Every equation's LaTeX, by (tab, start) — what `doc_ir.latex_of` digs out of
-        the Markdown export on a live document, since `documents.get` says `{}`."""
+        the Markdown export on a live document, since `documents.get` says `{}`.
+
+        By the tab's id, the first tab's too: that is what a read's part carries and
+        what `doc_ir.attach_latex` looks it up by. The first was keyed None until
+        2026-11-28, so no in-memory round ever attached any - every side was blank
+        alike, and what a sync does with an equation that *says* something was undrawn."""
         out: dict[tuple[str | None, int], str] = {}
         for t in self.tabs:
             for cont, at in containers(t.units, 1):
                 index = at
                 for u in cont:
                     if isinstance(u, Equation):
-                        out[(None if t is self.tabs[0] else t.id, index)] = u.latex
+                        out[(t.id, index)] = u.latex
                     index += unit_size(u)
         return out
 
