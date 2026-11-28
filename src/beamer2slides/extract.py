@@ -154,6 +154,14 @@ DROPPED_LINE = 0.5  # ems down, with the pen moved back: a new line (see `spans`
 # advances, over JOIN_GAP, while a real space is 1.0 (flexible, verbatim) to 1.6 (fixed). Measured
 # on the hunt's listings (r1_ml_v1, r2_code_v1/v4, r4_control_d1): nothing lies between 0.45 and 0.95.
 MONO_JOIN_GAP = 0.5  # in advances of the glyph before
+# A glyph of another size set back into the glyph before it: \LaTeX's raised small A, kerned
+# -0.36 em into the L (-0.49 em of the A's own size), and the T kerned -0.15 em into the A. The
+# word on each side of such a kern is a span of its own, as every word is where TeX's space is
+# wider than WORD_GAP (LM's 0.333 em). Libertine, Biolinum, Palatino and Times set 0.25 em spaces
+# (Noto Sans 0.26), which a span joins: 'Les diapositives L' + 'A' + 'TEX sont difficiles à
+# éditer', and the logo's hole (glyphs set over each other, `graphic_holes`; a word kerned into
+# a hole, `Line.add_holes`) took both spans and with them the whole line as one picture.
+KERNED_BACK = 0.1  # em of the glyph's own size
 
 
 def _mono(font: str) -> bool:
@@ -1058,6 +1066,10 @@ def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
     run: list[Char] = []
     x0, y0, x1, y1 = page.rect
     run_grid: list[Columns] = []  # the column grid of the run's glyphs, when they are on one
+    # Where the run's last word space is (an index into it), and whether the run ends at its first
+    # one: the words on both sides of a glyph of another size kerned back into them (KERNED_BACK).
+    cut: list[int] = []
+    alone: list[bool] = []
 
     def mark_of(ch: Char) -> Marks:
         return marks.get(ch.obj, ())
@@ -1084,6 +1096,17 @@ def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
                                 marks=mark, columns=columns))
         run.clear()
         run_grid.clear()
+        cut.clear()
+        alone.clear()
+
+    def last_word() -> None:
+        """End the run before its last word, which becomes a run of its own (the space between
+        the two is read by classify from the gap, as between any spans)."""
+        if cut:
+            tail = run[cut[0] + 1:]
+            del run[cut[0]:]
+            flush()
+            run.extend(tail)
 
     # characters outside the page (e.g. the cut-off half of a notes-on-second-screen page)
     shown = [ch for ch in chars
@@ -1188,21 +1211,33 @@ def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
             new_line = ch.dir != prev.dir or offset > NEW_BASELINE or gap > NEW_LINE_GAP or gap < BACK_GAP or dropped
             # (on a tight line a word space is read against the tracking: TIGHT_JOIN)
             join = tight[k] + TIGHT_JOIN if k in tight else JOIN_GAP
+            kerned = not new_line and gap < -KERNED_BACK and round(ch.size, 3) != round(prev.size, 3)
+            if kerned:
+                last_word()  # (the word it is kerned into)
             if new_line or gap >= WORD_GAP:
                 flush()
             elif gap >= join and offset < SAME_BASELINE and prev.c != " " and ch.c != " " \
                     and not (_mono(prev.font) and _mono(ch.font) and gap * size < MONO_JOIN_GAP * prev.advance):
-                if style:
-                    flush()
-                width = gap * size
-                space = Char(c=" ", font=ch.font, size=ch.size, color=ch.color, alpha=ch.alpha, origin=(px, py),
-                             box=char_box(px, py, ux, uy, width, ch.size, ch.ascent, ch.descent),
-                             dir=ch.dir, obj=NO_OBJECT, font_id=ch.font_id, advance=width, synthetic=True,
-                             ascent=ch.ascent, descent=ch.descent, exact_advance=True)
+                if alone:
+                    flush()  # (the word kerned into the glyph before it ends here)
+                else:
+                    if style:
+                        flush()
+                    width = gap * size
+                    space = Char(c=" ", font=ch.font, size=ch.size, color=ch.color, alpha=ch.alpha, origin=(px, py),
+                                 box=char_box(px, py, ux, uy, width, ch.size, ch.ascent, ch.descent),
+                                 dir=ch.dir, obj=NO_OBJECT, font_id=ch.font_id, advance=width, synthetic=True,
+                                 ascent=ch.ascent, descent=ch.descent, exact_advance=True)
             elif style:
                 flush()
+            if kerned:
+                alone[:] = [True]
+        if alone and ch.c == " ":
+            flush()  # (a space character: a PDF that has them)
         if space:
             run.append(space)
+        if space or ch.c == " ":
+            cut[:] = [len(run) - 1 if space else len(run)]
         run.append(ch)
         # A combining mark is drawn over the letter before it, so the pen stays where that letter
         # left it: lualatex sets \={x} as x plus U+0304, and PDFium gives the mark an advance of

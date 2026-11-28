@@ -157,7 +157,9 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   letters stay serif among sans words, `serif_math_letters`);
   extract finds narrow spaces, letterspacing (`tracked_gaps`; tracked by `TRACK_SPACED` 0.14 em or
   more, a no-break space between letters), accent and italic-ligature overhang (`_ligature_overhang`)
-  and tight tracking (`tight_tracking`: spaces against the tracking); a Type 3 font of only codes above
+  and tight tracking (`tight_tracking`: spaces against the tracking); the words on both sides of a
+  glyph of another size kerned back into them (\LaTeX's A, `KERNED_BACK`) are spans of their own
+  even under 0.3 em spaces (Libertine's 0.25), so the logo's hole takes no more; a Type 3 font of only codes above
   0x7F tries TS1/T2A before T1; U+2010/U+2011 are read as `-` (`extract.HYPHENS`, faces lack them);
   Slides breaks after a hyphen, so line sizing takes the next word only to it (`hyphen_cut`,
   `emit.first_break`), and before an opening bracket after a Greek letter, π / [γ]
