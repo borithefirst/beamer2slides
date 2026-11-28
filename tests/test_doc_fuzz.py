@@ -4215,3 +4215,25 @@ def test_a_nesting_level_a_delete_in_front_hands_over_is_named_too() -> None:
         "level 0, not at 1"]
     again, _, _ = fuzz_docs.sync_once(world, copy.deepcopy(ours), copy.deepcopy(base), seen=Counter())
     assert again["requests"] == 0
+
+
+def test_a_word_typed_beside_its_twin_is_not_lost_when_the_source_rewrites_the_twin() -> None:
+    # Offline chain-8 seed 9400686, shape `between_tables`, found the evening a settled
+    # file was first read as a file: "in meadow." became "in meadow meadow." in the
+    # document and "in willow." in the file, and the merge said "in willow meadow." -
+    # both edits. The oracle counted tokens, and the reader's `meadow` is `meadow.` now.
+    script = fuzz_docs.Script(shape="between_tables", steps=(
+        fuzz_docs.Step(reader=(("delete_word", 567554899),), source=()),
+        fuzz_docs.Step(reader=(("bold_word", 297940427),), source=()),
+        fuzz_docs.Step(reader=(("reword", 607146344),), source=()),
+        fuzz_docs.Step(reader=(("type_word", 928661276),), source=(("reword", 234552473),))))
+    assert fuzz_docs.run_script(script, Counter()) == []
+
+    def said(text: str) -> Block:
+        return {"kind": "paragraph", "runs": [{"text": text}]}
+    base, theirs = said("in meadow."), said("in meadow meadow.")
+    # The excuse is the source's rewrite and nothing else: with a file that left the twin
+    # alone, a document that says one `meadow` has dropped the reader's, and that is said.
+    assert oracle._twin_rewritten("meadow", theirs, base, said("in willow."), said("in willow meadow."))
+    assert not oracle._twin_rewritten("meadow", theirs, base, said("in meadow."), said("in meadow."))
+    assert not oracle._twin_rewritten("meadow", theirs, base, said("in willow."), said("in willow."))
