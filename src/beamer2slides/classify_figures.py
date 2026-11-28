@@ -14,7 +14,9 @@ from .classify_model import (
     overlap, polygon_shape, union_all, upright_ellipse,
 )
 from .classify_paragraphs import ParagraphsMixin
-from .classify_shapes import preset_shape, split_rectangle, turned_rounded, turned_shape
+from .classify_shapes import (
+    closed_path, preset_shape, split_rectangle, stealth_head, tip_head, turned_rounded, turned_shape,
+)
 from .classify_state import DiagramRefusal, Drafted, Refusal, StandingFigure
 from .classify_text import EQ_NUMBER_RE, card_text, family_of, math_text, span_runs
 from .classify_turned import SpanFrame, holds, moved, reframe, same_turn, span_frame, turn, unturned_spans
@@ -22,7 +24,7 @@ from .ir import (
     Arrow, BeforeWord, Dash, DiagramElement, DiagramLine, Element, ImageElement, ImageRole, Mark, Node, ShapeElement,
     TemplateKind, TextElement,
 )
-from .raw_types import DrawingType, PathItem, RawDrawing, RawImage, RawSpan
+from .raw_types import PathItem, RawDrawing, RawImage, RawSpan
 
 MAX_PLAIN_RECTANGLES = 32  # more rectangles in one cluster (a QR code, a pixel grid) are a picture
 
@@ -99,54 +101,12 @@ def dash_style(dash: Sequence[float], width: float) -> Dash | None:
     return "LONG_DASH" if longest > LONG_DASH_FROM else "DASH"
 
 
-def tip_corners(path: Sequence[PathItem]) -> list[tuple[float, float]]:
-    """The corners of a path of straight segments: its points with repeats and points on a
-    straight run left out (TikZ's Triangle tip passes through the middle of its back)."""
-    points: list[tuple[float, float]] = []
-    for _, pts in path:
-        for x, y in pts:
-            if not points or math.dist(points[-1], (x, y)) > 0.05:
-                points.append((x, y))
-    if len(points) > 1 and math.dist(points[0], points[-1]) <= 0.05:
-        points.pop()
-    corners = list(points)
-    for p in points:
-        k = corners.index(p)
-        a, b = corners[k - 1], corners[(k + 1) % len(corners)]
-        ux, uy, vx, vy = p[0] - a[0], p[1] - a[1], b[0] - p[0], b[1] - p[1]
-        if len(corners) > 3 and abs(ux * vy - uy * vx) <= 0.02 * math.hypot(ux, uy) * math.hypot(vx, vy):
-            corners.remove(p)
-    return corners
-
-
-def closed_path(path: Sequence[PathItem]) -> bool:
-    """A path ending where it starts."""
-    return bool(path) and math.dist(path[0][1][0], path[-1][1][-1]) <= 0.05
-
-
-def tip_head(kind: DrawingType, fill: str | None, stroke: str | None, path: Sequence[PathItem], round_: bool) -> Arrow:
-    """The Slides head nearest a small arrow-tip path. Filled (a fill in another colour than its
-    outline, white in a black outline, reads hollow): a circle (`round_`) FILL_CIRCLE, a convex
-    four-corner path a FILL_SQUARE when its corners are square, else FILL_DIAMOND, a concave one
-    (stealth) STEALTH_ARROW, anything else (latex, triangle) FILL_ARROW. Hollow the same with
-    OPEN_; a hollow triangle or stealth has no Slides head of its own and is OPEN_ARROW, the
-    head Slides draws as an outline (FILL_ARROW would paint its inside in)."""
-    filled = kind == "f" or (kind == "fs" and fill == stroke)
-    if round_:
-        return "FILL_CIRCLE" if filled else "OPEN_CIRCLE"
-    polygon = {op for op, _ in path} == {"l"} and (filled or closed_path(path))
-    corners: list[tuple[float, float]] = tip_corners(path) if polygon else []
-    if len(corners) == 4:
-        edges = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(corners, corners[1:] + corners[:1])]
-        turns = [u[0] * v[1] - u[1] * v[0] for u, v in zip(edges, edges[1:] + edges[:1])]
-        if all(t > 0 for t in turns) or all(t < 0 for t in turns):
-            square = all(abs(u[0] * v[0] + u[1] * v[1]) <= 0.1 * math.hypot(*u) * math.hypot(*v)
-                         for u, v in zip(edges, edges[1:] + edges[:1]))
-            if square:
-                return "FILL_SQUARE" if filled else "OPEN_SQUARE"
-            return "FILL_DIAMOND" if filled else "OPEN_DIAMOND"
-        return "STEALTH_ARROW" if filled else "OPEN_ARROW"
-    return "FILL_ARROW" if filled else "OPEN_ARROW"
+def stealth_at_end(d: RawDrawing, path: Sequence[PathItem], r: Rect, lines: Sequence[DiagramLine]) -> bool:
+    """A stealth head larger than `TIP_SIZE`, at the end of a line drawn before it: arrows.meta's
+    Stealth[length=3mm] on a thick line is 6-7 pt across, and taken for a shape of no kind it
+    made the whole flowchart a picture (`unknown_shape`). Only that head, and only on a line's
+    end: a small curve or polygon anywhere else is no tip and stays what it was."""
+    return stealth_head(d, path, r) and any(r.expand(1).contains(*ln[end]) for ln in lines for end in ENDS)
 
 
 Segment = tuple[tuple[float, ...], tuple[float, ...]]
@@ -683,10 +643,11 @@ class FiguresMixin(ParagraphsMixin):
         """The last words of a paragraph wrapped onto a line of their own ("(no defiers).",
         "cycles"): one pitch below a line of prose in the same size, starting where one of its
         words does. Near a list's drawn label they were taken for a figure's label and left in
-        the background, and the native paragraph ended a line early."""
+        the background, and the native paragraph ended a line early. (Its bullet counts: an
+        inline icon opening the line above is where TeX starts the next one.)"""
         return any(o is not line and o.reason is None and len(o.text) >= 20 and abs(o.size - line.size) <= 0.05 * line.size
                    and 0.9 * line.size <= line.baseline - o.baseline <= 1.6 * line.size
-                   and any(abs(s.rect.x0 - line.rect.x0) <= 1.0 for s in o.content) for o in lines)
+                   and any(abs(s.rect.x0 - line.rect.x0) <= 1.0 for s in o.spans) for o in lines)
 
     def clip_to_bands(self, c: Rect, box: Rect) -> Rect:
         """A figure's box ends where a headline or footline band drawn after it begins: the band
@@ -904,7 +865,7 @@ class FiguresMixin(ParagraphsMixin):
                     drawn[id(ln)] = k
                     if dash is not None:
                         ln["dash"] = dash
-            elif max(r.w, r.h) <= TIP_SIZE and set(ops) <= {"c", "l"}:
+            elif set(ops) <= {"c", "l"} and (max(r.w, r.h) <= TIP_SIZE or stealth_at_end(d, path, r, lines)):
                 # Arrow heads are small separate paths: stroked (->), filled triangles (latex),
                 # filled concave quadrilaterals (stealth), circles, squares, diamonds (tip_head).
                 points = [p for _, pts in path for p in pts]

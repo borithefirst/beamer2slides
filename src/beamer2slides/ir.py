@@ -94,7 +94,7 @@ BulletShape = Literal["square", "open_square", "disc", "circle", "triangle"]
 """A vector bullet's shape (`classify_text.bullet_shape`); each is in `emit_metrics.BULLET_SHAPES`."""
 Arrow = Literal["OPEN_ARROW", "STEALTH_ARROW", "FILL_ARROW", "FILL_CIRCLE", "OPEN_CIRCLE", "FILL_SQUARE",
                 "OPEN_SQUARE", "FILL_DIAMOND", "OPEN_DIAMOND"]
-"""A diagram line end's Slides arrow style (`classify_figures.tip_head`)."""
+"""A diagram line end's Slides arrow style (`classify_shapes.tip_head`)."""
 Dash = Literal["DOT", "DASH", "DASH_DOT", "LONG_DASH", "LONG_DASH_DOT"]
 """A dashed diagram line's or node outline's Slides dash style (`classify_figures.dash_style`);
 a solid one writes none."""

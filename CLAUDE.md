@@ -123,7 +123,9 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   (`bidi.visual_chars`); an RTL item's bullet hangs right of its words (`detect_rtl_bullet`; lists
   join, nest and wrap by the right edge); bidi marks take no room (`bidi.MARKS`). Type 3 EC/LH/TC bitmap fonts are named by their TFM widths (`type3.py`,
   `calibration/tex_fonts.json` from `tools/tex_fonts.py`): ligatures, dashes, weights, TS1, T2A. OT1's `\_` is a rule, read back as `_` (`classify.underscores`, span
-  `drawn`: no page object); a CMEX glyph hangs from its origin, so an inline `\sum` between words
+  `drawn`: no page object; a bar only with a baseline under it within `UNDER_RULE_EM`, never the
+  next line's); an inline icon a line took as its bullet is no figure region, and a line wrapped
+  under it no label (`wrapped_end` counts the bullet); a CMEX glyph hangs from its origin, so an inline `\sum` between words
   is joined to their line (`join_hanging_operators`) and becomes part of its formula hole.
   Text the PDF hides (off the page, outside its clip, under a later opaque fill or image, alpha 0:
   5 of 9 samples) is dropped at extract (`extract.Visibility`, `PageObject.clip`, raw `hidden_text`).
@@ -284,7 +286,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   copy's frame leaves the page is an upright copy, stretched copies, or fine chords
   (`emit_diagrams.arc_on_page`). Nothing emit writes reaches past the page where its words
   allow (`emit_text.on_page`, `flush_right`; `test_elements_lie_within_the_page`). Dashes come from the
-  PDF (drawing `dash`, `classify_figures.dash_style`); circle/square/diamond tips are heads.
+  PDF (drawing `dash`, `classify_figures.dash_style`); circle/square/diamond tips are heads; a
+  Stealth head on a line's end is one up to `STEALTH_TIP_SIZE` (`stealth_at_end`; 3 mm is 6-7 pt).
 - `shape`: opaque panels such as beamer blocks (title bar + body built to survive resizing).
   Frames (`frame_of`): a fully framed box (`\fcolorbox`, tcolorbox, `frame=single`) is a panel
   with an outline, a partial or bare frame rule shapes (`rule_frames`); `emit.grown_panels`

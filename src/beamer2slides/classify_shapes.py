@@ -26,8 +26,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .classify_model import Rect
-from .ir import TemplateKind
-from .raw_types import PathItem
+from .ir import Arrow, TemplateKind
+from .raw_types import DrawingType, PathItem, RawDrawing
 
 Point = tuple[float, float]
 
@@ -38,6 +38,7 @@ CLOUD_PUFFS = 6       # fewer cusps than this is no cloud (a flower, a wavy blob
 CUSP = math.radians(60)  # a join whose tangent turns this much is a cusp between two puffs
 TAPE_BEND = 0.1       # flowChartPunchedTape's wave: a tenth of the height deep, a tenth from the edge
 TAPE_ROOM = 0.035     # ... give or take this share of the height
+STEALTH_TIP_SIZE = 12.0  # pt: an arrow head larger than classify_figures.TIP_SIZE, if a stealth one (`stealth_head`)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -491,3 +492,61 @@ def split_rectangle(path: list[PathItem], r: Rect) -> list[Rect] | None:
         return [Rect(r.x0, a, r.x1, b) for a, b in zip(edges, edges[1:])]
     edges = [r.x0] + cuts + [r.x1]
     return [Rect(a, r.y0, b, r.y1) for a, b in zip(edges, edges[1:])]
+
+
+def tip_corners(path: Sequence[PathItem]) -> list[tuple[float, float]]:
+    """The corners of a path of straight segments: its points with repeats and points on a
+    straight run left out (TikZ's Triangle tip passes through the middle of its back)."""
+    points: list[tuple[float, float]] = []
+    for _, pts in path:
+        for x, y in pts:
+            if not points or math.dist(points[-1], (x, y)) > 0.05:
+                points.append((x, y))
+    if len(points) > 1 and math.dist(points[0], points[-1]) <= 0.05:
+        points.pop()
+    corners = list(points)
+    for p in points:
+        k = corners.index(p)
+        a, b = corners[k - 1], corners[(k + 1) % len(corners)]
+        ux, uy, vx, vy = p[0] - a[0], p[1] - a[1], b[0] - p[0], b[1] - p[1]
+        if len(corners) > 3 and abs(ux * vy - uy * vx) <= 0.02 * math.hypot(ux, uy) * math.hypot(vx, vy):
+            corners.remove(p)
+    return corners
+
+
+def closed_path(path: Sequence[PathItem]) -> bool:
+    """A path ending where it starts."""
+    return bool(path) and math.dist(path[0][1][0], path[-1][1][-1]) <= 0.05
+
+
+def tip_head(kind: DrawingType, fill: str | None, stroke: str | None, path: Sequence[PathItem], round_: bool) -> Arrow:
+    """The Slides head nearest a small arrow-tip path. Filled (a fill in another colour than its
+    outline, white in a black outline, reads hollow): a circle (`round_`) FILL_CIRCLE, a convex
+    four-corner path a FILL_SQUARE when its corners are square, else FILL_DIAMOND, a concave one
+    (stealth) STEALTH_ARROW, anything else (latex, triangle) FILL_ARROW. Hollow the same with
+    OPEN_; a hollow triangle or stealth has no Slides head of its own and is OPEN_ARROW, the
+    head Slides draws as an outline (FILL_ARROW would paint its inside in)."""
+    filled = kind == "f" or (kind == "fs" and fill == stroke)
+    if round_:
+        return "FILL_CIRCLE" if filled else "OPEN_CIRCLE"
+    polygon = {op for op, _ in path} == {"l"} and (filled or closed_path(path))
+    corners: list[tuple[float, float]] = tip_corners(path) if polygon else []
+    if len(corners) == 4:
+        edges = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(corners, corners[1:] + corners[:1])]
+        turns = [u[0] * v[1] - u[1] * v[0] for u, v in zip(edges, edges[1:] + edges[:1])]
+        if all(t > 0 for t in turns) or all(t < 0 for t in turns):
+            square = all(abs(u[0] * v[0] + u[1] * v[1]) <= 0.1 * math.hypot(*u) * math.hypot(*v)
+                         for u, v in zip(edges, edges[1:] + edges[:1]))
+            if square:
+                return "FILL_SQUARE" if filled else "OPEN_SQUARE"
+            return "FILL_DIAMOND" if filled else "OPEN_DIAMOND"
+        return "STEALTH_ARROW" if filled else "OPEN_ARROW"
+    return "FILL_ARROW" if filled else "OPEN_ARROW"
+
+
+def stealth_head(d: RawDrawing, path: Sequence[PathItem], r: Rect) -> bool:
+    """A filled concave four-corner path up to `STEALTH_TIP_SIZE` across: arrows.meta's Stealth
+    head, 6-7 pt across at length=3mm on a thick line, over the size of any other arrow head
+    (`classify_figures.TIP_SIZE`, `arrow_shaft`). Its callers ask it only at a line's end."""
+    return max(r.w, r.h) <= STEALTH_TIP_SIZE and {op for op, _ in path} == {"l"} and \
+        tip_head(d["type"], d["fill"], d["stroke"], path, False) == "STEALTH_ARROW"

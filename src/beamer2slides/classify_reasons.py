@@ -626,7 +626,12 @@ class ReasonsMixin(FiguresMixin):
         # becomes no picture, and a bare vertical rule - a column separator, a listing's frame,
         # a quote bar - labels no words, only numbers: a listing's line numbers go with its
         # gutter, a scale's with its axis, and they are no figure for the code beside them.)
-        regions = [r for r in self.regions if not self.band_ornament(r)] + \
+        # (Nor is an icon a line took as its bullet - an inline \faUserPlus opening a heading - a
+        # figure: the heading's words TeX wrapped under it went into the background as its label,
+        # and the card's panel with them.)
+        bullets = [s.rect for l in lines for s in l.bullet_spans if s.info.family == "icon"]
+        regions = [r for r in self.regions if not self.band_ornament(r)
+                   and not any(b.contains_rect(r, tol=0.5) for b in bullets)] + \
             [l.rect for l in self.axis_label_column(lines)]
 
         def bare_rule(r: Rect) -> bool:

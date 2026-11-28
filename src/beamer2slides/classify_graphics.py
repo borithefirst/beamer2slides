@@ -11,6 +11,7 @@ from typing import Literal
 from .classify_model import (
     SMALL_IMAGE_PT, Line, Rect, Span, box_outline, cluster_rects, extension_font, new_span, overlap, union_all,
 )
+from .classify_shapes import stealth_head
 from .classify_state import BareFrame, Frame, Panel, PathKey, Rule
 from .classify_tables import TablesMixin
 from .fonts import font_info
@@ -21,6 +22,7 @@ FRAME_RULE_PT = 1.5  # a filled box this thin is a rule (\fcolorbox's \fboxrule,
 FRAME_REACH = 1.5    # how far a frame's rule may lie from the edge of the box it frames
 DECOR_SHORT = 0.12 # em a decoration ends before its span's end for its trailing punctuation to be left out
 PAGE_FRAME_INSET = 0.075  # of the page's width and height: how far in from each edge a border framing the page lies
+UNDER_RULE_EM = 1.05  # em below a short rule a baseline set under it lies within (`underscores`); the next line lies further
 
 Axis = Literal["h", "v"]
 Piece = tuple[float, float, float]
@@ -134,15 +136,16 @@ def arrow_shaft(d: RawDrawing, drawings: list[RawDrawing]) -> bool:
     """A straight stroke ending in an arrow head: a small path of lines and curves (as
     `diagram_from` reads tips) around one of its ends. A message across a sequence diagram runs
     over half the page like a theme's hairline, and as one it left the figure cut in two pictures
-    at its lifelines, each tip loose at no line's end. (A theme draws no arrow heads.)"""
+    at its lifelines, each tip loose at no line's end. (A theme draws no arrow heads.) A 3 mm
+    Stealth head is larger than the others (`stealth_head`)."""
     path = d.get("path")
     if d["type"] != "s" or set(d["items"]) != {"l"} or not path:
         return False
     ends = (path[0][1][0], path[-1][1][-1])
     for o in drawings:
         r = Rect.of(o["bbox"])
-        if o is not d and max(r.w, r.h) <= 6 and set(o["items"]) <= {"c", "l"} and \
-                any(r.expand(1).contains(x, y) for x, y in ends):
+        if o is not d and set(o["items"]) <= {"c", "l"} and any(r.expand(1).contains(x, y) for x, y in ends) and \
+                (max(r.w, r.h) <= 6 or stealth_head(o, o.get("path") or [], r)):
             return True
     return False
 
@@ -316,8 +319,12 @@ class GraphicsMixin(TablesMixin):
                 continue
             beside = [s for s in flat if 0.2 * s.size <= r.w <= 0.7 * s.size and abs(r.cy - s.baseline) <= 0.12 * s.size
                       and (-0.5 <= r.x0 - s.rect.x1 <= 0.25 * s.size or -0.5 <= s.rect.x0 - r.x1 <= 0.25 * s.size)]
-            if not beside or any(s.rect.x0 < r.x1 and r.x0 < s.rect.x1 and r.cy < s.rect.cy < r.cy + beside[0].size
-                                 for s in flat) or \
+            # (Something set under it stands on a baseline less than an em below it: an overbar's
+            # letter, a denominator, 0.94 em in display style. The line TeX wrapped below stands a
+            # baselineskip under it, 1.2 em, and its words over the rule made "PERMISSION\_DENIED"
+            # a formula picture when its item ran on to another line.)
+            if not beside or any(s.rect.x0 < r.x1 and r.x0 < s.rect.x1 and r.cy < s.rect.cy
+                                 and s.baseline < r.cy + UNDER_RULE_EM * beside[0].size for s in flat) or \
                     any(abs(s.rect.x1 - r.x0) <= 1 or abs(r.x1 - s.rect.x0) <= 1 for s in signs):
                 continue  # an overbar or a fraction bar: something is set under it
             like = beside[0]

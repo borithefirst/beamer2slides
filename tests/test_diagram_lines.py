@@ -11,8 +11,9 @@ import pytest
 
 from beamer2slides import ir, ir_types, pdf
 from beamer2slides.classify import classify
-from beamer2slides.classify_figures import closed_path, dash_style, on_rim, straight_runs, tip_corners, tip_head
+from beamer2slides.classify_figures import dash_style, on_rim, straight_runs
 from beamer2slides.classify_graphics import arrow_shaft
+from beamer2slides.classify_shapes import closed_path, tip_corners, tip_head
 from beamer2slides.classify_model import Rect
 from beamer2slides.emit import FontMapper, diagram_requests
 from beamer2slides.extract import extract, select_overlays
@@ -241,6 +242,19 @@ def test_a_long_arrow_is_no_hairline_decoration():
                                     [[304, 100], [300, 98], [301, 100], [300, 102], [304, 100]]), "far")
     assert arrow_shaft(shaft, [shaft, head]) and not arrow_shaft(shaft, [shaft, far])
     assert not arrow_shaft(head, [shaft, head])
+
+
+def test_a_long_arrow_with_a_three_millimetre_stealth_head_is_no_hairline_either():
+    # Stealth[length=3mm, width=2.2mm] on a thick line: 6.04 pt long, over the 6 pt of other
+    # heads; a sequence diagram's messages were cut at their lifelines into two pictures
+    shaft = parse_drawing(raw_drawing("a", "s", [80, 100, 280, 100], [[80, 100], [280, 100]]), "shaft")
+    stealth = parse_drawing(raw_drawing("h", "fs", [278.2, 97.77, 284.24, 102.23],
+                                        [[284.24, 100], [278.2, 97.77], [280.19, 100], [278.2, 102.23], [284.24, 100]]),
+                            "stealth")
+    assert arrow_shaft(shaft, [shaft, stealth])
+    blob = parse_drawing(raw_drawing("b", "fs", [276, 96, 284.24, 104],  # as large, but no stealth: a box
+                                     [[276, 96], [284.24, 96], [284.24, 104], [276, 104], [276, 96]]), "blob")
+    assert not arrow_shaft(shaft, [shaft, blob])
 
 
 @lru_cache(maxsize=1)
