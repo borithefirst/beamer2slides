@@ -79,3 +79,25 @@ def test_a_glyph_whose_centre_the_box_holds_is_cropped_whole(tmp_path: Path) -> 
     box, ink, left = crop_after_render(tmp_path, 92.0, False)
     assert box[0] <= ink - 0.5
     assert not left.any()  # (it left the background: the crop alone shows it)
+
+
+def test_a_glyph_another_hole_owns_is_not_reached(tmp_path: Path) -> None:
+    """talk2 s7: CMSY's √ of the item below hangs its font box an em over its origin, into the
+    box of the hole above it. That hole's crop leaves the sign out (`others_glyphs`: the hole
+    below owns it), yet its box was grown 16 pt down to the sign's ink and the crop showed that
+    radical's overbar under the formula. Here a 40 pt underscore, its box's centre inside the
+    first hole's box and its ink 20 pt below it, plays the sign."""
+    path = tmp_path / "holes.pdf"
+    path.write_bytes(one_page(b"BT /F1 20 Tf 20 150 Td (AB) Tj ET\nBT /F1 40 Tf 60 125 Td (_) Tj ET\n"))
+    raw = raw_of(path)
+    upper, lower = raw["pages"][0]["spans"]
+    given = [15.0, 30.0, 90.0, 62.0]
+    x0, y0, x1, y1 = lower["bbox"]
+    assert given[1] < (y0 + y1) / 2 < given[3]  # the case: the box holds the sign's centre
+    holes: list[JsonObject] = [
+        {"id": "p0h0", "kind": "image", "role": "math", "bbox": list(given), "spans": [upper["id"]], "anchor": "p0t0"},
+        {"id": "p0h1", "kind": "image", "role": "math", "bbox": [x0 - 1, y0 - 1, x1 + 1, y1 + 1], "spans": [lower["id"]],
+         "anchor": "p0t0"}]
+    deck: JsonObject = {"slides": [{"page": 0, "size": [400, 200], "elements": list(holes), "on_layout": []}]}
+    render_backgrounds(path, raw, deck, tmp_path / "out", frozenset())
+    assert num_list(holes[0]["bbox"])[3] <= given[3] + 1  # was grown past 80, to the underscore's ink

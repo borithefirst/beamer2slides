@@ -350,23 +350,37 @@ class GraphicsMixin(TablesMixin):
         under it, all within its ends, one side running from end to end (TeX makes the bar as
         long as the wider part) and the other centred on it. As a graphic it became a figure
         region with the words at it, and the numerator or denominator went with that figure
-        or into the background while the rest of the formula stayed text."""
-        # the glyphs of each part, scripts further off the bar too: (box, size)
-        above: list[tuple[list[float], float]] = []
-        below: list[tuple[list[float], float]] = []
+        or into the background while the rest of the formula stayed text.
+
+        A radical sign's font box (CMSY's √, a CMEX radical) is an em at its origin and its ink
+        hangs from there, so in a part next to the bar its box runs across the bar: it is the
+        part's its overbar lies in (2√T under the bar of a display's fraction: the sign skipped,
+        "2" and "T" were 10.0 pt apart, two runs, and the fraction a figure picture). A part
+        ending on an italic letter ends that letter's italic correction short of the bar, which
+        TeX makes as long as the part's box ("c σ² log T" 1.5 pt, 0.14 em, short of its bar)."""
+        # the glyphs of each part, scripts further off the bar too: (box, size, font, text)
+        above: list[tuple[list[float], float, str, str]] = []
+        below: list[tuple[list[float], float, str, str]] = []
         touching = [False, False]
         for s in self.raw["spans"]:
             x0, y0, x1, y1 = s["bbox"]
             if x1 <= r.x0 or x0 >= r.x1 or not s["text"].strip():
                 continue
+            part = (s["bbox"], s["size"], s["font"], s["text"])
             if r.y0 - 0.8 * self.body <= y1 <= r.y0 + 0.5:
-                above.append((s["bbox"], s["size"]))
+                above.append(part)
                 on = y1 >= r.y0 - 0.4 * s["size"]
                 touching[0] |= on
             elif r.y1 - 1 <= y0 <= r.y1 + 0.8 * self.body:
-                below.append((s["bbox"], s["size"]))
+                below.append(part)
                 on = y0 <= r.y1 + 0.4 * s["size"]
                 touching[1] |= on
+            elif y0 < r.y0 and y1 > r.y1 and x0 >= r.x0 - 1 and x1 <= r.x1 + 1 and \
+                    (extension_font(s["font"]) or "√" in s["text"]):
+                overbar = self.radical_overbar(s)
+                if overbar is not None:
+                    (below if overbar.cy > r.cy else above).append(part)
+                continue
             else:
                 continue
             if on and (x0 < r.x0 - 1 or x1 > r.x1 + 1):
@@ -378,11 +392,30 @@ class GraphicsMixin(TablesMixin):
             size = max(b[1] for b in side)
             if any(b[0][0] - max(a[0][2] for a in side[:i + 1]) > 0.7 * size for i, b in enumerate(side[1:])):
                 return False
-        sides = [(min(b[0] for b in boxes), max(b[2] for b in boxes))
-                 for boxes in ([b for b, _ in above], [b for b, _ in below])]
-        full = [abs(a - r.x0) <= 1 and abs(b - r.x1) <= 1 for a, b in sides]
+        sides = [(min(b[0][0] for b in side), max(b[0][2] for b in side)) for side in (above, below)]
+
+        def ends(side: list[tuple[list[float], float, str, str]], x1: float) -> bool:
+            """Whether a part ends at the bar's end: within 1 pt, or an italic letter's italic
+            correction (up to 0.2 em of it) short of it."""
+            if abs(x1 - r.x1) <= 1:
+                return True
+            box, size, font, text = max(side, key=lambda b: b[0][2])
+            info = font_info(font)
+            return 0 < r.x1 - x1 <= 0.2 * size and text.rstrip()[-1:].isalpha() and (info.italic or info.family == "math")
+        full = [abs(a - r.x0) <= 1 and ends(side, b) for (a, b), side in zip(sides, (above, below))]
         centred = [abs((a + b) / 2 - r.cx) <= 0.05 * r.w + 1 for a, b in sides]
         return any(full) and all(centred)
+
+    def radical_overbar(self, sign: RawSpan) -> Rect | None:
+        """The overbar of a radical sign: a horizontal rule starting where the sign's box ends,
+        within its height."""
+        x0, y0, x1, y1 = sign["bbox"]
+        for d in self.raw["drawings"]:
+            rule = self.thin_rule(d)
+            r = Rect.of(d["bbox"])
+            if rule is not None and rule[0] == "h" and abs(r.x0 - x1) <= 1 and y0 - 1 <= r.cy <= y1:
+                return r
+        return None
 
     @staticmethod
     def thin_rule(d: RawDrawing) -> tuple[Axis, float, RawColor] | None:

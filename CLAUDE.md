@@ -213,8 +213,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   highlight; a drawn frame is a panel (`box_outline`); a chart's bar series are not panels. A
   figure box ends at a band drawn after it (`clip_to_bands`). A display formula is one picture
   grown to its glyph ink (`render.grow_to_ink`, CMEX ink hangs an em below its box); a bar as
-  wide as one part with the other centred is a fraction bar (`typeset_fraction`); hanging CMEX/√
-  signs go to the line below (`drop_hanging_glyphs`); `extension_font` names every
+  wide as one part with the other centred is a fraction bar (`typeset_fraction`: a √ box across it
+  is the part its overbar lies in, a part ending on an italic letter may end 0.2 em short); hanging
+  CMEX/√ signs go to the line below (`drop_hanging_glyphs`); `extension_font` names every
   math-extension font. A glyph a picture
   owns stays for its crop (`render.owned_by`), as does one a span left in the background owns
   inside a native line's band; a much smaller span off the baseline is a script, never a word
@@ -228,12 +229,15 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   prose and holds symbols Slides was never measured on (`unmeasured_symbols`; an operator
   written in its measured face, `fonts.written_advance`, is measured, as in `guessed_chars`); a long arrow
   (⟶ ⟹ ⟺ ↪, mhchem) is a hole at its PDF length, its labels in its picture (`long_arrow_groups`),
-  and a display formula's arrow labels, words or not, are in the formula's picture;
+  and a display formula's arrow labels, words or not, are in the formula's picture; a mark stacked
+  over a relation (iid over ∼, `\doteq`) is a hole with it (`stacked_marks`), no other line's hole's;
+  a matrix's or cases' rows at its delimiter and a few words in its column are the display's
+  (`same_formula`: digits in sans math are no formula alone);
   a figure label beside a column is no line (`figure_label_apart`), nor one of a row of like
   labels a plot title (`in_label_row`). A list's balls and a photo under a hole stay whole
   whatever box reaches them; a hole's picture on a photo is its glyphs on a clear ground
   (`render.on_picture_ground`); a crop leaves out glyphs another picture owns when one of the two
-  is a hole (`render.others_glyphs`); icons grow to their ink, and every crop reaches the ink of the glyphs
+  is a hole (`render.others_glyphs`), and is not grown to their ink; icons grow to their ink, and every crop reaches the ink of the glyphs
   it takes from the background (`render.reach_held_ink`, `holds`: italic overhangs, hanging pieces); a line crossing a picture's edge keeps its
   crossing rows in the background (`picture_crossings`). A figure whose 3+ strokes end on words
   beyond its box stands on its caption: a plain picture, no overlay (`classify_figures.stands_on`;

@@ -344,21 +344,26 @@ class ReasonsMixin(FiguresMixin):
         formula = share < DISPLAY_WORD_SHARE and (line.inline_math or any(
             ch in MATH_OPERATORS for ch in line.text) or any(s.info.family == "math" for s in line.spans)
             or bool(names) and all(w in OPERATOR_NAMES for w in names))  # a lone "min" of a display
-        few_words = line.inline_math and len(WORD_RE.findall(line.text)) <= 4
+        short = len(names) <= 4
+        few_words = line.inline_math and short
         # (the full stop a display ends on, right after a big delimiter that hangs from its
         # origin a line above)
         if line.text.strip() and set(line.text.replace(" ", "")) <= set(",.;:") and any(
                 line.rect.x0 - size <= s.rect.x1 <= line.rect.x0 + 0.5 and abs(s.rect.cy - line.rect.cy) <= 2 * size
                 for m in maths for s in m.spans if extension_font(s.font)) and not self.in_prose_flow(line):
             return True
-        if not (formula or few_words):
-            return False
         # (inside a big delimiter: a cases' rows start at its brace, however much they look like
-        # a paragraph of two lines to each other)
-        if any(s.rect.x1 - 0.5 <= line.rect.x0 <= s.rect.x1 + 0.5 * size and line.rect.y1 > s.rect.y0
-               and line.rect.y0 < s.rect.y1 + 1.2 * s.size and s.rect.h >= 0.8 * size
-               for m in maths for s in m.spans if extension_font(s.font)):
+        # a paragraph of two lines to each other; a matrix's rows at its bracket. A row of digits
+        # in beamer's sans math is CMSS, no math font nor operator: bmatrix's "1 0 0" and "0 0 1",
+        # pmatrix's "1 0", a cases' "0" stayed text while the row between them, the brackets and
+        # "I3 =" were the display's picture)
+        if share < DISPLAY_WORD_SHARE and any(
+                s.rect.x1 - 0.5 <= line.rect.x0 <= s.rect.x1 + 0.5 * size and line.rect.y1 > s.rect.y0
+                and line.rect.y0 < s.rect.y1 + 1.2 * s.size and s.rect.h >= 0.8 * size
+                for m in maths for s in m.spans if extension_font(s.font)):
             return True
+        if not (formula or short):
+            return False
         flow = None
         core = (line.baseline - 0.5 * size, line.baseline)
         for m in maths:
@@ -373,7 +378,7 @@ class ReasonsMixin(FiguresMixin):
             if on_row:
                 # (words go on from the formula, "... #{eigenvalues of H ≤ E}", "... for all n";
                 # words before it are the sentence leading into the display)
-                if formula and gap <= 4 * size or line.rect.x0 >= m.rect.x1 - 1 and gap <= 1.0 * size:
+                if formula and gap <= 4 * size or few_words and line.rect.x0 >= m.rect.x1 - 1 and gap <= 1.0 * size:
                     flow = self.in_prose_flow(line) if flow is None else flow
                     if not flow:
                         return True
@@ -383,8 +388,12 @@ class ReasonsMixin(FiguresMixin):
             # its rows up to 1.5 lines)
             aligned = formula and line.text.lstrip()[:1] in RELATIONS and any(
                 abs(s.rect.x0 - line.rect.x0) <= 1.5 and s.text.lstrip()[:1] in RELATIONS for s in m.spans)
-            # (a few words in a column of the display: a cases' "otherwise")
-            if (formula and across >= 0.3 * min(line.rect.w, m.rect.w) or few_words and any(abs(s.rect.x0 - line.rect.x0) <= 1.5 for s in m.spans)) \
+            # (a few words in a column of the display: a cases' "otherwise" - and words alone, no
+            # math in them to make the line inline, in a column after its first: "otherwise." under
+            # "if z < 1,". Not at the display's left edge: a block's title "Cheeger inequality"
+            # starts where the formula flush with the block's body does)
+            column = [s for s in m.spans if few_words or s.rect.x0 > m.rect.x0 + 1.5]
+            if (formula and across >= 0.3 * min(line.rect.w, m.rect.w) or short and any(abs(s.rect.x0 - line.rect.x0) <= 1.5 for s in column)) \
                     and max(line.rect.y0 - m.rect.y1, m.rect.y0 - line.rect.y1) <= (1.0 if aligned else 0.5) * size:
                 flow = self.in_prose_flow(line) if flow is None else flow
                 if not flow:
@@ -779,6 +788,7 @@ class ReasonsMixin(FiguresMixin):
         for _, l, host in near.values():
             l.reason = "math"
             host.limits.append(l)
+        self.stacked_marks(lines)
 
         # Pieces of display math: limits, equation numbers, small italic fragments next to math.
         changed = True
@@ -817,6 +827,34 @@ class ReasonsMixin(FiguresMixin):
                     line.inline_math = False
                     line.holes = []
                     changed = True
+
+    @staticmethod
+    def stacked_marks(lines: list[Line]) -> None:
+        """A mark stacked over a relation (\\stackrel{\\text{iid}}{\\sim}, \\overset{!}{=}, \\doteq's
+        dot, \\stackrel{\\text{def}}{=}) is a line of its own, its baseline 0.57 em over the
+        relation's: as text it was a stray box ("iid", "!", ".", "def") off its formula, and the
+        item read "Xn ∼ P", "c = d". The relation's span and the mark go into a hole of the
+        relation's line, the mark as its limit (the span whole: sans math sets "= 0" as one, and
+        the 0 goes into the picture with its relation). A mark is a few characters right over the
+        relation glyph (the span's first, an em wide at most), 0.3 to 1 em above its baseline:
+        a line of the paragraph above stands 1.2 em over it."""
+        for host in lines:
+            if host.reason is not None:
+                continue
+            size = host.size
+            for r in host.content:
+                if r.text.strip()[:1] not in RELATIONS:
+                    continue
+                x0, x1 = r.rect.x0, min(r.rect.x1, r.rect.x0 + 1.2 * size)
+                for l in lines:
+                    if l is host or l.reason is not None or l.bullet or l.tab is not None or l.size > 1.05 * size or \
+                            len(l.text.replace(" ", "")) > 6 or any(l in o.limits for o in lines):
+                        continue
+                    if x0 - 0.2 * size <= l.rect.cx <= x1 + 0.2 * size and l.rect.w <= x1 - x0 + size and \
+                            0.3 * size <= host.baseline - l.baseline <= 1.0 * size:
+                        l.reason = "math"
+                        host.limits.append(l)
+                        host.add_holes([[r]])
 
     def axis_label_column(self, lines: list[Line]) -> list[Line]:
         """A bar chart's category labels on its y axis ("Carrier handover delayed at hub"):

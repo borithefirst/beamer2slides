@@ -727,7 +727,8 @@ def holds(box: Sequence[float], held: GlyphTest) -> GlyphTest:
 INK_ROUNDS = 3  # times a picture's box is grown to the ink of the glyphs it takes (a grown box takes more)
 
 
-def reach_held_ink(eraser: Eraser, bbox: list[float], held: GlyphTest, reached: Collection[int]) -> list[float]:
+def reach_held_ink(eraser: Eraser, bbox: list[float], held: GlyphTest, reached: Collection[int],
+                   theirs: Collection[int]) -> list[float]:
     """A picture's box grown to the ink of every glyph the background loses to it (`holds`).
     Glyph boxes run from origin to advance, not ink: an italic label's tail or overhang lies
     outside its box, and a crop of the box cut the glyph the background no longer showed (the
@@ -735,15 +736,19 @@ def reach_held_ink(eraser: Eraser, bbox: list[float], held: GlyphTest, reached: 
     is measured whole (the page with and without it); a glyph that leaves an object partly goes
     from the background within GLYPH_MARGIN of its box (`Eraser.remove_chars`), so only its ink
     there is reached. The text objects in `reached` (ids: a formula's own, which `grow_to_ink`
-    has just measured) the box already holds the ink of."""
+    has just measured) the box already holds the ink of. Those in `theirs` (another picture's,
+    `others_glyphs`) the crop leaves out, and their ink is not reached: CMSY's √ of the item
+    below, its font box hanging an em over its origin into this hole's box, grew the hole's
+    picture 16 pt down to its ink, and the crop showed that radical's overbar (talk2 s7)."""
     measured: list[Char] = []
     for _ in range(INK_ROUNDS):
         taken = holds(bbox, held)
-        chars = [ch for chs in eraser.chars.values() for ch in chs if taken(ch)]
+        mine = {key: chs for key, chs in eraser.chars.items() if key not in theirs}
+        chars = [ch for chs in mine.values() for ch in chs if taken(ch)]
         if not chars or chars == measured:
             return bbox  # (the box grown takes no other glyph: their ink is reached)
         measured = chars
-        whole = {key for key, chs in eraser.chars.items() if chs and all(map(taken, chs))}
+        whole = {key for key, chs in mine.items() if chs and all(map(taken, chs))}
         alone = [ch for ch in chars if ch.obj in whole and ch.obj not in reached]
         partly = [ch for ch in chars if ch.obj not in whole]
         grown = bbox
@@ -997,7 +1002,8 @@ def _render_slides(pdf: Path, raw: RawDoc, deck: JsonObject, out: Path, kept_sha
                         reached = formula_objects(eraser, members)
                     # (whatever glyph the background loses to the picture, the crop shows whole)
                     fig["bbox"] = _json_numbers(reach_held_ink(eraser, _numbers(fig["bbox"], "bbox"),
-                                                               owned_by(members), frozenset(reached)))
+                                                               owned_by(members), frozenset(reached),
+                                                               frozenset(others.get(fid, []))))
                     box = _numbers(fig["bbox"], "bbox")
                     w, h = crop_figure(eraser, box, raw_pages[index]["images"], path, crop_ground(fig, box, furniture),
                                        bullet_objects + others.get(fid, []), writer)

@@ -149,8 +149,12 @@ class PageClassifier(ReasonsMixin):
         hole_boxes: list[Rect] = []  # (each picture's box, as written)
         for anchor, line, h in holes:
             rect = line.hole_rect(h)
-            # Radical signs and big-operator parts sit off the baseline, in lines of their own.
-            h = h + [s for l in lines if l.reason == "math" for s in l.spans if s.rect.intersects(rect.expand(1))]
+            # Radical signs and big-operator parts sit off the baseline, in lines of their own
+            # (not another line's limits: \doteq's dot over the = of the item below, a mark of its
+            # stacked relation, went into this hole's picture too, by its box's corner).
+            elsewhere = {id(lim) for o in lines if o is not line for lim in o.limits}
+            h = h + [s for l in lines if l.reason == "math" and id(l) not in elsewhere
+                     for s in l.spans if s.rect.intersects(rect.expand(1))]
             h = h + [s for lim in line.limits for s in lim.spans if s not in h
                      and rect.x0 - line.size <= lim.rect.cx <= rect.x1 + line.size]  # a big operator's limits
             rect = union_all([rect] + [s.rect for s in h] + [b for b in self.bars if b.expand(1).intersects(rect)])
