@@ -2,12 +2,13 @@
 
 import re
 import statistics
+import unicodedata
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from .classify_model import Fraction, Line, Rect, Span, union_all
+from .classify_model import SMALL_IMAGE_PT, Fraction, Line, Rect, Span, union_all
 from .classify_state import Fill, PageState, Rule
-from .classify_text import FRACTION_SLASH, cell_runs, is_mono, justified_cells, span_runs, with_text
+from .classify_text import BULLET_GLYPHS, FRACTION_SLASH, cell_runs, is_mono, justified_cells, span_runs, with_text
 from .fonts import font_info
 from .ir import Align, Border, Column, DiagramElement, ImageElement, Merge, Run, TableElement, element_json
 from .raw_types import RawSpan
@@ -21,12 +22,14 @@ Chunk = tuple[int, int, list[Span]]
 class Ruling:
     """What makes a figure cluster a table (`TablesMixin.table_ruling`): the region its words
     are taken from (the cluster, grown along side rules that run on past its rules:
-    `sides_run_on`), its frame, its horizontal and vertical rules and its cell shading."""
+    `sides_run_on`), its frame, its horizontal and vertical rules, its cell shading and the
+    balls of the list items in its cells (`item_ball`)."""
     reach: Rect
     frame: Rect
     horizontal: list[Rule]
     vertical: list[Rule]
     fills: list[Fill]
+    balls: list[Rect]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -153,15 +156,27 @@ class TablesMixin(PageState):
             return None
         c, frame, horizontal, vertical, fills = ruling.reach, ruling.frame, ruling.horizontal, ruling.vertical, ruling.fills
         box = c.expand(0.5)
-        spans = sorted((s for s in label_spans if box.contains_rect(s.rect, tol=0.5)), key=lambda s: s.baseline)
+        spans = [s for s in label_spans if box.contains_rect(s.rect, tol=0.5)]
+        # (a list item's ball: written as its bullet character, the picture left out of the background)
+        balls = [b for ball in ruling.balls for b in [ball_bullet(ball, spans)] if b is not None]
+        if len(balls) < len(ruling.balls):
+            return None
+        spans = sorted(spans + balls, key=lambda s: s.baseline)
         icons = [s for s in spans if s.info.family == "icon" and "�" in s.text]
         spans = [s for s in spans if s not in icons]
         if not spans or any(not s.horizontal or s.font.upper().startswith("CMEX") or "�" in s.text for s in spans) or \
                 any(box.contains_rect(b, tol=0.5) for b in self.bars):  # big operators, fractions: keep the picture
             return None
+        # (a cell's \sqrt{x}: its sign on the row, its bar no rule of the table's)
+        radicals = cell_radicals(horizontal, spans)
+        if radicals is None:
+            return None
+        horizontal = [h for h in horizontal if not any(h is r.bar for r in radicals)]
+        spans = sorted(radical_signs(spans, radicals), key=lambda s: s.baseline)
         rows = TableRows(spans, vertical)
         if any(i - 1 in rows.between for i in rows.between) or numbered_listing(rows.rows):
             return None
+        rows.find_items(horizontal)
         size = rows.size
         if any(o.rect.x0 - 0.5 * size < s.rect.x1 and s.rect.x0 < o.rect.x1 + 0.5 * size
                and abs(o.baseline - s.baseline) <= 0.5 * size for s in icons for o in spans):
@@ -180,7 +195,10 @@ class TablesMixin(PageState):
         if placed is None:
             return None
         n_cols = len(columns)
-        col_info = column_info(columns, placed)
+        # (a list's lines start at its marks, inside the column: they say nothing of its alignment)
+        listed = {id(s) for j in rows.listed for s in rows.rows[j]}
+        col_info = column_info(columns, replace(placed, placed=[[ch for ch in col if id(ch[0]) not in listed]
+                                                                for col in placed.placed]))
         align_merges(placed, col_info)
         cells = placed.join_wrapped({sum(1 for j in range(i) if j not in rows.between) for i in rows.continued})
         n_rows = len(cells.rows)
@@ -238,7 +256,7 @@ class TablesMixin(PageState):
                       for rr, b in enumerate(baselines) if f.rect.y0 <= b <= f.rect.y1
                       for cc in range(n_cols) if f.rect.x0 <= (bounds[cc] + bounds[cc + 1]) / 2 <= f.rect.x1],
             **({"bands": bands} if bands else {}),
-            "spans": [s.id for s in spans],
+            "spans": [s.id for s in spans if not any(s is b for b in balls)],
         }
         # A table Slides cannot set on the page, its columns closed up to their words and its
         # text at emit.TABLE_MIN_SHRINK (an overfull table far wider than the page), stays a
@@ -311,7 +329,8 @@ class TablesMixin(PageState):
         else:
             return None
         box = c.expand(0.5)
-        if any(box.contains_rect(Rect.of(im["bbox"]), tol=0.5) for im in self.raw["images"]):
+        images = [r for im in self.raw["images"] for r in [Rect.of(im["bbox"])] if box.contains_rect(r, tol=0.5)]
+        if not all(map(self.item_ball, images)):
             return None
         # Every drawing must be a horizontal or vertical rule (\hline, \cline, |, booktabs);
         # cell shading and anything else keep the table a picture.
@@ -340,7 +359,20 @@ class TablesMixin(PageState):
                 return None
         if vertical or grid:
             frame = union_all([frame] + [v.rect for v in vertical + (horizontal if grid else [])])
-        return Ruling(reach=c, frame=frame, horizontal=horizontal, vertical=vertical, fills=fills)
+        return Ruling(reach=c, frame=frame, horizontal=horizontal, vertical=vertical, fills=fills, balls=images)
+
+    def item_ball(self, ball: Rect) -> bool:
+        """A ball theme's list item mark (Madrid's itemize in a p{} cell): a small, round image
+        with nothing on it (a numbered ball's label) and its item's first word right after it,
+        as beamer's \\labelsep sets it (ITEM_LABEL_SEP_EM), level with that word's x-height.
+        Read as any image, the 6 pt balls made the whole table one picture (layout-3)."""
+        if min(ball.w, ball.h) >= SMALL_IMAGE_PT or not 0.8 <= ball.w / max(ball.h, 0.01) <= 1.25:
+            return False
+        spans = [s for s in self.raw["spans"] if s["text"].strip()]
+        if any(ball.expand(0.5).contains_rect(Rect.of(s["bbox"]), tol=0.5) for s in spans):
+            return False
+        return any(0 <= s["bbox"][0] - ball.x1 + 0.5 <= ITEM_LABEL_SEP_EM * s["size"] + 0.5 and
+                   s["origin"][1] - 0.9 * s["size"] <= ball.cy <= s["origin"][1] + 0.1 * s["size"] for s in spans)
 
     def plain_tables(self, lines: list[Line]) -> list[TableElement]:
         """Tabulars without rules, used to align short texts in columns: three or more rows at a
@@ -498,7 +530,18 @@ def word_space(a: Span, b: Span, size: float) -> float:
     return (MONO_SPACE_EM if a.info.family == "mono" and b.info.family == "mono" else 0.5) * size
 
 
+# The widest gap between a list item's mark and its first word, per em of the word's size:
+# beamer's \labelsep is 0.5 em (5.47 pt in 10.91 pt type, a hair over half an em); a table's
+# columns stand 2 \tabcolsep apart (12 pt, 1.1 em at 11 pt), a column of ticks no nearer.
+ITEM_LABEL_SEP_EM = 0.6
+# How far apart a cell's list lines may stand, per em (`TableRows.find_items`): items 1.52 em
+# apart (\itemsep over \baselineskip), the first 0.97 em under the cell's top (layout-3).
+ITEM_PITCH_EM = 2.0
+
 STRETCHED_GAP_EM = 2.0  # a justified line's widest word space in a walled cell (TableRows.stretched)
+# How far a loose line's word spaces may differ (TableRows.loose_line): TeX stretches every space
+# of a justified line alike (engtalk-8: 9.67-9.68 pt; PDF coordinates come rounded to 0.01 pt).
+LOOSE_GAP_PT = 0.3
 
 LISTING_NUMBER = re.compile(r"\d{1,3}:")
 
@@ -535,6 +578,7 @@ class TableRows:
                                                        for a in rows[i] for b in rows[i - 1] + rows[i + 1])}
         self.wrapped: dict[int, list[list[float]]] = {}  # row index -> its wrapped cells' [x0, x1]
         self.continued: set[int] = set()  # rows holding nothing but the next lines of cells above
+        self.listed: set[int] = set()  # of those, the rows of a list's items (`find_items`)
         # Where three or more rows start a cell after a gap wider than a word space: a column's
         # left edge. Phrases (a wrapped cell's lines) part there even when the columns are set
         # closer than an em (real_africa-remote-sens-30 slide 8: a citation column 0.6 em from
@@ -597,7 +641,13 @@ class TableRows:
 
     def phrase(self, spans: list[Span], x0: float) -> list[Span]:
         """The words of a row that run on from the one starting at x0: a cell's line, its
-        justified spaces however stretched (`stretched`)."""
+        justified spaces however stretched (`stretched`, `loose_line`)."""
+        out = self.set_phrase(spans, x0)
+        return self.loose_line(spans, out) or out
+
+    def set_phrase(self, spans: list[Span], x0: float) -> list[Span]:
+        """`phrase` without a loose line between no walls (`loose_line`): words that run on
+        (`runs_on`) or a walled cell's stretched spaces (`stretched`)."""
         out: list[Span] = []
         for s in sorted(spans, key=lambda s: s.rect.x0):
             if not out and abs(s.rect.x0 - x0) <= 0.5 or out and (self.runs_on(out[-1], s) or self.stretched(out[-1], s)):
@@ -605,6 +655,38 @@ class TableRows:
             elif out:
                 break
         return out
+
+    def loose_line(self, spans: list[Span], start: list[Span]) -> list[Span]:
+        """A justified line of a cell between no walls (a booktabs p{} column) whose spaces TeX
+        stretched past an em, running on from `start` (its first words as `set_phrase` reads
+        them): its word spaces all alike (to LOOSE_GAP_PT; one after punctuation may be wider,
+        TeX's space factor), at least two of them, none over STRETCHED_GAP_EM nor at a column's
+        left edge, and it ends where the column's widest other line from its start ends (the
+        cell's right edge). An unbreakable \\texttt word pushed to the next line left
+        'Schema  registry  returned  503  for' 9.68 pt apart in 8.97 pt type: its words were
+        cells of five columns of their own (engtalk-8). Empty when there is no such line."""
+        if not start:
+            return []
+        line = sorted(spans, key=lambda s: s.rect.x0)
+        out = list(start)
+        for s in line[next(k for k, s in enumerate(line) if s is start[-1]) + 1:]:
+            a = out[-1]
+            gap = s.rect.x0 - a.rect.x1
+            if not 0 <= gap <= STRETCHED_GAP_EM * s.size or self.ruled(a, s) or \
+                    any(abs(s.rect.x0 - x) <= 0.5 for x in self.column_starts):
+                break
+            out.append(s)
+        if len(out) == len(start):
+            return []
+        word = [(a, b.rect.x0 - a.rect.x1) for a, b in zip(out, out[1:]) if b.rect.x0 - a.rect.x1 > 0.1 * b.size]
+        plain = [g for a, g in word if not unicodedata.category(a.text.rstrip()[-1:] or " ").startswith("P")]
+        if len(plain) < 2 or max(plain) - min(plain) > LOOSE_GAP_PT or \
+                any(g < min(plain) - LOOSE_GAP_PT for _, g in word):
+            return []
+        x0, end = out[0].rect.x0, out[-1].rect.x1
+        others = [p[-1].rect.x1 for row in self.rows if not any(s is out[0] for s in row)
+                  for p in [self.set_phrase(row, x0)] if p]
+        return out if others and abs(max(others) - end) <= 0.5 else []
 
     def phrases(self, spans: list[Span]) -> list[list[Span]]:
         out: list[list[Span]] = []
@@ -647,6 +729,51 @@ class TableRows:
             return True
         ends = [p[-1].rect.x1 for row in self.rows for p in [self.phrase(row, x0)] if p]
         return end >= right - 0.5 and sum(abs(e - end) <= 0.5 for e in ends) >= 2
+
+    @staticmethod
+    def item_line(p: list[Span]) -> bool:
+        """p opens on a list item's mark: a bullet glyph alone, the item's first word after it no
+        further than beamer's \\labelsep (ITEM_LABEL_SEP_EM)."""
+        return len(p) >= 2 and p[0].text.strip() in BULLET_GLYPHS and \
+            0 <= p[1].rect.x0 - p[0].rect.x1 <= ITEM_LABEL_SEP_EM * p[1].size
+
+    def find_items(self, horizontal: list[Rule]) -> None:
+        """An itemize in a p{} cell: its items are rows of their own holding nothing but their
+        lines, the first set below the cell's top by the list's \\topsep. Each item line (`item_line`)
+        and each further line of a wrapped item (starting where the item's words do) continues
+        the cell above (`wrapped`, `continued`, `listed`): one cell holding the list, its marks as
+        characters. Read as rows, the items were rows with an empty first cell and their marks a
+        column of their own (layout-3: '| ▶ | Install tools', the head merged over two columns).
+        Not when the row above holds an item at the same place that continues nothing (an `l`
+        column's \\textbullet entries, one a row), nor across a rule."""
+        rows, base, size = self.rows, self.base, self.size
+        starts: dict[int, list[float]] = {}  # (rows of a list: where each line's words start)
+        for j in range(1, len(rows)):
+            i = j - 1
+            if i in self.between or j in self.between or base[j] - base[i] > ITEM_PITCH_EM * size:
+                continue
+            above = self.phrases(rows[i])
+            parts = self.phrases(rows[j])
+            words: list[float] = []
+            for p in parts:
+                x0, x1 = p[0].rect.x0, p[-1].rect.x1
+                if any(base[i] < h.rect.cy < base[j] and h.rect.x0 < x1 and x0 < h.rect.x1 for h in horizontal):
+                    break
+                if self.item_line(p):
+                    if i not in starts and any(abs(q[0].rect.x0 - x0) <= 0.5 and self.item_line(q) for q in above):
+                        break
+                    words.append(p[1].rect.x0)
+                elif any(abs(x0 - t) <= 0.5 for t in starts.get(i, [])):
+                    words.append(x0)
+                else:
+                    break
+            else:
+                if not words:
+                    continue
+                starts[j] = words
+                self.wrapped.setdefault(j, []).extend([p[0].rect.x0, p[-1].rect.x1] for p in parts)
+                self.continued.add(j)
+                self.listed.add(j)
 
     def find_wrapped(self) -> None:
         """A cell set in a paragraph column (p{3cm}) wraps: its next lines are rows of their own
@@ -709,8 +836,8 @@ class TableRows:
             row = [s for s in row if s not in cell]
             cells += [cell] if cell else []
         for s in sorted(row, key=lambda s: s.rect.x0):
-            if chunks and s.rect.x0 - chunks[-1][-1].rect.x1 <= word_space(chunks[-1][-1], s, self.size) \
-                    and not self.ruled(chunks[-1][-1], s):
+            if chunks and (s.rect.x0 - chunks[-1][-1].rect.x1 <= word_space(chunks[-1][-1], s, self.size)
+                           or self.item_line(chunks[-1] + [s])) and not self.ruled(chunks[-1][-1], s):
                 chunks[-1].append(s)
             else:
                 chunks.append([s])
@@ -820,6 +947,67 @@ def cell_fractions(rules: list[Rule], spans: list[Span], size: float) -> list[Fr
         if full and all(abs((a + b) / 2 - bar.cx) <= 0.05 * bar.w + 1 for a, b in sides):
             out.append((bar, above, below))
     return out
+
+
+@dataclass(frozen=True, kw_only=True)
+class Radical:
+    """A cell's \\sqrt (`cell_radicals`): its bar, its sign and the words under the bar."""
+    bar: Rule
+    sign: Span
+    radicand: list[Span]
+
+
+def cell_radicals(rules: list[Rule], spans: list[Span]) -> list[Radical] | None:
+    """The radicals in a table's cells: a √ and the horizontal rule starting where it ends, at
+    its height (`GraphicsMixin`'s radical vinculum), over the words under it. A √ hangs from its
+    origin: in `\\sqrt{x}` its baseline was 7.93 pt above its row's, a row of its own, and its bar
+    a partial rule over no cell, dropped (layout-4: 'Root | x' under a row ' | √ |'). None when a
+    bar has no words under it, which a cell could not say."""
+    out: list[Radical] = []
+    for s in spans:
+        if s.text.strip() != "√":
+            continue
+        bar = next((h for h in rules if abs(h.rect.x0 - s.rect.x1) <= 0.5 and s.rect.y0 <= h.rect.cy <= s.rect.y1), None)
+        if bar is None:
+            continue
+        under = sorted((t for t in spans if t is not s and t.text.strip() and t.rect.x0 >= bar.rect.x0 - 0.5
+                        and t.rect.x1 <= bar.rect.x1 + 0.5 and 0 < t.baseline - bar.rect.cy <= 1.2 * s.size),
+                       key=lambda t: t.rect.x0)
+        if not under:
+            return None
+        out.append(Radical(bar=bar, sign=s, radicand=under))
+    return out
+
+
+def radical_signs(spans: list[Span], radicals: list[Radical]) -> list[Span]:
+    """The spans with each radical's sign set on its radicand's baseline, written √x - or
+    √(x+1) when more than one character, not a number, is under the bar, which Slides lacks."""
+    swap: dict[int, Span] = {}
+    for r in radicals:
+        main = [t for t in r.radicand if t.size >= 0.9 * max(x.size for x in r.radicand)]
+        swap[id(r.sign)] = replace(r.sign, baseline=statistics.fmean(t.baseline for t in main))
+        words = "".join(t.text for t in r.radicand).replace(" ", "")
+        if len(words) > 1 and not words.isdigit():
+            first, last = r.radicand[0], r.radicand[-1]
+            swap[id(first)] = replace(first, text="(" + first.text.lstrip())
+            last = swap.get(id(last), last)
+            swap[id(r.radicand[-1])] = replace(last, text=last.text.rstrip() + ")")
+    return [swap.get(id(s), s) for s in spans]
+
+
+def ball_bullet(ball: Rect, spans: list[Span]) -> Span | None:
+    """A list item's ball (`TablesMixin.item_ball`) as the bullet character its words carry: a
+    span of its own over the ball, on its item's first word's line and in its colour, written in
+    CMSY (TeX's \\textbullet; not a face `square_bullets` makes square). None when no word
+    stands right after it."""
+    word = min((s for s in spans if s.rect.x0 >= ball.x1 - 0.5 and s.rect.x0 - ball.x1 <= ITEM_LABEL_SEP_EM * s.size + 0.5
+                and s.baseline - 0.9 * s.size <= ball.cy <= s.baseline + 0.1 * s.size),
+               key=lambda s: s.rect.x0, default=None)
+    if word is None:
+        return None
+    return replace(word, id=f"{word.id}•", text="•", font="CMSY10", rect=ball, reading=None, visual=None,
+                   link=None, underline=False, strike=False, highlight=None, decor_to=None, pad_left=False,
+                   pad_right=False, grid=None)
 
 
 def fraction_slashes(lines: list[list[Span]], fractions: list[Fraction]) -> list[list[Span]]:
@@ -1064,7 +1252,8 @@ def table_borders(horizontal: list[Rule], vertical: list[Rule], frame: Rect, bou
                   columns: list[list[float]], baselines: list[float], size: float) -> tuple[list[Rule], list[Border]] | None:
     """Borders: rules across the whole table stay row rules; partial rules (\\cline,
     \\cmidrule) and vertical rules become the borders of the cells they run along. Returns
-    (row rules, cell borders), or None for a vertical rule inside a column."""
+    (row rules, cell borders), or None for a vertical rule inside a column or a horizontal one
+    inside the table along no whole cell (an \\overline: no border could draw it)."""
     n_rows, n_cols = len(baselines), len(columns)
     borders: list[Border] = []
     full = [h for h in horizontal if h.rect.x0 <= frame.x0 + 1.5 and h.rect.x1 >= frame.x1 - 1.5]
@@ -1072,6 +1261,7 @@ def table_borders(horizontal: list[Rule], vertical: list[Rule], frame: Rect, bou
         if h in full:
             continue
         k = row_boundary(baselines, h.rect.cy)
+        drawn = len(borders)
         for cc in range(n_cols):
             # (\cmidrule(l) is trimmed by half an em at its left end: it still underlines
             # every word of the column)
@@ -1079,6 +1269,8 @@ def table_borders(horizontal: list[Rule], vertical: list[Rule], frame: Rect, bou
                     (h.rect.x1 >= bounds[cc + 1] - 2.5 or h.rect.x1 >= columns[cc][1] - 1):
                 borders.append({"row": min(k, n_rows - 1), "col": cc, "position": "TOP" if k < n_rows else "BOTTOM",
                                 "color": h.color, "weight": round(h.weight, 2), "y": round(h.rect.cy, 2)})
+        if len(borders) == drawn and frame.y0 + 0.5 < h.rect.cy < frame.y1 - 0.5:
+            return None  # (a rule inside the table along no whole cell, an \overline: no border draws it)
     for v in vertical:
         k = min(range(len(bounds)), key=lambda i: abs(bounds[i] - v.rect.cx))
         if abs(bounds[k] - v.rect.cx) > 1.5:
