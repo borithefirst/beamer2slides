@@ -171,3 +171,48 @@ def test_a_line_centred_on_the_page_takes_no_line_above_for_its_parindent():
     words += words_of(SS10, 10.909, 131.7, [("Centred", 144.85, 180.0), ("line", 183.6, 217.98)])
     texts = paragraphs(page(PLAIN, words, []), 10.9)
     assert "one two" in texts and "Centred line" in texts, texts
+
+
+THREE_COLUMNS = {
+    115.18: [("The", 19.53, 35.87), ("storage", 39.19, 68.9), ("team", 72.21, 92.93),
+             ("The", 133.97, 150.3), ("serving", 153.62, 182.34), ("team", 185.67, 206.38),
+             ("The", 248.4, 264.74), ("SRE", 268.06, 285.96), ("team", 289.29, 310.0), ("owns", 313.32, 333.78)],
+    127.14: [("owns", 19.53, 39.99), ("the", 43.32, 56.48), ("quota", 59.8, 83.44), ("service", 86.76, 114.21),
+             ("owns", 133.97, 154.43), ("the", 157.76, 170.92), ("frontends", 174.23, 212.91),
+             ("the", 248.4, 261.56), ("alerts", 264.88, 287.26), ("and", 290.59, 305.66), ("will", 308.97, 322.89)],
+    139.09: [("and", 19.53, 34.59), ("its", 37.91, 47.7), ("database", 51.02, 87.48), ("and", 90.8, 105.87),
+             ("and", 133.97, 149.03), ("will", 152.35, 166.26), ("switch", 169.59, 195.74), ("reads", 199.06, 220.62),
+             ("watch", 248.4, 272.87), ("the", 276.02, 289.18), ("error", 292.33, 311.65), ("budget", 314.8, 343.22)],
+    151.05: [("will", 19.53, 33.45), ("run", 36.77, 50.44), ("the", 53.77, 66.93), ("migration.", 70.25, 112.54),
+             ("after", 133.97, 153.2), ("the", 156.52, 169.68), ("backfill", 173.01, 202.3), ("ends.", 205.62, 226.9),
+             ("during", 248.4, 274.57), ("the", 277.89, 291.05), ("cutover.", 294.38, 327.69)],
+}
+
+
+def test_a_right_column_line_ending_at_the_margin_is_no_hfill_piece():
+    """Three \\small prose columns: the right one's line 'watch the error budget' ends at
+    343.22, the margin mirroring at 343.30, short and on the rows of the other columns' lines -
+    an \\hfill piece by its shape, cutting each column's paragraph after that row. Its column's
+    other lines start where it starts and end short of it."""
+    words = words_of(SS12, 14.346, 21.06, [("Three", 8.5, 42.52), ("teams", 47.2, 81.7)])
+    for base, row in THREE_COLUMNS.items():
+        words += words_of(SS10, 9.963, base, row)
+    texts = paragraphs(page(PLAIN, words, []), 10.0)
+    for column in ("The storage team owns the quota service and its database and will run the migration.",
+                   "The serving team owns the frontends and will switch reads after the backfill ends.",
+                   "The SRE team owns the alerts and will watch the error budget during the cutover."):
+        assert column in texts, texts
+
+
+def test_hfill_pieces_stacked_at_one_edge_are_still_pieces():
+    """Two rows each with a number pushed to the margin by \\hfill, '(1)' over '(2)': the pieces
+    start at one edge, but end together - no column's lines. The second row's long first word
+    would not have fitted after the first row's words: only the pieces say TeX ended the row."""
+    words = words_of(SS12, 14.346, 21.06, [("Claims", 8.5, 50.0)])
+    words += words_of(SS10, 10.909, 100.0, [("Every", 28.35, 54.0), ("shard", 57.6, 82.0), ("is", 85.6, 92.0),
+                                            ("replicated", 95.6, 145.0), ("across", 148.6, 180.0), ("three", 183.6, 208.0),
+                                            ("zones", 211.6, 250.0), ("(1)", 320.0, 334.4)])
+    words += words_of(SS10, 10.909, 113.55, [("Internationalisation", 28.35, 118.35), ("waits.", 121.95, 150.0),
+                                             ("(2)", 320.0, 334.4)])
+    texts = paragraphs(page(PLAIN, words, []), 10.9)
+    assert not any("zones" in t and "Internationalisation" in t for t in texts), texts

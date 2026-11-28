@@ -260,6 +260,15 @@ class ParagraphsMixin(LinesMixin):
         self.hfill_pieces = {}
         self.hfill_hosts = set()
         native = [l for l in lines if l.reason is None and all(s.horizontal for s in l.spans)]
+
+        def column_start(b: Line) -> bool:
+            # (a line starting where lines of its size above or below it start that end short
+            # of where it ends is a column's, no piece: the right one of three centred columns
+            # ends its full lines at the margin, 'watch the error budget' at 343.22 of 343.30,
+            # and was taken for the piece of both columns' lines beside it - every column's
+            # paragraph cut there, engtalk r_3col. A piece starts where its words' width puts it.)
+            return any(l is not b and abs(l.x0 - b.x0) <= 1 and abs(l.size - b.size) <= 1 and l.x1 < b.x1 - 2
+                       and 0 < abs(l.baseline - b.baseline) <= 8 * b.size for l in native)
         for a in native:
             right = self.W - self.text_margin
             panel = self.panel_of(a.rect)
@@ -273,7 +282,7 @@ class ParagraphsMixin(LinesMixin):
             pieces = [b for b in native if b is not a and not b.bullet and abs(b.baseline - a.baseline) <= 0.25 * a.size
                       and abs(b.size - a.size) <= 1 and b.x0 >= a.x1 + a.size
                       and any(abs(b.x1 - r) <= 2 and b.rect.w <= most for r, most in rights)
-                      and self.panel_of(b.rect) == panel]
+                      and self.panel_of(b.rect) == panel and not column_start(b)]
             if pieces and id(a) not in self.hfill_hosts:
                 piece = min(pieces, key=lambda b: b.x0)
                 self.hfill_pieces[id(a)] = piece

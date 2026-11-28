@@ -198,7 +198,7 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   ones indents centring it on its PDF middle (`emit_text.centred_indents`); an unmeasured paragraph may grow its
   box up to 1 em to keep the PDF's line count (`unhyphenated_room`); a wrapped paragraph in a face
   nobody measured whose join the box's edge passes ends between its lines (+5%) and its
-  `wrap_limit` (`emit_text.unmeasured_end`); `\hfill` pieces are their own right-aligned lines (`find_hfill_pieces`);
+  `wrap_limit` (`emit_text.unmeasured_end`); `\hfill` pieces are their own right-aligned lines (`find_hfill_pieces`; a line starting a column's edge is none);
   a `\quad` is an em space at max(0.9, word space + 0.4) em; thin-spaced digits keep NBSP
   (`thin_span`). Code keeps its columns: spaces from glyph x over the column pitch (`code_pitch`),
   line numbers a right-aligned box of their own (`split_line_numbers`, Line `code_number`; so
