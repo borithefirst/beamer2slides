@@ -7,7 +7,7 @@ joined the item beside it. They are the deck's furniture (`classify.furniture`'s
 
 from beamer2slides import classify as C
 from beamer2slides import ir
-from beamer2slides.raw_types import RawDoc, RawPage, RawSpan
+from beamer2slides.raw_types import RawDoc, RawImage, RawPage, RawSpan
 
 W, H = 362.83, 272.13
 BODY = 10.91
@@ -217,3 +217,48 @@ def test_a_turned_author_line_opening_in_the_band_keeps_its_first_word() -> None
         turned = [" ".join(r["text"] for p in e["paragraphs"] for r in p["runs"]) for e in slide["elements"]
                   if e["kind"] == "text" and "rotation" in e]
         assert any(t.startswith("A.") and "Tester" in t for t in turned), turned
+
+
+def ball_frame(n: int, mirrored: bool) -> tuple[RawPage, list[str]]:
+    """A Madrid [t] frame opening on a three-item enumerate (codereview18's ball43d): each
+    number white CMSS8 at 5.98 pt, x 20.8-24.0, on a 10 pt ball image at x 17-27, 1.7 pt above
+    its item's baseline, the item's words from x 32.73; `mirrored`, a right-to-left deck's, on
+    the right (rtl.pdf: the numbers at 339.6, U+FFFD where the font lacked digits). Returns the
+    page and the numbers' span ids."""
+    page = Page(n, str(n + 1))
+    page.span(f"Frame {n + 1}", "CMSS12", 8.5, 60.0, 8.8, 14.35, "#ffffff", (1.0, 0.0))
+    numbers: list[str] = []
+    images: list[RawImage] = []
+    for k, item in enumerate([f"Item one of frame {n + 1}", "And its sibling", "Third"]):
+        top, baseline = 44.0 + 16.55 * k, 52.5 + 16.54 * k
+        ball = [W - 27.0, top, W - 17.0, top + 10.0] if mirrored else [17.0, top, 27.0, top + 10.0]
+        images.append({"id": f"p{n}i{k}", "bbox": ball, "px": [10.0, 10.0]})
+        digit = page.span("�" if mirrored else str(k + 1), "CMSS8", ball[0] + 3.8, ball[0] + 7.0, top + 2.1, 5.98,
+                          "#ffffff", (1.0, 0.0))
+        digit["origin"] = [ball[0] + 3.8, baseline - 1.68]
+        numbers.append(digit["id"])
+        x0 = W - 32.73 - 4.6 * len(item) if mirrored else 32.73
+        for word in item.split():
+            s = page.span(word, "CMSS10", x0, x0 + 0.46 * BODY * len(word), top, BODY, "#000000", (1.0, 0.0))
+            s["origin"] = [x0, baseline]
+            x0 += 0.46 * BODY * len(word) + 0.33 * BODY
+    raw = page.raw()
+    raw["images"] = images
+    return raw, numbers
+
+
+def test_a_lists_numbers_on_balls_in_the_margin_are_no_furniture() -> None:
+    # (Madrid's balls sit in the margin, each number at one place on every [t] frame and left
+    # of every word, 1.7 pt off its item's baseline: as furniture they were footer counters,
+    # the one equal to its page's label kept, and on the right of a Hebrew deck a layout text)
+    for mirrored in (False, True):
+        built = [ball_frame(n, mirrored) for n in range(4)]
+        raw: RawDoc = {"version": 1, "source": {"pdf": "", "producer": "", "pages": 4, "title": ""},
+                       "pages": [p for p, _ in built]}
+        found = C.furniture(raw, BODY)
+        for n, (_, numbers) in enumerate(built):
+            assert not set(numbers) & found[n], (mirrored, n)
+        deck = C.classify(raw)
+        assert not deck["layout_texts"], mirrored
+        for slide in deck["slides"]:
+            assert not [e for e in slide["elements"] if e["kind"] == "text" and e["role"] == "footer"], mirrored

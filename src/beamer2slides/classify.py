@@ -572,6 +572,8 @@ SIDEBAR_WIDTH = 0.25  # of the page's width: a sidebar is no wider (the themes' 
 UNDERLAY_SIZE = 2.0  # of the body: a watermark in any colour is set larger (frame titles 1.32, \LARGE 1.58)
 MARGIN_SHARE = 0.08  # of the page's width: a side margin (beamer's 1 cm of 12.8 cm is 7.8%; cgauss' icons end at 6.4%)
 PAGE_NUMBER = "#"  # a margin run's words when they are its page's label (`furniture`)
+MARK_SIZE = 1.6  # of the body: the most a ball a list's number is set on measures (Madrid's: 10-12 pt of 10.91)
+LIST_LABEL_RE = re.compile(r"^(?:\d{1,3}|[A-Za-z]|[ivxlIVXL]{1,5})$")  # a list's bare number or letter
 
 
 def side_artwork(page: RawPage) -> list[tuple[float, float, float, float]]:
@@ -647,15 +649,28 @@ def furniture(raw: RawDoc, body: float) -> dict[int, frozenset[str]]:
         """The page's runs of words no larger than the body, out of its bands and off a side's
         artwork (`on_side` judges those), lying wholly in a side margin, upright or icons, and no
         list's mark (beamer raises its ▶ 1.24 pt off its words' baseline, a run of its own: at a
-        narrow text margin a frame's first item's mark stands at one place); one that is the
-        page's label keyed `PAGE_NUMBER`."""
+        narrow text margin a frame's first item's mark stands at one place), nor a list's
+        number: a bare label other than the page's, or anything on a ball (`MARK_SIZE`), which
+        Madrid's [t] frames put at one place on every frame (its enumerate's digits at x 20.8-24
+        on 10 pt ball images at 17-27; a Hebrew deck's on the right at 339.6, read U+FFFD where
+        the font lacked digits) - as furniture they were footer counters and layout text, the
+        items' balls unnumbered. cgauss' arrows stand on discs it draws, no images. One that is
+        the page's label is keyed `PAGE_NUMBER`."""
         width, height = page["size"]
         sided = {s["id"] for s in on_side(page)}
+        balls = [im["bbox"] for im in page["images"]
+                 if max(im["bbox"][2] - im["bbox"][0], im["bbox"][3] - im["bbox"][1]) <= MARK_SIZE * body]
+
+        def on_ball(s: RawSpan) -> bool:
+            cx, cy = 0.5 * (s["bbox"][0] + s["bbox"][2]), 0.5 * (s["bbox"][1] + s["bbox"][3])
+            return any(x0 <= cx <= x1 and y0 <= cy <= y1 for x0, y0, x1, y1 in balls)
         runs = word_runs([s for s in page["spans"] if s["size"] <= body + 0.05 and not in_band(s, height)])
         label = page["label"].strip()
         return [((PAGE_NUMBER if label and key[0] == label else key[0], key[1], key[2]), x0, run)
                 for key, x0, run in runs
-                if key[0] not in BULLET_GLYPHS and not ENUM_RE.match(key[0]) and not any(s["id"] in sided for s in run)
+                if key[0] not in BULLET_GLYPHS and not ENUM_RE.match(key[0])
+                and (key[0] == label or not LIST_LABEL_RE.match(key[0])) and not any(on_ball(s) for s in run)
+                and not any(s["id"] in sided for s in run)
                 and all(upright(s) or font_info(s["font"]).family == "icon" for s in run)
                 and (all(s["bbox"][2] <= MARGIN_SHARE * width for s in run)
                      or all(s["bbox"][0] >= (1 - MARGIN_SHARE) * width for s in run))]
