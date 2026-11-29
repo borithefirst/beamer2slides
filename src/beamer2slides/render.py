@@ -878,24 +878,54 @@ def verify_and_remove_shapes(original: Page, eraser: Eraser, slide: JsonObject, 
 
 def keep_visible_shapes(original: Page, slide: JsonObject, raw_page: RawPage) -> None:
     """Drop shape candidates whose fill doesn't show on the page. (A shape the page marks as one -
-    adopt's slides.sty, `marked.py` - is one whatever covers it.)"""
+    adopt's slides.sty, `marked.py` - is one whatever covers it.)
+
+    A shape is judged where it shows: away from text and pictures, and from the shapes kept over
+    it (element order is z-order: judged from the top down). Rules drawn on top of one (a progress
+    bar on its track) hide its colour there, and so does a panel: a titled tcolorbox is its frame
+    (title bar and border, #000099) under its body (#f2f2ff): judged under the body too, the frame
+    showed its colour on 39% of its samples (12% on teach p2), was dropped, and its title bar and
+    border stayed baked in the background around the native body (talks2 r_tcb, teach p2, p6,
+    p10). A covering shape's edge is kept clear by 1.5 pt, as `_probe` keeps its own: a sample
+    row 0.3 pt above the body's top edge is half body at the sampling zoom. A shape no sample of
+    which shows (a panel wholly under others) is still dropped, as is beamer's block shadow, a
+    black rectangle under a soft mask whose visible strips render grey."""
     elements = _elements(slide)
     avoid: list[Box] = [_box(s["bbox"]) for s in raw_page["spans"]] + [_box(i["bbox"]) for i in raw_page["images"]] + \
         [_json_box(e["bbox"], "bbox") for e in elements if e["kind"] == "image"]
     keep: list[Json] = []
-    for i, el in enumerate(elements):
-        if el["kind"] != "shape" or el.get("mark"):
+    above: list[Box] = []  # (the shapes kept over the one judged)
+    for el in reversed(elements):
+        if el["kind"] != "shape":
             keep.append(el)
             continue
-        probe = _probe(el)
-        # Rules drawn on top of this one (a progress bar on its track) hide its colour there.
-        above = [_json_box(e["bbox"], "bbox") for e in elements[i + 1:] if e["kind"] == "shape" and e.get("role") == "rule"]
-        # (a translucent highlight shows its colour mixed with the page: not a shadow's black box)
-        if probe[2] <= probe[0] or probe[3] <= probe[1] or \
-                (not el.get("opacity") and _fill_fraction(original, probe, as_str(el["fill"], "fill"), avoid + above) < 0.9):
-            continue
+        if not el.get("mark"):
+            probe = _probe(el)
+            if probe[2] <= probe[0] or probe[3] <= probe[1]:
+                continue
+            # (a translucent highlight shows its colour mixed with the page: not a shadow's black box)
+            if not el.get("opacity"):
+                shown = _uncovered(probe, above)
+                if shown[3] <= shown[1] or _fill_fraction(original, shown, as_str(el["fill"], "fill"), avoid + above) < 0.9:
+                    continue
         keep.append(el)
-    slide["elements"] = keep
+        above.append(_grow(_json_box(el["bbox"], "bbox"), 1.5))  # (clear of its anti-aliased edge, as `_probe`)
+    slide["elements"] = keep[::-1]
+
+
+def _uncovered(probe: Box, above: list[Box]) -> Box:
+    """The tallest band of `probe`'s rows that no box of `above` crosses from side to side (empty
+    when there is none). `_fill_fraction` samples the middle 60% of a shape's rows: a tcolorbox's
+    title bar is its frame's top 16 pt of 71 (odd tcb p2), above every row sampled, which the
+    body covers - the frame is judged on the title bar's rows."""
+    bands = [(probe[1], probe[3])]
+    for x0, y0, x1, y1 in above:
+        if x0 <= probe[0] and x1 >= probe[2]:
+            bands = [part for b0, b1 in bands for part in ((b0, min(b1, y0)), (max(b0, y1), b1)) if part[1] > part[0]]
+    if not bands:
+        return probe[0], probe[1], probe[2], probe[1]
+    y0, y1 = max(bands, key=lambda b: b[1] - b[0])
+    return probe[0], y0, probe[2], y1
 
 
 def _paragraphs(el: JsonObject) -> list[JsonObject]:
