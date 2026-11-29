@@ -2,9 +2,10 @@
 
     python tools/readme_images.py [--out docs/media] [--deck out/demo] [--pdf examples/demo/demo.pdf]
 
-Everything here is drawn from files a `convert` + `fidelity` run leaves behind - the PDF pages, the
-deck.json the classifier wrote, and the thumbnails Google's own renderer returned - so the front
-page shows the real thing and can be remade after any change, with no Google call and no TeX.
+Everything here is drawn from files a `convert --debug` + `fidelity` run leaves behind - the PDF
+pages, the deck.json the classifier wrote and its debug images, and the thumbnails Google's own
+renderer returned - so the front page shows the real thing and can be remade after any change,
+with no Google call and no TeX.
 
 `out/demo` is the conversion of `examples/demo/demo.tex`, a talk written to hold one of everything:
 a TikZ pipeline, beamer blocks, a table, nested lists, inline and display math.

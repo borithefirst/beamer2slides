@@ -690,7 +690,7 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
 ## Usage
 ```
 python -m beamer2slides classify deck.pdf   # raw.json, deck.json, debug/ overlays
-python -m beamer2slides convert  deck.pdf   # + backgrounds/, figures/, Slides deck, emit.json
+python -m beamer2slides convert  deck.pdf   # + backgrounds/, figures/, Slides deck, emit.json (--debug: debug/ too)
 python -m beamer2slides fidelity deck.pdf   # thumbnails vs PDF: fidelity.json, fidelity/diff-NNN.png
 python -m beamer2slides sync new.pdf --deck <url|id|out folder> [--dry-run] [--take-source ID]
 python -m beamer2slides pull --deck <...> --tex main.tex [--apply]

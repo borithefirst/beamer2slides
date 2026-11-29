@@ -300,7 +300,7 @@ def run(tex: Path, slot: str, skip_convert: bool) -> int:
     shutil.copyfile(built, into / built.name)
     log: list[JsonObject] = []
     if not skip_convert:
-        for args in (["convert", str(pdf), "--out", str(out), "--title", f"hunt {tex.stem}"],
+        for args in (["convert", str(pdf), "--out", str(out), "--title", f"hunt {tex.stem}", "--debug"],
                      ["fidelity", str(pdf), "--out", str(out)]):
             r = b2s(*args)
             log.append({"cmd": args[0], "code": r.returncode, "stdout": r.stdout[-4000:], "stderr": r.stderr[-4000:]})

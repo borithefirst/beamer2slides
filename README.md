@@ -132,6 +132,7 @@ library your own API clients.
 ```
 beamer2slides convert talk.pdf                     # or python -m beamer2slides convert talk.pdf
 python -m beamer2slides classify talk.pdf          # local only: see decisions in out/talk/debug/
+                                                   # (convert --debug writes them too)
 python -m beamer2slides fidelity talk.pdf          # compare Google's rendering with the PDF
 python -m beamer2slides sync talk.pdf --deck <url> # a rewritten talk into an edited deck
 python -m beamer2slides pull --deck <url> --tex main.tex --apply   # the deck's edits back

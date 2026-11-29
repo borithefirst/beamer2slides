@@ -2,9 +2,10 @@
 
   python -m beamer2slides classify deck.pdf [--out DIR]
       DIR/raw.json, DIR/deck.json and DIR/debug/slide-NNN.png
-  python -m beamer2slides convert deck.pdf [--out DIR] [--title TITLE] [--tex main.tex]
+  python -m beamer2slides convert deck.pdf [--out DIR] [--title TITLE] [--tex main.tex] [--debug]
       classify + backgrounds + Google Slides deck (DIR/emit.json); --tex: speaker notes from the
-      source when the PDF has no note pages (docs/speaker-notes.md)
+      source when the PDF has no note pages (docs/speaker-notes.md); --debug: classify's
+      DIR/debug/slide-NNN.png too
   python -m beamer2slides pull --deck URL|ID|DIR --tex main.tex [--apply | --out SRC] [--max-iter N]
       edit the source until its conversion matches the (edited) deck: WORK/pull.patch, edits.md/json
   python -m beamer2slides converge --target deck.json --tex main.tex [...]
@@ -101,11 +102,14 @@ def notes_of(reading: Reading, out: Path, tex: Path | None) -> Prepared:
 
 
 def cmd_classify(pdf: Path, out: Path, overlays: str, check: str) -> "tuple[Path, RawDoc, JsonObject]":
-    return classify_pdf(pdf, out, overlays, check, None)
+    return classify_pdf(pdf, out, overlays, check, None, True)
 
 
-def classify_pdf(pdf: Path, out: Path, overlays: str, check: str,
-                 tex: Path | None) -> "tuple[Path, RawDoc, JsonObject]":
+def classify_pdf(pdf: Path, out: Path, overlays: str, check: str, tex: Path | None,
+                 debug: bool) -> "tuple[Path, RawDoc, JsonObject]":
+    """raw.json and deck.json under `out`; `debug`: the debug overlays too (debug/slide-NNN.png:
+    each page at 3 px/pt with classify's boxes drawn on it, 10-20% of an offline convert's
+    time, which convert spends only when asked: `--debug`)."""
     out.mkdir(parents=True, exist_ok=True)
     with Reading(pdf) as reading:
         prepared = notes_of(reading, out, tex)
@@ -122,7 +126,8 @@ def classify_pdf(pdf: Path, out: Path, overlays: str, check: str,
     classified = classify(raw)
     deck = deck_json(classified)
     (out / "deck.json").write_text(json.dumps(deck, indent=1, ensure_ascii=False), encoding="utf-8")
-    render_debug(pdf, classified, out / "debug", 3.0)
+    if debug:
+        render_debug(pdf, classified, out / "debug", 3.0)
     s = classified["stats"]
     print(f"{pdf.name}: {len(classified['slides'])} slides, {s['chars_native']}/{s['chars']} chars native "
           f"({s['native_share']:.0%}) -> {out}")
@@ -137,7 +142,7 @@ def classify_pdf(pdf: Path, out: Path, overlays: str, check: str,
 
 
 def cmd_convert(pdf: Path, out: Path, title: str | None, new_deck: bool, overlays: str, measure: bool,
-                force_rebuild: bool, backup: str, check: str, tex: Path | None) -> None:
+                force_rebuild: bool, backup: str, check: str, tex: Path | None, debug: bool) -> None:
     from .emit import emit, preflight_in_background
     from .render import render_backgrounds
 
@@ -147,7 +152,7 @@ def cmd_convert(pdf: Path, out: Path, title: str | None, new_deck: bool, overlay
     # before the first write to Drive. `emit` asks again immediately before that write.
     preflight = preflight_in_background(out, source, new_deck, force_rebuild)
     # (--check-labels error refuses here, before anything is written to Drive)
-    pdf, raw, deck = classify_pdf(pdf, out, overlays, check, tex)  # pdf: without note pages, if there were any
+    pdf, raw, deck = classify_pdf(pdf, out, overlays, check, tex, debug)  # pdf: without note pages, if any
     render_backgrounds(pdf, raw, deck, out, frozenset())
     (out / "deck.json").write_text(json.dumps(deck, indent=1, ensure_ascii=False), encoding="utf-8")
     checked = preflight()  # RebuildRefused comes out here, with nothing yet written to Drive
@@ -416,6 +421,9 @@ def main() -> None:
             c.add_argument("--predict-places", "--predict-holes", dest="predict_places", action="store_true",
                            help="place inline formula and overlay pictures by prediction only, without measuring "
                                 "their gaps and words on scratch slides")
+            c.add_argument("--debug", action="store_true",
+                           help="also write classify's debug images (<out>/debug/slide-NNN.png: each page with "
+                                "the boxes classify decided drawn on it), as `classify` always does")
         if name in ("classify", "convert"):
             c.add_argument("--check-labels", choices=["off", "warn", "error"], default="warn",
                            help="frames whose identity a later sync cannot rely on (docs/labels.md): report them "
@@ -627,12 +635,12 @@ def main() -> None:
         return
     out = args.out or out_root() / args.pdf.stem
     if args.command == "classify":
-        classify_pdf(args.pdf, out, args.overlays, args.check_labels, args.tex)
+        classify_pdf(args.pdf, out, args.overlays, args.check_labels, args.tex, True)
     elif args.command == "convert":
         from .guard import RebuildRefused
         try:
             cmd_convert(args.pdf, out, args.title, args.new_deck, args.overlays, not args.predict_places,
-                        args.force_rebuild, args.backup, args.check_labels, args.tex)
+                        args.force_rebuild, args.backup, args.check_labels, args.tex, args.debug)
         except RebuildRefused as refused:
             raise SystemExit(str(refused)) from None
     elif args.command == "fidelity":
