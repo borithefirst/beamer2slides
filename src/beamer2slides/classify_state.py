@@ -203,6 +203,9 @@ class PageState:
         """Ids of those pieces."""
         self.join_indent: float = 0.0
         self.built_paragraphs: list[Paragraph] = []
+        self.centred_cuts: set[int] = set()
+        """Ids of the lines on either side of a break between centred lines that was no wrap
+        (`centred_break`): the paragraphs they end and start keep their lines (`text_element`)."""
         # elements (classify)
         self.line_owner: dict[int, tuple[str, str]] = {}
         """Id of a line -> (its text element's id, its paragraph's alignment)."""

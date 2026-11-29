@@ -646,10 +646,51 @@ class ParagraphsMixin(LinesMixin):
                 or par.align == "center" and center:
             # (a line alone in another colour is another entry: a TOC section and its first
             # subsection may be centred on each other by chance)
+            if self.centred_break(par, line):
+                self.centred_cuts |= {id(last), id(line)}
+                return None
             return "center"
         if right and (len(par.lines) > 1 or not par.bullet and line.main.color == last.main.color):
             return "right"  # (a TOC section and its first subsection may end together by chance)
         return None
+
+    def centred_break(self, par: Paragraph, line: Line) -> bool:
+        """Did TeX end `par`'s last line, centred, with room for `line`'s first word: a \\par or a
+        \\\\, not a wrap? A centred line stretches by fil glue, so TeX fills it as a ragged one
+        (`continues`' left case) and wraps only the word that would not fit: no line of a wrap is
+        a word shorter than the measure, and the measure is at least the widest line centred on
+        its axis with it (`centred_measure`). The room the lines are centred in says nothing here:
+        a page of centred text has no line at its margin (`text_margin` fell back to 0.2 of the
+        page, 72.6 pt), and a centred minipage's has its own. A caption over the sentence under it
+        ('Figure 1: loss over training epochs' / 'As training goes on, ...', 158 pt then 207 pt
+        wide, 'As' fitting 34 pt short of the second) ran on as one paragraph, its lines kept apart
+        only by a soft break, and so did the paragraphs of a \\centering frame ('size.' ending
+        one, 19 pt wide, under the 306 of its wrapped lines). A frame title's lines keep their one
+        paragraph: the title placeholder holds them."""
+        last = par.last
+        if last.size >= TITLE_STEP * self.body and par.rect.y0 < TITLE_BAND * self.H or not line.content:
+            return False
+        space = 0.0 if cjk(last.text[-1:]) and cjk(line.content[0].text.strip()[:1]) else 0.3 * par.size
+        return last.x1 - last.x0 + space + line_break_width(line) < self.centred_measure(par, line) - 0.5
+
+    def centred_measure(self, par: Paragraph, line: Line) -> float:
+        """The widest of the lines centred on one axis with `par`'s last line and `line`, at their
+        size and on their panel, one after another down the page up to a line pitch apart (1.45 em,
+        `continues`' pitch): the paragraphs of one \\centering run, set to one measure."""
+        last = par.last
+        cx = (last.x0 + last.x1) / 2
+        panel = self.panel_of(par.rect)
+        near = [l for l in self.all_lines if l.content and not l.bullet and l.reason in (None, "math")
+                and abs(l.size - par.size) <= 0.5 and abs((l.x0 + l.x1) / 2 - cx) <= 1.5
+                and self.panel_of(l.rect) == panel]
+        mates = sorted({id(l): l for l in near + [last, line]}.values(), key=lambda l: l.baseline)
+        at = next(k for k, l in enumerate(mates) if l is last)
+        lo = hi = at
+        while lo > 0 and mates[lo].baseline - mates[lo - 1].baseline <= 1.45 * par.size:
+            lo -= 1
+        while hi + 1 < len(mates) and mates[hi + 1].baseline - mates[hi].baseline <= 1.45 * par.size:
+            hi += 1
+        return max(l.x1 - l.x0 for l in mates[lo:hi + 1])
 
     def opens_listing(self, line: Line) -> bool:
         """Is the monospaced `line` a listing's first line: the line under it, one pitch below
@@ -784,6 +825,7 @@ class ParagraphsMixin(LinesMixin):
         self.find_hfill_pieces(lines)
         paragraphs: list[Paragraph] = []
         self.built_paragraphs = paragraphs  # (so far: hand_broken asks how the lines above were joined)
+        self.centred_cuts = set()
         for line in lines:
             if line.reason not in (None, "math"):
                 continue
@@ -1001,9 +1043,16 @@ class ParagraphsMixin(LinesMixin):
             nearly would (TeX balances them, or they were broken by hand): no box width
             reproduces the breaks reliably, so they become soft breaks. So do lines broken
             where the room they are centred in would have taken the next word: a title page's
-            \\institute or \\date broken with \\\\ (Slides re-wrapped them mid-affiliation)."""
+            \\institute or \\date broken with \\\\ (Slides re-wrapped them mid-affiliation). So
+            do a centred paragraph's lines next to a break that was no wrap (`centred_break`):
+            a \\\\-broken poem's first line is short enough for the next word, a break, but its
+            next ones are each too long for theirs beside the widest (194 + 29 pt over 216): a
+            wrap at a measure only a margin could refute, and a page of centred text has none of
+            its own. Joined by spaces, its last three lines ran on in Slides."""
             if p.align == "left" or len(p.lines) < 2 or not all(l.content for l in p.lines):
                 return False
+            if p.align == "center" and (id(p.first) in self.centred_cuts or id(p.last) in self.centred_cuts):
+                return True
             widest = max(l.x1 - l.x0 for l in p.lines)
             room = max(widest + 0.5 * p.size, self.free_width(p) - 0.5 * p.size)
             return any(a.x1 - a.x0 + 0.2 * p.size + first_word_width(b.content[0], False) <= room

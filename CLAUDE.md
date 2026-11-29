@@ -164,7 +164,9 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   `LIST_NEIGHBOUR_EM`) start is left-aligned (`single_line_align`), a lone line flush with a right-aligned paragraph, or with a lone unbulleted line starting
   elsewhere (`FLUSH_RIGHT`), beside it right-aligned, one centred on the picture straight above
   it centred, no \hfill piece (`centred_under_figure`: names under photos in minipages);
-  lines broken by hand never join (`hand_broken`; beside other content a column is measured by
+  lines broken by hand never join (`hand_broken`; a centred line with room for the next word
+  under the widest line on its axis ends its paragraph, `centred_break`/`centred_measure`, the
+  pieces' other lines kept as soft breaks, `centred_cuts`; beside other content a column is measured by
   its mates, `column_mates`; two lines ending together are a measure only with several words and
   no longer known line; a lettered 'label' set off by a word space is a word, `label_is_word`;
   the gutter veto looks only at its rows' block, `block_of`; on a panel the measure ends where its

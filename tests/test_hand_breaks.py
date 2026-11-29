@@ -217,3 +217,101 @@ def test_a_centred_column_of_lines_broken_by_hand_stays_centred():
     first = next(p for p in pars if text(p).startswith("Ada"))
     assert first["align"] == "center", [text(p) for p in pars]
     assert text(first).count(VT) == 3, text(first)
+
+
+# -- centred lines: a wrap or a break ----------------------------------------------------------------
+
+def centred(text: str, cx: float, baseline: float, w: float) -> list[Span]:
+    """A centred line `w` wide about `cx`, one span per word as PDFium reads them: words as wide
+    as their letters' share, 0.33 em apart."""
+    ws = text.split()
+    gap = 0.334 * SIZE
+    per = (w - gap * (len(ws) - 1)) / sum(len(t) for t in ws)
+    out: list[Span] = []
+    x = cx - w / 2
+    for t in ws:
+        out.append(words(t, x, baseline, per * len(t)))
+        x += per * len(t) + gap
+    return out
+
+
+def centred_rows(rows: list[tuple[str, float, float]]) -> list[Span]:
+    """Centred lines (text, baseline, width) about the page's middle, as \\centering sets them."""
+    return [s for t, y, w in rows for s in centred(t, W / 2, y, w)]
+
+
+CAPTION = [("Figure 1: loss over training epochs", 181.22, 157.9),
+           ("As training goes on, the loss falls and settles.", 194.77, 206.65)]
+
+
+def test_two_centred_paragraphs_stay_apart():
+    """A caption and the sentence under it, two paragraphs of a \\centering frame: the caption
+    ends 158 pt wide where 'As' would have fitted 34 pt short of the sentence's 207, so TeX
+    ended it at a \\par, not a wrap (`centred_break`). The two were one paragraph broken by a
+    soft break (hunt multilingual m_cjk_axis, the English frame; the Chinese one alike)."""
+    pars = paragraphs(centred_rows(CAPTION))
+    assert [text(p) for p in pars] == ["Figure 1: loss over training epochs",
+                                       "As training goes on, the loss falls and settles."], [text(p) for p in pars]
+    assert all(p["align"] == "center" for p in pars)
+
+
+WRAPPED = [("The training loss falls quickly in the first few epochs and then", 101.96, 282.34),
+           ("settles near a floor that depends on the learning rate and the batch", 115.51, 305.85),
+           ("size.", 129.06, 19.38),
+           ("A second paragraph, also centred, that runs long enough to wrap", 142.61, 297.45),
+           ("over two lines of the frame's text width here.", 156.16, 205.45),
+           ("Short third one.", 169.71, 72.23)]
+
+
+def test_centred_paragraphs_part_where_tex_ended_them():
+    """Three paragraphs of a \\centering frame, the first two wrapped: a wrap's line is never a
+    word shorter than the widest line, so 'size.' (19 pt) and 'here.' (205 of 306) end their
+    paragraphs, and the wrapped lines stay with theirs. All six lines were one paragraph."""
+    out = texts(centred_rows(WRAPPED))
+    assert [t.replace(VT, " ") for t in out] == [
+        " ".join(t for t, _, _ in WRAPPED[:3]), " ".join(t for t, _, _ in WRAPPED[3:5]), WRAPPED[5][0]], out
+
+
+def test_a_wrapped_centred_paragraph_stays_whole_and_reflows():
+    """The guard: a centred paragraph TeX wrapped, each line too full for the next word, is one
+    paragraph joined by spaces (its lines reach the margins: the measure is known)."""
+    out = texts(centred_rows(WRAPPED[:3]))
+    assert out == [" ".join(t for t, _, _ in WRAPPED[:3])], out
+
+
+POEM = [("Shall I compare thee to a summer's day?", 114.59, 186.19),
+        ("Thou art more lovely and more temperate:", 128.14, 194.31),
+        ("Rough winds do shake the darling buds of May,", 141.69, 216.21),
+        ("And summer's lease hath all too short a date.", 155.24, 208.73)]
+
+
+def test_a_centred_poem_keeps_every_line():
+    """A \\\\-broken poem, centred: its first line is short enough for 'Thou' (a break,
+    `centred_break`), the next ones each too long for the next word beside the widest line -
+    and nothing on a page of centred text says how wide its measure is. Parted from the first
+    line, the other three keep their breaks (soft breaks) rather than running on as one wrapped
+    paragraph Slides breaks where it likes."""
+    out = texts(centred_rows(POEM))
+    lines = [line for t in out for line in t.split(VT)]
+    assert lines == [t for t, _, _ in POEM], out
+
+
+def test_centred_lines_of_a_minipage_stay_one_paragraph():
+    """A centred paragraph wrapped in a minipage 0.55 \\textwidth wide, alone on its frame: the
+    page's margin is its own first line's, the room it is centred in says nothing, and no line is
+    a word shorter than the widest: one paragraph."""
+    rows = [("A centred paragraph inside a narrow", 114.69, 165.39), ("minipage wraps at the minipage's", 128.24, 152.83),
+            ("width, well short of the frame.", 141.79, 138.25)]
+    out = texts([s for t, y, w in rows for s in centred(t, 112.44, y, w)])
+    assert len(out) == 1, out
+
+
+def test_a_centred_frame_title_broken_by_hand_stays_one_paragraph():
+    """A frame title the theme centres, broken by \\\\: its short first line is no paragraph
+    break - the title placeholder holds the title's lines."""
+    title = [s for t, y, w in [("Results", 24.0, 52.0), ("on every benchmark we tried", 41.5, 190.0)]
+             for s in centred(t, W / 2, y, w)]
+    for s in title:
+        s.size = 14.35
+    out = texts(title + centred_rows(CAPTION))
+    assert out[0].replace(VT, " ") == "Results on every benchmark we tried", out
