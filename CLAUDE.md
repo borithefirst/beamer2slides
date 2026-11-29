@@ -174,7 +174,9 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   `_as_shown`; a point or haraka on the drawn neighbour further right, `_mark_bases`; the text
   page's spaces at a glyph's origin no characters, `_glyph_spaces`, never merged into it by the
   backends); an RTL item's bullet hangs right of its words (`detect_rtl_bullet`; lists
-  join, nest and wrap by the right edge); bidi marks take no room (`bidi.MARKS`). Type 3 EC/LH/TC bitmap fonts are named by their TFM widths (`type3.py`,
+  join, nest and wrap by the right edge); bidi marks take no room (`bidi.MARKS`);
+  an Arabic word with one glyph its font lacks (LuaTeX's .notdef read U+FFFD: Noto Kufi has no '.') is a
+  word and a hole of its line, never a display's piece (`missing_glyph_word`). Type 3 EC/LH/TC bitmap fonts are named by their TFM widths (`type3.py`,
   `calibration/tex_fonts.json` from `tools/tex_fonts.py`): ligatures, dashes, weights, TS1, T2A; a Type 3
   font advancing over 8 of its size (Ghostscript's CMMI at 0.12 Tf) is scaled to its line's em (`extract._em_sizes`). OT1's `\_` is a rule, read back as `_` (`classify.underscores`, span
   `drawn`: no page object; a bar only with a baseline under it within `UNDER_RULE_EM`, never the

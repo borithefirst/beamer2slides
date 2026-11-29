@@ -9,13 +9,14 @@ from dataclasses import dataclass
 from typing import Literal, Protocol, TypedDict
 
 from . import bidi
-from .classify_model import ACCENTS, OUTLINE_MIN, Line, Paragraph, Rect, Span, column_x0
+from .classify_model import ACCENTS, OUTLINE_MIN, Line, Paragraph, Rect, Span, column_x0, extension_font
 from .emit_metrics import assumed_pitch
 from .extract import FURNITURE_BAND, JOIN_GAP
 from .fonts import MATH_ITALIC_RE, font_info, google_font, metrics_family, written_advance
 from .ir import BulletShape, CardBox, Family, Label, Script
 from .ir import Paragraph as ParagraphJson
 from .ir import Run
+from .pdf.api import joins
 from .raw_types import RawDoc, RawDrawing, RawSpan
 from .typing_compat import assert_never
 
@@ -913,6 +914,19 @@ def prose_share(spans: list[Span]) -> float:
     words = sum(len(m.group()) for m in WORD_RE.finditer(text)
                 if m.group() not in OPERATOR_NAMES and text[m.end():m.end() + 1] != "(")
     return words / total if total else 0.0
+
+
+def missing_glyph_word(s: Span) -> bool:
+    """`s` is a word of a joining script (Arabic: `pdf.api.joins`) in a text face, one glyph of
+    which its font lacks: LuaTeX draws that character as the font's .notdef and writes U+FFFD
+    for it. Noto Kufi Arabic has no '.', so "400 مليون شخص." read "شخص�" - a word still, its
+    tofu no formula: as a formula piece it left the line one word, a display, and the whole
+    17-word sentence went into one picture (k_rtl/k1l). An icon's or a math font's U+FFFD, or one
+    among Latin or CJK letters, is not this."""
+    t = s.text.strip()
+    letters = t.replace("�", "")
+    return t.count("�") == 1 and s.info.family not in ("math", "icon") and not extension_font(s.font) \
+        and sum(ch.isalpha() for ch in letters) >= 2 and all(joins(ord(ch)) for ch in letters)
 
 
 # Two-letter words of prose. Beamer's sans math shares CMSSI10 with an italic theorem's prose (CM

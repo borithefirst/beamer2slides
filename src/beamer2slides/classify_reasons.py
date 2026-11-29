@@ -12,7 +12,7 @@ from .classify_model import (
 from .classify_text import (
     BULLET_GLYPHS, COMPOSED, DISPLAY_WORD_SHARE, ENUM_RE, FRAME_COUNTER_RE, ENUM_SEP_EM, EQ_NUMBER_RE, LABEL_SEP_EM, MATH_OPERATORS,
     OPERATOR_NAMES, NEGATION, WORD_RE, accent_beside, bullet_shape, cjk_sentence, footnote_mark, full_width, is_code,
-    italic_word, label_columns, label_of, long_arrow_groups, math_content, prose_share, script_of, unmeasured_symbols,
+    italic_word, label_columns, label_of, long_arrow_groups, math_content, missing_glyph_word, prose_share, script_of, unmeasured_symbols,
 )
 from .classify_figures import FiguresMixin
 from .classify_lines import is_leader
@@ -670,7 +670,10 @@ class ReasonsMixin(FiguresMixin):
             # it became one picture, its number with it).
             return icons
         # (operator names are the formula's: "ln Q = α + β Reform" has one word)
-        words = [s.text.strip() for s in spans if not any(s in seg for seg in segments) and s.text.strip() not in OPERATOR_NAMES]
+        # (a word missing a glyph its font lacks is a hole of the line, and a word of it still:
+        # `missing_glyph_word`)
+        words = [s.text.strip() for s in spans if (not any(s in seg for seg in segments) or missing_glyph_word(s))
+                 and s.text.strip() not in OPERATOR_NAMES]
         prose_words = [w for w in WORD_RE.findall(" ".join(words)) if len(w) >= 3 and w not in OPERATOR_NAMES]
         if sum(sum(ch.isalpha() for ch in w) >= 2 for w in words) < 2 and sum(map(len, words)) < 8 and not (
                 prose_words and self.in_prose_flow(line) and line.tab is None and not line.bullet) and \
