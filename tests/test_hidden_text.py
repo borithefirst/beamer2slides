@@ -5,6 +5,7 @@ running under the title box on every slide, tick labels under the footline, a ti
 magnified copies, the trimmed-away panel of an `\\includegraphics[trim, clip]`, a legend under a
 white callout, an opacity=0 node on an overlay step)."""
 
+import re
 import zlib
 from collections.abc import Mapping
 from pathlib import Path
@@ -316,3 +317,129 @@ def test_hidden_text_stays_as_hidden_in_the_background(tmp_path: Path) -> None:
     assert np.array_equal(unburied[band], original[band])                   # (it did not show there)
     words_at = (slice(round(z * 38), round(z * 52)), slice(round(z * 20), round(z * 90)))  # "Native words"
     assert (original[words_at] < 128).any() and not (bg[words_at] < 128).any()
+
+
+# Cuerna's background: artwork, then the whole page filled white over it, as TikZ writes a
+# rectangle (four lines, no `re`).
+ARTWORK = (b"0 0 0.6 rg 240 0 72 60 re f\n"                                    # a dark rectangle
+           b"0 0.7 0.9 RG 2 w 312 0 m 280 0 240 30 240 60 c S\n"              # an arc over it
+           b"q 40 0 0 30 330 10 cm /Im1 Do Q\n")                              # a picture beside it
+WHITE_PAGE = b"1 g 0 0 m 0 200 l 400 200 l 400 0 l h f\n"
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_artwork_a_later_opaque_fill_paints_over_is_no_drawing_of_the_slide(backend: str) -> None:
+    content = ARTWORK + WHITE_PAGE + b"0 0.5 0 rg 20 20 30 30 re f\n"          # drawn after: seen
+    with pdf.use_backend(backend):
+        doc = pdf.Document(one_page(content, {"Im1": image(RED)}, WIDTH, HEIGHT))
+        try:
+            raw = extract_page(doc[0], "1")
+        finally:
+            doc.close()
+    assert [d["fill"] for d in raw["drawings"]] == ["#ffffff", "#008000"]
+    assert raw["images"] == []
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_artwork_only_partly_painted_over_or_under_a_translucent_fill_stays(backend: str) -> None:
+    content = (b"0 0 0.6 rg 240 80 72 60 re f\n"                    # half under the band below
+               b"0 0.6 0 rg 20 150 30 30 re f\n"                     # under a translucent band
+               b"1 g 0 0 400 110 re f q /T5 gs 1 g 0 140 100 60 re f Q\n")
+    with pdf.use_backend(backend):
+        doc = pdf.Document(one_page(content))
+        try:
+            raw = extract_page(doc[0], "1")
+        finally:
+            doc.close()
+    assert [d["fill"] for d in raw["drawings"]] == ["#000099", "#009900", "#ffffff", "#ffffff"]
+
+
+def test_render_never_shows_artwork_its_cover_hid(tmp_path: Path) -> None:
+    """A crop leaves the page's white fill out as ground (`render.clear_in_place`): rendered
+    without it, the artwork under it came back as blue rectangles and an arc in a picture over
+    the slide's list (Cuerna, every frame after the title)."""
+    from beamer2slides.render import Eraser
+
+    path = tmp_path / "buried.pdf"
+    path.write_bytes(one_page(ARTWORK + WHITE_PAGE, {"Im1": image(RED)}, WIDTH, HEIGHT))
+    doc = pdf.Document(path)
+    try:
+        page = doc[0]
+        [cover] = [d["object"] for d in page.drawings() if d.get("fill") == (1.0, 1.0, 1.0)]
+        img = Eraser(page).render(2.0, None, False, [cover])
+    finally:
+        doc.close()
+    assert (img[..., :3] >= 250).all()
+
+
+# Ghostscript (dvips beamer) fills the whole page with a shading pattern for each ball bullet:
+# PDFium reported it as a white fill over the page, though it paints the shading's band alone.
+BAND = b"<< /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [10 0 30 0] " \
+       b"/Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> /Extend [false false] >> >>"
+
+
+def patterned_page(content: bytes) -> bytes:
+    """`one_page`'s page with the shading pattern `BAND` as /P0."""
+    return respliced(one_page(content), b"/XObject <<  >> >> >>", b"/XObject <<  >> /Pattern << /P0 " + BAND + b" >> >> >>")
+
+
+def respliced(data: bytes, old: bytes, new: bytes) -> bytes:
+    """A PDF of `one_page`'s with `old` written `new` in its page's resources."""
+    head, tail = data.split(old, 1)
+    page = head + new + tail
+    # (the objects after the page move: their offsets again)
+    body, _ = page.split(b"xref\n", 1)
+    offsets = [m.start() for m in re.finditer(rb"\d+ 0 obj\n", body)]
+    xref = len(body)
+    out = body + b"xref\n0 %d\n0000000000 65535 f \n" % (len(offsets) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(offsets) + 1, xref)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_what_a_pattern_over_the_page_leaves_showing_is_no_buried_art(backend: str) -> None:
+    # (the navigation symbols under two such fills: switched off for good, they left the
+    # background; the shading's band at x 10-30 paints over nothing of them)
+    content = b"0 0 0.6 rg 200 20 50 30 re f\n/Pattern cs /P0 scn 0 0 400 200 re f\n"
+    with pdf.use_backend(backend):
+        doc = pdf.Document(patterned_page(content))
+        try:
+            page = doc[0]
+            raw = extract_page(page, "1")
+            assert Visibility(page).buried_objects() == frozenset()
+        finally:
+            doc.close()
+    assert [d["bbox"] for d in raw["drawings"]][0] == [200.0, 150.0, 250.0, 180.0]
+
+
+def test_of_a_fill_drawn_twice_the_one_on_top_stays(tmp_path: Path) -> None:
+    """A box filled twice and then outlined (a node redrawn): the first fill is buried by the
+    second, never the second by the first, and the page renders the same without it. Judged
+    by switching each off alone, both were "unseen" and both went: the red box left the
+    background (codereview14 twice2, lost_ink 69692 px)."""
+    from beamer2slides.render import Eraser
+
+    box = b"1 0 0 rg 100 50 120 60 re f\n"
+    path = tmp_path / "twice.pdf"
+    path.write_bytes(one_page(box + box + b"0 G 2 w 100 50 120 60 re S\n"))
+    doc = pdf.Document(path)
+    try:
+        page = doc[0]
+        fills = [d["object"] for d in page.drawings() if d["type"] == "f"]
+        assert Visibility(page).buried_objects() == frozenset(fills[:1])
+        shown = page.render(2.0, None, False)
+        erased = Eraser(page).render(2.0, None, False, [])
+    finally:
+        doc.close()
+    assert np.array_equal(shown, erased)
+
+
+def test_a_fill_in_a_blend_mode_buries_nothing() -> None:
+    # (a white page fill multiplied over the art leaves it as it was)
+    data = respliced(one_page(b"0 0 1 rg 100 50 50 50 re f q /BM0 gs 1 g 0 0 400 200 re f Q\n"),
+                     b"/F0 << /ca 0 >> >>", b"/F0 << /ca 0 >> /BM0 << /BM /Multiply >> >>")
+    doc = pdf.Document(data)
+    try:
+        assert Visibility(doc[0]).buried_objects() == frozenset()
+    finally:
+        doc.close()

@@ -18,7 +18,7 @@ from .cjk_glue import CJK_GLUE, boundary, chinese_or_japanese, in_glue
 from .classify_model import ACCENTS, extension_font
 from .fonts import font_info
 from .pdf import NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Char, Document, Page, PdfDocument, PdfError, char_box
-from .pdf.api import Drawing, Link, box_union, clip_cuts, clipped_box, fill_drawing, font_metrics, stretch_across
+from .pdf.api import Drawing, DrawingItem, Link, box_union, clip_cuts, clipped_box, fill_drawing, font_metrics, stretch_across
 from .pdf.printed import FRAMES, MARK
 from .raw_types import (
     DrawingType, PathItem, RawColor, RawDoc, RawDrawing, RawImage, RawLink, RawMark, RawPage, RawSpan, RawWidget,
@@ -992,6 +992,7 @@ SAMPLES = (0.2, 0.5, 0.8)
 HIDDEN_SAMPLES = 5
 CURVE_STEPS = 8
 GRID = 24.0  # pt, cells of the index of covering objects
+BURIED_HAIRLINE = 0.5  # pt: a stroke reaches at least this far past its path (render.hairline's pixel)
 
 
 Polygon = list[Point]
@@ -1067,6 +1068,29 @@ def _in(box: Box, x: float, y: float) -> bool:
     return box[0] <= x <= box[2] and box[1] <= y <= box[3]
 
 
+BOX_CORNER = 0.01  # pt: a rectangle path's point this near a corner of its box is on it
+
+
+def _fills_box(items: Sequence[DrawingItem], box: Box) -> bool:
+    """Whether a filled path is its box: straight lines along the box's sides through all four
+    of its corners and no other point. TikZ writes `\\fill (a) rectangle (b)` as four lines, not
+    an `re` (Cuerna's white page fill over its background artwork)."""
+    x0, y0, x1, y1 = box
+    corners: set[tuple[bool, bool]] = set()
+    for item in items:
+        if item[0] != "l":
+            return False
+        (ax, ay), (bx, by) = _xy(item[1]), _xy(item[2])
+        if abs(ax - bx) > BOX_CORNER and abs(ay - by) > BOX_CORNER:
+            return False  # a slanted side
+        for x, y in ((ax, ay), (bx, by)):
+            left, top = abs(x - x0) <= BOX_CORNER, abs(y - y0) <= BOX_CORNER
+            if not (left or abs(x - x1) <= BOX_CORNER) or not (top or abs(y - y1) <= BOX_CORNER):
+                return False
+            corners.add((left, top))
+    return len(corners) == 4
+
+
 @dataclass(frozen=True, kw_only=True)
 class _Cover:
     """Something opaque painted over what came before it: its object id, its box in page space,
@@ -1112,7 +1136,7 @@ class Visibility:
                     or d.get("fill_opacity", 1.0) < 1.0 or self._cut(d["object"], d["rect"]):
                 continue
             items = d["items"]
-            box_only = len(items) == 1 and items[0][0] == "re"
+            box_only = len(items) == 1 and items[0][0] == "re" or _fills_box(items, d["rect"])
             self.covers.append(_Cover(obj=d["object"], box=d["rect"], paints="box" if box_only else "path",
                                       items=[] if box_only else items, even_odd=d.get("even_odd", False)))
         kinds = {po.id: po.type for po in objects}
@@ -1130,6 +1154,7 @@ class Visibility:
                 for gy in range(math.floor(y0 / GRID), math.floor(y1 / GRID) + 1):
                     self.grid.setdefault((gx, gy), []).append(k)
         self._opaque: dict[int, bool] = {}
+        self._buried: frozenset[int] | None = None  # (`buried_objects`, worked out once)
 
     def _cut(self, obj: int, rect: Box) -> bool:
         return clip_cuts(rect, self.clips.get(obj))
@@ -1164,6 +1189,57 @@ class Visibility:
             else:
                 assert_never(cover.paints)
         return False
+
+    def buried(self, obj: int, box: Box) -> bool:
+        """Whether a cover painted after object `obj` hides all of `box` (what of it lies on the
+        page): an opaque rectangle or image whose box holds it. Cuerna's background draws its
+        artwork and then fills the whole page white over it on every frame after the title;
+        read, the artwork was a figure, and its crop - the page fill being ground, left out of
+        an in-place crop - showed the blue rectangles and arc the PDF never shows over the
+        slide's list. A path cover counts only as a rectangle: its box says nothing of a curve."""
+        x0, y0, x1, y1 = max(box[0], self.rect[0]), max(box[1], self.rect[1]), \
+            min(box[2], self.rect[2]), min(box[3], self.rect[3])
+        if x1 < x0 or y1 < y0:
+            return False
+        for k in self.grid.get((math.floor(x0 / GRID), math.floor(y0 / GRID)), ()):
+            cover = self.covers[k]
+            if cover.obj <= obj or not (_in(cover.box, x0, y0) and _in(cover.box, x1, y1)):
+                continue
+            if cover.paints == "box" or cover.paints == "image" and self._image_opaque(cover.obj):
+                return True
+        return False
+
+    def buried_drawing(self, d: Drawing) -> bool:
+        """`buried` for a drawing, its box what its clip lets show and a stroke grown by its width
+        (`rect` is the path's, not its ink's; a hairline still draws `BURIED_HAIRLINE`)."""
+        rect = d["rect"]
+        clip = self.clips.get(d["object"])
+        if clip is not None and clip_cuts(rect, clip):
+            within = clipped_box(rect, clip)
+            if within is None:
+                return True
+            rect = within
+        if d["type"] in ("s", "fs"):
+            grow = max(d.get("width", 0.0), BURIED_HAIRLINE)
+            rect = (rect[0] - grow, rect[1] - grow, rect[2] + grow, rect[3] + grow)
+        return self.buried(d["object"], rect)
+
+    def buried_objects(self) -> frozenset[int]:
+        """The page's paths, images and shadings every part of which a later opaque cover hides
+        (`buried`): render keeps them switched off, so leaving a cover out of a crop (the page's
+        white fill is ground) never shows what the PDF paints over. A cover is drawn after what
+        it buries, so of two objects that hide each other (a fill drawn twice) the later one
+        stays. Only a fill of a colour covers: a pattern's (Ghostscript's page-size shading
+        under each ball bullet, `Drawing.fill_pattern`) has none, and a soft mask or a blend
+        mode (`soft_mask`) is no cover either."""
+        if self._buried is None:
+            drawn: dict[int, bool] = {}
+            for d in self.page.drawings():
+                drawn[d["object"]] = drawn.get(d["object"], True) and self.buried_drawing(d)
+            out = {obj for obj, buried in drawn.items() if buried}
+            out |= {info["object"] for info in self.page.images() if self.buried(info["object"], info["bbox"])}
+            self._buried = frozenset(out)
+        return self._buried
 
     def hidden(self, ch: Char) -> bool:
         if ch.synthetic or ch.obj == NO_OBJECT:
@@ -2210,18 +2286,24 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
         if s.text.strip():
             out_spans.append(span_json(s, f"p{n}s{len(out_spans)}", smallcaps))
 
+    # What a later opaque cover hides whole is no picture of the slide (`Visibility.buried`),
+    # as a glyph under one is no text of it; render keeps it switched off.
     page_drawings = page.drawings()
+    buried = visibility.buried_objects()
+    shown_images = [info for info in page.images() if info["object"] not in buried]
     images = [_image(f"p{n}i{i}", info["bbox"], [info["width"], info["height"]], marks.get(info["object"]),
                      info["digest"])
-              for i, info in enumerate(page.images())]
+              for i, info in enumerate(shown_images)]
     images += [_image(f"p{n}i{len(images) + i}", b, [b[2] - b[0], b[3] - b[1]], None, "")
                for i, b in enumerate(_shadow_pieces(page_drawings, visibility.clips))]
     images += [_image(f"p{n}i{len(images) + i}", b, [b[2] - b[0], b[3] - b[1]], marks.get(d["object"]), "")
-               for i, (d, b) in enumerate(_pattern_pieces(page_drawings, visibility.clips))]
+               for i, (d, b) in enumerate(_pattern_pieces([o for o in page_drawings if o["object"] not in buried],
+                                                          visibility.clips))]
 
     # ids are indices into page.drawings() (render.crop_overlay finds the objects by them), so a
     # drawing that does not show, or that its clip leaves nothing of, leaves a gap
-    drawings = [raw for i, d in enumerate(page_drawings) if (shown := _visible(d)) is not None
+    drawings = [raw for i, d in enumerate(page_drawings)
+                if (shown := _visible(d)) is not None and d["object"] not in buried
                 for ruled in [_rule_box(shown[0])]
                 if (raw := _drawing(f"p{n}d{i}", ruled, ruled["type"], marks.get(d["object"]),
                                     visibility.clips.get(d["object"]))) is not None]

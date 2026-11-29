@@ -26,6 +26,7 @@ from PIL import Image
 
 from . import page_fit
 from .arrays import Floats, Ints, Mask, Pixels, RGB, RGBA, count
+from .extract import Visibility
 from .json_types import Json, JsonArray, JsonObject, JsonShapeError, as_array, as_int, as_object, as_objects, as_str
 from .pdf import OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Char, Document, Page, PdfError
 from .raw_types import RawDoc, RawImage, RawPage, RawSpan
@@ -155,6 +156,9 @@ class Eraser:
     def __init__(self, page: Page):
         self.page = page
         self.removed: set[int] = set()            # object ids
+        # What a later opaque cover hides whole (`extract.Visibility.buried_objects`): never drawn,
+        # so a crop that leaves its cover out as ground (the page's white fill) does not show it.
+        self.buried = Visibility(page).buried_objects()
         self.partial: dict[int, list[Box]] = {}   # object -> areas whose pixels come from the render without it
         self.objects = {po.id: po for po in page.objects()}
         self.bounds = page.object_bounds()        # by object id
@@ -213,7 +217,7 @@ class Eraser:
         """The page without what was removed (and without the objects in `hide`, ids), the whole
         page where `clip` is None."""
         page = self.page
-        off = sorted(self.removed) + list(hide)
+        off = sorted(self.removed | self.buried) + list(hide)
         page.set_active(off, False)
         try:
             img = page.render(zoom, clip, transparent)

@@ -230,7 +230,11 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   an operator name as far down as TeX's rule 13a hangs a limit (`limit_drop`) makes the name a big
   operator (`operator_name_limits`, `name_limits`: \max_{θ∈Θ}'s display one picture, in prose a hole).
   Text the PDF hides (off the page, outside its clip, under a later opaque fill or image, alpha 0:
-  5 of 9 samples) is dropped at extract (`extract.Visibility`, `PageObject.clip`, raw `hidden_text`).
+  5 of 9 samples) is dropped at extract (`extract.Visibility`, `PageObject.clip`, raw `hidden_text`),
+  and so is a drawing or image a later opaque rectangle (four lines too, `_fills_box`) or image
+  holds whole (`Visibility.buried`; a pattern fill, soft mask or blend is no cover), which render
+  keeps off (`Eraser.buried`):
+  Cuerna's white page fill over its art, shown by an in-place crop leaving the fill out as ground.
   A drawing's and a span's box is what its clip's box lets show, a drawing it leaves nothing of
   dropped (`extract._drawing`, `api.clip_cuts`); a cut drawing is raw `clipped` (its path still
   where it goes): no panel (a soft-masked one is: cairo's shadow), plain rectangle or diagram node (refusal `clipped`), its points
