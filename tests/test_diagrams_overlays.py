@@ -51,16 +51,26 @@ def test_a_label_drawn_in_the_top_band_on_one_step_does_not_split_the_frame():
                 step(2, "4", "Dijkstra", words + " done", "d = 8")) == [2]
 
 
+def paused() -> tuple[RawPage, RawPage]:
+    """Two steps of a frame of its own number (pages 100 and 101, label "0"), the second drawing
+    the first's words and more (a \\pause): the PDF shows overlay steps (`surely_a_step`), and a
+    pair of pages sharing a number is judged by the word tests. A PDF that shows none (a handout:
+    one page per frame) keeps every page."""
+    return step(100, "0", "Intro", "Latency matters", ""), step(101, "0", "Intro", "Latency matters for users", "")
+
+
 def test_a_framesubtitle_that_changes_per_step_does_not_split_the_frame():
     a = step(0, "3", "Regular expressions", "identifiers letters digits", "Identifiers")
     b = step(1, "3", "Regular expressions", "identifiers letters digits numbers", "Numbers")
-    assert kept(a, b) == [1]
+    assert kept(*paused(), a, b) == [101, 1]
 
 
 def test_a_step_that_swaps_most_of_its_words_under_the_same_title_is_the_same_frame():
     a = step(0, "4", "Three noise regimes", "Read noise dominated at low flux the variance is constant", "")
     b = step(1, "4", "Three noise regimes", "Shot noise grows with the signal at low flux Poisson applies", "")
-    assert kept(a, b) == [1]
+    assert kept(*paused(), a, b) == [101, 1]
+    # in a PDF showing no step anywhere (a handout), the two are frames
+    assert kept(a, b) == [0, 1]
 
 
 def test_a_title_changed_by_only_keeps_the_frame_when_nearly_everything_else_stays():
@@ -207,9 +217,11 @@ def test_uncounted_backups_titled_alike_are_two_frames():
     b = backup(2, "Backup", ("C 3", "D 4")).raw()
     assert kept(latency, a, b) == [0, 1, 2]
     # a \pause in such a frame still is a step of it, and so is a step with no words of its own
-    # (an image \only swapped); a third image-only backup after them would be taken for one
+    # (an image \only swapped) where the PDF shows steps; a third image-only backup after them
+    # would be taken for one. Where it shows none (a handout), image-only backups are two.
     assert kept(latency, backup(1, "Backup", ("A 1",)).raw(), backup(2, "Backup", ("A 1", "B 2")).raw()) == [0, 2]
-    assert kept(latency, backup(1, "Backup", ()).raw(), backup(2, "Backup", ()).raw()) == [0, 2]
+    assert kept(*paused(), latency, backup(1, "Backup", ()).raw(), backup(2, "Backup", ()).raw()) == [101, 0, 2]
+    assert kept(latency, backup(1, "Backup", ()).raw(), backup(2, "Backup", ()).raw()) == [0, 1, 2]
     # an \only swapping its whole body there is two slides, both shown rather than one lost
     alpha = backup(1, "Backup", ("Alpha body one two three",)).raw()
     beta = backup(2, "Backup", ("Beta copy four five six",)).raw()
@@ -218,7 +230,8 @@ def test_uncounted_backups_titled_alike_are_two_frames():
     frames = ((0, 0), (1, 2), (1, 2))
     assert kept(*(navigated(p, f, 2) for p, f in zip((latency, alpha, beta), frames))) == [0, 2]
     # in a frame that holds its number alone, the swap is one frame as before (t1's "Results"
-    # \only<1>{x}\only<2>{y}: the title and the footline are a third of its words)
+    # \only<1>{x}\only<2>{y}: the title and the footline are a third of its words; t1 shows other
+    # steps)
     before = backup(0, "Latency", ("Median latency drops by a third.",))
     before.label = "12"
     x, y = Page(1, "13"), Page(2, "13")
@@ -226,7 +239,7 @@ def test_uncounted_backups_titled_alike_are_two_frames():
         page.words("Results", 8.5, 20.1, size=TITLE_SIZE)
         page.words(word, 30.0, 121.2)
         madrid_footline(page, "13 / 14")
-    assert kept(before.raw(), x.raw(), y.raw()) == [0, 2]
+    assert kept(*paused(), before.raw(), x.raw(), y.raw()) == [101, 0, 2]
 
 
 def test_the_pages_of_an_uncounted_frame_with_breaks_stay_apart():

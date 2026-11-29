@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, TypeVar
 
 from .classify import classify
 from .debug import render_debug
-from .extract import Reading, extract, extract_read, select_overlays
+from .extract import Reading, extract, extract_read, overlay_steps, select_overlays
 from .ir import deck_json
 from .notes import Prepared, notes_from_source, prepare_read, source_beside
 from .paths import out_root
@@ -117,7 +117,7 @@ def classify_pdf(pdf: Path, out: Path, overlays: str, check: str,
     raw = select_overlays(raw, overlays)
     dropped = raw["overlays"]["dropped"] if "overlays" in raw else 0
     if dropped:
-        print(f"overlays: kept the last step of each frame, skipped {dropped} pages")
+        print(f"overlays: kept the last step of each frame, skipped {dropped} pages ({overlay_steps(raw)})")
     (out / "raw.json").write_text(json.dumps(raw, indent=1, ensure_ascii=False), encoding="utf-8")
     classified = classify(raw)
     deck = deck_json(classified)

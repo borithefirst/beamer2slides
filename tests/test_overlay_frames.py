@@ -1,9 +1,9 @@
 """Which pages of a beamer PDF are steps of one frame (`extract.select_overlays`), on synthetic
 pages with the geometry of the overlays2 hunt's reproducers (4:3 beamer, 362.83 x 272.13 pt):
 theme furniture outside the header and footer bands, mini frames in the headline, a title the
-document draws on every frame."""
+document draws on every frame, handouts."""
 
-from beamer2slides.extract import navigation_frame, select_overlays
+from beamer2slides.extract import navigation_frame, overlay_steps, select_overlays
 from beamer2slides.raw_types import RawDoc, RawLink, RawPage, RawSpan
 
 W, H = 362.83, 272.13
@@ -235,3 +235,30 @@ def test_turned_words_are_no_title():
                 page.words(line, 68.0, 143.1 + 14.0 * k, BODY)
             pages.append(page)
     assert kept(pages) == [0, 2, 4, 6, 8, 10]
+
+
+def test_a_handout_keeps_every_page():
+    """overlays2-4 (h_PaloAlto, hij3h_Dresden...): beamer draws no navigation symbols in a
+    handout, and a handout has one page per frame; its [noframenumbering] frames share their
+    number with the frame before, and the word tests lost them. Where no pair of pages sharing a
+    number is surely a step (one title, the later page drawing all the earlier one's words and
+    more, or showing what it hid), the PDF has no steps to drop."""
+    handout = [("1", "", "Scheduling at the Edge|Alice Author"), ("2", "Motivation", "Latency matters|Cloud is far"),
+               ("3", "Results", "Speedup 3x"), ("3", "Results", "Speedup on all workloads")]
+    assert kept(deck(handout, Bare())) == [0, 1, 2, 3]
+    # one step anywhere in it and the same pages are one frame (an \only swap under one title)
+    stepped = handout[:1] + [("2", "Motivation", "Latency matters")] + handout[1:]
+    assert kept(deck(stepped, Bare())) == [0, 2, 4]
+    # words a step draws and hides, shown on the next, are a step too
+    pages = deck(handout, Bare())
+    pages[2].hidden = ["on all workloads"]
+    assert kept(pages) == [0, 1, 3]
+
+
+def test_the_overlay_log_says_which_pages_were_steps_of_which():
+    pages = deck([("1", "Motivation", "Latency"), ("1", "Motivation", "Latency|matters"),
+                  ("1", "Motivation", "Latency|matters|now"), ("2", "Results", "Fast"),
+                  ("3", "Plan", "Ship"), ("3", "Plan", "Ship|it")], Bare())
+    raw: RawDoc = {"version": 1, "source": {"pdf": "", "producer": "", "pages": len(pages), "title": ""},
+                   "pages": [p.raw() for p in pages]}
+    assert overlay_steps(select_overlays(raw, "last")) == "1-2 -> 3, 5 -> 6"

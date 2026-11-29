@@ -2367,19 +2367,65 @@ def alone_in_number(labels: Sequence[str], titles: Sequence[str | None]) -> list
     return out
 
 
+STEP_KEPT = 0.9  # of a page's own words that the next page draws again when it is surely its step
+
+
+def surely_a_step(a: StepView, b: StepView) -> bool:
+    """Whether page `b` can only be the overlay step after `a`: it draws again nearly every word
+    `a` draws outside its title (its bands and the furniture left out too, `STEP_KEPT`: \\pause,
+    \\item<+->, \\only around a part, transparent overlays, \\frametitle<2>{Answer} over
+    "Two plus two? \\pause Four."; teach's "Worked example" stepped its exercise counter on
+    each step, 12 of 13 words kept), or shows in level text off the furniture at least half of
+    the words `a` drew and hid (r2_overlays_v2's nodes at alpha 0, 6 of 9 on the page). A
+    [noframenumbering] frame after another shares its number, and may share its title, but it
+    draws other words: a backup's table "C 3 D 4" after "A 1 B 2", none, an image swapped under
+    one caption, 3 of 4 (the image's own letter), a "Questions?" page under a turned watermark 1
+    of 16 but for the watermark's glyphs, which the next page draws at their place (and whose
+    D E N an image hid on the page before)."""
+    own = {w for s in a.spans if s not in a.heading and not _in_band(s, a.height) and s not in a.furniture
+           and not _repeated_furniture(s, a, b) for w in s.text.split()}
+    if own and len(own & _body_words(b)) >= STEP_KEPT * len(own):
+        return True
+    shown = {w for t in a.hidden for w in t.split()} - {w for t in b.hidden for w in t.split()}
+    drawn = {w for s in b.spans if s.level and s not in b.furniture for w in s.text.split()}
+    return bool(shown) and 2 * len(shown & drawn) >= len(shown)
+
+
 def select_overlays(raw: RawDoc, mode: str) -> RawDoc:
     """Beamer gives every overlay step of a frame its own page, all with the frame number
     as page label. mode 'last' keeps only the final (complete) step of each frame (`same_frame`);
-    'all' keeps every page. Handout PDFs have one page per label, so both are the same there."""
+    'all' keeps every page. A handout has one page per frame, but its [noframenumbering] frames
+    (backups, an outline, a closing slide) share the number of the frame before them, and beamer
+    draws no navigation symbols there to tell them apart: the word tests dropped them as steps
+    (overlays2-4: h_PaloAlto 17 frames -> 15 slides, r8h 8 -> 7). Where no page links its frame
+    and no two pages sharing a number are `surely_a_step`, the PDF shows no steps, and every
+    page is kept: a slide too many is a nuisance, one lost is the talk's."""
     if mode == "all":
         return raw
     pages = raw["pages"]
     furniture = document_furniture([(p["label"], page_view_spans(p)) for p in pages])
     views = [raw_step_view(p, len(pages) - 1, furniture) for p in pages]
+    shared = [i for i in range(len(pages) - 1) if pages[i]["label"] == pages[i + 1]["label"]]
+    if all(v.frame is None for v in views) and not any(surely_a_step(views[i], views[i + 1]) for i in shared):
+        return {**raw, "overlays": {"mode": mode, "dropped": 0}}
     alone = alone_in_number([p["label"] for p in pages], [v.title for v in views])
     kept = [p for i, p in enumerate(pages) if i + 1 == len(pages)
             or p["label"] != pages[i + 1]["label"] or not same_frame(views[i], views[i + 1], alone[i])]
     return {**raw, "pages": kept, "overlays": {"mode": mode, "dropped": len(pages) - len(kept)}}
+
+
+def overlay_steps(raw: RawDoc) -> str:
+    """Which pages `select_overlays` took for earlier steps of which kept page, in the PDF's page
+    numbers ("3-4 -> 5, 9 -> 10"): "skipped 2 pages" alone did not say which, and a frame dropped
+    as a step of another went unnoticed."""
+    out: list[str] = []
+    before = -1
+    for index in (p["index"] for p in raw["pages"]):
+        if index > before + 1:
+            first, last = before + 2, index
+            out.append(f"{first} -> {index + 1}" if first == last else f"{first}-{last} -> {index + 1}")
+        before = index
+    return ", ".join(out)
 
 
 FRAME_STEP = re.compile(r"(.+)<(\d+)>")
