@@ -374,9 +374,19 @@ class PdfDocument(Protocol):
     def __len__(self) -> int: ...
 
     def __getitem__(self, index: int) -> PdfPage:
-        """Page `index` (negative counts from the end); the same object each time."""
+        """Page `index` (negative counts from the end); the same object each time, until
+        `release(index)`."""
 
     def __iter__(self) -> Iterator[PdfPage]: ...
+
+    def release(self, index: int) -> None:
+        """Let page `index` go now: what the backend holds of it (PDFium's page, its text page and
+        its render cache, the objects and paths read) is freed, and the page object handed out
+        before is not to be used again (PDFium's raises PdfError); `self[index]` reads the page
+        afresh. A page kept until `close` keeps its decoded images: 36 MB a page under a 2000 px
+        background picture, 1.6 GB rendering a 100-page deck. A loop that visits each page once
+        releases it when done with it; one that comes back to pages (extract.Reading: the notes'
+        pass, then extract's) keeps them."""
 
     @property
     def metadata(self) -> Metadata:

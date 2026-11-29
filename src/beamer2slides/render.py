@@ -1180,6 +1180,11 @@ def _render_slides(pdf: Path, raw: RawDoc, deck: JsonObject, out: Path, kept_sha
             writer.save(letterboxed(img, size, fit, deck_page), boxed)
             paths.append(boxed)
             slide["fitted_background"] = str(boxed.relative_to(out)).replace("\\", "/")
+        # Done with the page: kept to the end, both documents' pages held every image they had
+        # decoded, 36 MB a page under a 2000 px background picture (bgtpl100: 1.6 GB, a deck of
+        # 25 full-page photos 1.9 GB)
+        doc.release(index)
+        original.release(index)
     doc.close()
     original.close()
     return paths

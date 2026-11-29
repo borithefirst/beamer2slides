@@ -751,6 +751,10 @@ class Document:
     def __iter__(self) -> Iterator[Page]:
         return (self[i] for i in range(len(self)))
 
+    def release(self, index: int) -> None:
+        # (what a page parsed is its own: dropped with it; the fonts are the document's)
+        self._pages.pop(index + len(self) if index < 0 else index, None)
+
     def __enter__(self) -> Document:
         return self
 

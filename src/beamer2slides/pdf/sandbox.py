@@ -39,10 +39,10 @@ from ..typing_compat import assert_never
 ENV_CMD = "B2S_PDF_SANDBOX_CMD"
 ENV_TIMEOUT = "B2S_PDF_SANDBOX_TIMEOUT"
 
-DocOp = Literal["metadata", "label", "named_dests", "save", "close", "page"]
+DocOp = Literal["metadata", "label", "named_dests", "save", "close", "page", "release"]
 PageOp = Literal["objects", "object_bounds", "set_active", "set_hairline", "chars", "glyph_widths", "drawings",
                  "images", "embedded_image", "links", "render"]
-DOC_OPS = {"metadata", "label", "named_dests", "save", "close", "page"}
+DOC_OPS = {"metadata", "label", "named_dests", "save", "close", "page", "release"}
 PAGE_OPS = {"objects", "object_bounds", "set_active", "set_hairline", "chars", "glyph_widths", "drawings", "images",
             "embedded_image", "links", "render"}
 
@@ -177,6 +177,11 @@ class SandboxDocument:
 
     def __iter__(self) -> Iterator[SandboxPage]:
         return (self[i] for i in range(len(self)))
+
+    def release(self, index: int) -> None:
+        index = index + self._count if index < 0 else index
+        if self._pages.pop(index, None) is not None:  # (a page never asked for holds nothing there)
+            self._call("release", None, [index], _nothing)
 
     def __enter__(self) -> SandboxDocument:
         return self
@@ -502,6 +507,10 @@ class Worker:
                 return p.width, p.height, p.turn
             case "metadata":
                 return d.metadata
+            case "release":
+                (index,) = args
+                d.release(as_int(index, "release's index"))
+                return None
             case "close":
                 self.docs.pop(doc).close()
                 return None

@@ -189,6 +189,7 @@ def convert_pages(pdf: Path, overlays: str) -> Rendered:
                 page = doc[n]
                 backgrounds[n] = saved[out / string(slide["background"], At(where="slide", path="background"))]
                 originals[n] = page.render(render.BACKGROUND_WIDTH_PX / page.width, clip=None, transparent=False)
+                doc.release(n)  # (each page is drawn once: its decoded images go now)
         finally:
             doc.close()
     return Rendered(raw=raw, deck=deck, pages=raw_pages(raw), backgrounds=backgrounds, originals=originals)

@@ -89,8 +89,11 @@ decorations) is a picture, or baked into a per-slide background picture.
   colour None, read by extract as a shading on whole points (`_pattern_pieces`), no cover; and a
   transparency group form's /ca, soft mask, blend (Ghostscript's and cairo's block shadow) passed to
   its contents' opacities, `soft_mask` and chars' alpha (a mere /Group, pdfpages', changes nothing).
-  **PDFium is not thread-safe**: every PDF read stays on the main thread. `pdf.Document` opens a
-  file whose widgets a printed page shows (Print set, Hidden/NoView not) rewritten with their
+  **PDFium is not thread-safe**: every PDF read stays on the main thread. A loop visiting each page
+  once lets it go (`PdfDocument.release(i)`: kept to `close`, a page held its decoded images, 36 MB
+  under a 2000 px background, 1.6 GB over 100 pages; its pure page too); `extract.Reading` keeps
+  its pages. `pdf.Document` opens a file whose widgets a printed page shows (Print set,
+  Hidden/NoView not) rewritten with their
   normal appearances drawn after the page's own objects (`pdf/printed.py`, `as_printed`, every
   backend alike; no backend draws a widget): animate's poster frame, its player screen-only left
   out; mark `Widget`/`b2sFrames` -> raw `widgets` -> diagram refusal `form_field` (a picture) and a

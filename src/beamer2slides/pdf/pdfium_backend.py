@@ -38,12 +38,13 @@ if TYPE_CHECKING:
     FontHandle: TypeAlias = _Pointer[R.struct_fpdf_font_t__]
     BitmapHandle: TypeAlias = _Pointer[R.struct_fpdf_bitmap_t__]
     TextPageHandle: TypeAlias = _Pointer[R.struct_fpdf_textpage_t__]
+    PageHandle: TypeAlias = _Pointer[R.struct_fpdf_page_t__]
 
     from .pure.backend import Document as PureDocument, Page as PurePage
 
-# Document._pages and Page.doc are a cycle: a document dropped without close() waits for the
-# garbage collector, which may not have run when pypdfium2's exit hook lists what is still open
-# ("The following objects are still open..."). Registered after pypdfium2's hook, so it runs first.
+# A document dropped without close() may wait for the garbage collector (a cycle through a caller's
+# objects), which may not have run when pypdfium2's exit hook lists what is still open ("The
+# following objects are still open..."). Registered after pypdfium2's hook, so it runs first.
 atexit.register(gc.collect)
 
 
@@ -205,13 +206,21 @@ class _FontInfo:
 
 class Page:
     def __init__(self, doc: Document, index: int) -> None:
-        self.doc = doc
+        # pypdfium2's document and the pure reader, not our Document: it holds its pages, and a
+        # page holding it back was a cycle that kept a released page (its render cache, 36 MB a
+        # page under a 2000 px background picture) until the garbage collector came by
+        self.pdf = doc.pdf
+        self._pure = doc.pure
         self.index = index
         try:
-            self.page = doc.pdf[index]
+            page = doc.pdf[index]
         except pdfium.PdfiumError as e:  # a /Kids entry that is no page: the contract's error
             raise PdfError(f"page {index}: {e}") from e
-        self.raw = self.page.raw
+        raw = page.raw
+        if raw is None:
+            raise PdfError(f"page {index}: PDFium gave no page")
+        self.page: pdfium.PdfPage | None = page
+        self._raw: PageHandle = raw
         box = R.FS_RECTF()  # the visible area: crop box within media box, inherited boxes included
         R.FPDF_GetPageBoundingBox(self.raw, box)
         # PDF user space (y up) -> our page space (y down, the crop box as /Rotate shows it)
@@ -242,6 +251,33 @@ class Page:
     @property
     def rect(self) -> Box:
         return 0.0, 0.0, self.width, self.height
+
+    def _live(self) -> pdfium.PdfPage:
+        """pypdfium2's page; a released page refuses (its handles went with it)."""
+        if self.page is None:
+            raise PdfError(f"page {self.index} was released: ask the document for it again")
+        return self.page
+
+    @property
+    def raw(self) -> PageHandle:
+        self._live()
+        return self._raw
+
+    def release(self) -> None:
+        """PDFium's page, its text page and everything read of it, freed now (`Document.release`).
+        Whatever is asked of this object afterwards raises PdfError."""
+        if self.page is None:
+            return
+        page, self.page = self.page, None
+        self._objects, self._bounds, self._strokes = None, None, None
+        self._painting_masks, self._paint = None, None
+        for held in (self._handles, self._ids, self._fonts, self._font_info, self._glyph_paths,
+                     self._segment_cache, self._traced):
+            held.clear()
+        if self._textpage is not None:
+            self._textpage.close()
+            self._textpage = None
+        page.close()
 
     def point(self, x: float, y: float) -> Point:
         return self.space.point(x, y)
@@ -325,7 +361,7 @@ class Page:
 
     def textpage(self) -> pdfium.PdfTextPage:
         if self._textpage is None:
-            self._textpage = self.page.get_textpage()
+            self._textpage = self._live().get_textpage()
         return self._textpage
 
     def _font(self, font: FontHandle | None, tp: TextPageHandle, i: int, name_buf: ctypes.Array[ctypes.c_char],
@@ -520,6 +556,7 @@ class Page:
         return path
 
     def glyph_widths(self, requests: Sequence[tuple[int, str, float]]) -> list[float | None]:
+        self._live()  # (a released page's fonts went with it)
         out: list[float | None] = []
         w = ctypes.c_float()
         for font_id, c, size in requests:
@@ -547,7 +584,7 @@ class Page:
             grouped = any(po.type == OBJ_FORM and R.FPDFPageObj_HasTransparency(self._handles[po.id])
                           for po in objects)
             try:
-                pure = self.doc.pure_page(self.index)
+                pure = self._pure.page(self.index)
                 if pure is not None and (grouped or pure.names_patterns()):
                     paint = pure.painted()
                     if [po.type for po in pure.objects()] == [po.type for po in objects]:
@@ -793,7 +830,7 @@ class Page:
         """The image object rasterised by PDFium with its matrix, mask and colour space applied:
         upright, in page orientation, on a transparent ground where a mask makes it see-through.
         (PDFium draws it in PDF user space: turned as the page shows it, `PageSpace.shown`.)"""
-        bitmap: BitmapHandle = R.FPDFImageObj_GetRenderedBitmap(self.doc.pdf.raw, self.raw, handle)
+        bitmap: BitmapHandle = R.FPDFImageObj_GetRenderedBitmap(self.pdf.raw, self.raw, handle)
         try:
             pixels = _bitmap_array(bitmap)
             return None if pixels is None else self.space.shown(pixels)
@@ -802,7 +839,7 @@ class Page:
                 R.FPDFBitmap_Destroy(bitmap)
 
     def links(self) -> list[Link]:
-        pdf = self.doc.pdf.raw
+        pdf = self.pdf.raw
         out: list[Link] = []
         pos = ctypes.c_int(0)
         link = R.FPDF_LINK()
@@ -856,6 +893,42 @@ class Page:
             R.FPDFBitmap_Destroy(bitmap)
 
 
+class _PureReader:
+    """The pure parser's reading of a document's file, opened the first time a page is asked of
+    it: what PDFium's API does not say of a page (`Page._painting`). Its own object, which the
+    pages hold rather than their Document (no cycle)."""
+
+    def __init__(self, source: str | bytes) -> None:
+        self._source = source
+        self._doc: PureDocument | None = None
+        self._read = False
+
+    def page(self, index: int) -> PurePage | None:
+        """Page `index` as the pure parser reads it, None where it does not read the file."""
+        if not self._read:
+            self._read = True
+            from .pure.backend import Document as PureDocument
+            try:
+                self._doc = PureDocument(self._source)
+            except PdfError:
+                self._doc = None
+        if self._doc is None:
+            return None
+        try:
+            return self._doc[index]
+        except PdfError:
+            return None
+
+    def release(self, index: int) -> None:
+        if self._doc is not None:
+            self._doc.release(index)
+
+    def close(self) -> None:
+        if self._doc is not None:
+            self._doc.close()
+            self._doc = None
+
+
 class Document:
     def __init__(self, source: str | Path | bytes) -> None:
         self.path: Path | None
@@ -869,26 +942,11 @@ class Document:
         except pdfium.PdfiumError as e:
             raise PdfError(str(e)) from e
         self._pages: dict[int, Page] = {}
-        self._pure: PureDocument | None = None
-        self._pure_read = False
+        self.pure = _PureReader(self._source)
 
     def pure_page(self, index: int) -> PurePage | None:
-        """Page `index` as the pure parser reads this file (opened the first time it is asked),
-        None where it does not read it: what PDFium's API does not say of a page is asked of it
-        (`Page._painting`)."""
-        if not self._pure_read:
-            self._pure_read = True
-            from .pure.backend import Document as PureDocument
-            try:
-                self._pure = PureDocument(self._source)
-            except PdfError:
-                self._pure = None
-        if self._pure is None:
-            return None
-        try:
-            return self._pure[index]
-        except PdfError:
-            return None
+        """Page `index` as the pure parser reads this file (`_PureReader.page`)."""
+        return self.pure.page(index)
 
     def __len__(self) -> int:
         return len(self.pdf)
@@ -904,6 +962,13 @@ class Document:
 
     def __iter__(self) -> Iterator[Page]:
         return (self[i] for i in range(len(self)))
+
+    def release(self, index: int) -> None:
+        index = index + len(self) if index < 0 else index
+        page = self._pages.pop(index, None)
+        if page is not None:
+            page.release()
+        self.pure.release(index)  # (what `_painting` asked of it goes with the page)
 
     def __enter__(self) -> Document:
         return self
@@ -962,10 +1027,10 @@ class Document:
             edited.close()
 
     def close(self) -> None:
+        for page in self._pages.values():
+            page.release()
         self._pages.clear()
-        if self._pure is not None:
-            self._pure.close()
-            self._pure = None
+        self.pure.close()
         self.pdf.close()
 
 

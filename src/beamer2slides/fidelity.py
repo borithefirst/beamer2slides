@@ -132,6 +132,7 @@ def measure(pdf: Path, out: Path, refresh: bool) -> Report:
         bg = rgb_array_at(bg_png, (w, h))
         zoom = bg_png.width / original[n].width
         ref = rgb_array_at(Image.fromarray(original[n].render(zoom, clip=None, transparent=False)), (w, h))
+        original.release(n)  # (each page is drawn once: its decoded images go now)
         m_ref, m_sl = text_mask(ref, bg), text_mask(thumb, bg)
 
         px_per_pdf_pt = w / slide["size"][0]

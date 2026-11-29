@@ -135,6 +135,7 @@ def _render_debug(pdf: Path, deck: ir.Deck, out_dir: Path, zoom: float, writer: 
     paths: list[Path] = []
     for slide in deck["slides"]:
         page = Canvas(Image.fromarray(doc[slide["page"]].render(zoom, clip=None, transparent=False)), zoom)
+        doc.release(slide["page"])  # (each page is drawn once: its decoded images go now, not at close)
         for p in slide["panels"]:
             page.outline(p["bbox"], PANEL, 0.4, (1, 1))
         for r in slide["figure_regions"]:

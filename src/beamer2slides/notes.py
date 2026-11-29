@@ -951,7 +951,11 @@ PAIRED_WORDS = 0.5  # a page and its pair share at least this much of their word
 
 
 def _words(doc: PdfDocument) -> list[list[str]]:
-    return [[w for s in shown_spans(page) for w in readable(s.text, s.font).split()] for page in doc]
+    words: list[list[str]] = []
+    for k in range(len(doc)):
+        words.append([w for s in shown_spans(doc[k]) for w in readable(s.text, s.font).split()])
+        doc.release(k)  # (each page is read once: its text page goes now)
+    return words
 
 
 def match_notes(pdf: Path, prepared: Prepared, tex: Path) -> SourceNotes:

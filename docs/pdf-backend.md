@@ -59,11 +59,22 @@ The methods:
 
 - document: `len`, `[i]`, iteration, `metadata`, `label(i)`, `named_dests()`, `save(pages, boxes)
   -> bytes` (a new file with some pages, some cut to an area: `notes.py` writes slides.pdf with it),
-  `close()`;
+  `release(i)`, `close()`;
 - page: `index`, `width`, `height`, `turn` (the quarter turns of its /Rotate: `notes.Upright` finds
   what TeX set beside the page where it set it), `rect`, `objects()`, `object_bounds()`, `set_active(ids, on)`,
   `set_hairline(width)`, `chars()`, `glyph_widths(requests)`, `drawings()`, `images()`,
   `embedded_image(id)`, `links()`, `render(zoom, clip, transparent)`.
+
+`release(i)` lets page `i` go at once: PDFium's page, its text page and its render cache, which
+holds every image the page decoded (36 MB a page under a 2000 px background picture), what was
+read of it, and the pure reader's page PDFium's backend asked how its paths paint (`_PureReader`); the page object handed out before is not to be used again (PDFium's refuses with a
+PdfError, the sandbox's and pure's read it again), and `doc[i]` reads it afresh. Kept until
+`close`, rendering a 100-page deck on one background template peaked at 1.6 GB (render opens the
+PDF twice), 25 full-page photos at 1.9 GB; released after each slide, 0.19 and 0.29 GB, the same
+files byte for byte. Render, the debug overlays, fidelity, the checks and the notes' page pairing
+release each page when done; `extract.Reading` keeps its pages for the extract pass after the
+notes' (an LRU there made extract 8x slower). A PDFium page holds pypdfium2's document, not ours:
+a page holding the document that holds its pages was a cycle only the garbage collector broke.
 
 `set_hairline(width)` makes `render` draw every stroked path at least `width` pt wide (page space,
 a form's scale counted); 0 turns it off. PDFium sets the thin paths' widths for the render and back
