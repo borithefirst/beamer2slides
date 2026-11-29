@@ -3,10 +3,14 @@ PDFs, the geometry of the reproducers trimmed to what matters:
 
 - a sentence of twelve ideographs or fewer beside a drawing was a figure label (counted as
   characters, twelve are a whole sentence of 12 em), baked into the plot's picture, and the
-  legend lines above it with it (`assign_reasons`, `short_label`)."""
+  legend lines above it with it (`assign_reasons`, `short_label`);
+- a paragraph's line opening on a character and a comma that may not start a line ('下，'):
+  the character alone seemed to fit where the line above ended, and the paragraph was cut in
+  two there (`continues`, `kinsoku_unit`)."""
 
 from beamer2slides import ir
 from beamer2slides.classify import classify_page
+from beamer2slides.classify_text import kinsoku_unit
 from beamer2slides.raw_types import DrawingType, PathItem, RawDrawing, RawPage, RawSpan
 
 BODY = 10.909
@@ -69,3 +73,35 @@ def test_a_short_chinese_axis_label_still_joins_its_plot():
     slide = classify_page(page((362.83, 272.13), words, training_curves()), BODY)
     assert "月份" not in " ".join(texts(slide))
     assert any(e["kind"] == "image" for e in slide["elements"])
+
+
+def test_a_line_opening_on_a_character_and_its_comma_continues_the_paragraph():
+    # xeCJK, AR PL UMing, Madrid: the third line ends 13.7 pt short of the measure, 2.3 pt more
+    # than its next line's 下 needs; 下， 21.8 pt does not fit there
+    lines = [("近年来，大规模语言模型（", "UMingCN", 10.91, 141.82, 103.81, 113.4),
+             ("LLM", "LMSans10-Regular", 141.82, 163.19, 104.61, 113.4),
+             ("）在自然语言处理任务中取得了显著的", "UMingCN", 163.19, 348.64, 103.81, 113.4),
+             ("进展。以", "UMingCN", 10.91, 54.55, 117.36, 126.95),
+             ("GPT-4", "LMSans10-Regular", 58.18, 88.94, 118.16, 126.95),
+             ("和", "UMingCN", 92.57, 103.48, 117.36, 126.95),
+             ("LLaMA", "LMSans10-Regular", 107.12, 141.01, 118.16, 126.95),
+             ("为代表的模型参数量已经超过", "UMingCN", 144.64, 286.46, 117.36, 126.95),
+             ("1000", "LMSans10-Regular", 290.09, 311.91, 118.16, 126.95),
+             ("亿，推", "UMingCN", 315.54, 348.27, 117.36, 126.95),
+             ("理成本成为部署中的主要瓶颈。本报告讨论如何在不损失精度的前提", "UMingCN", 10.91, 338.18, 130.91, 140.5),
+             ("下，将推理延迟降低", "UMingCN", 10.91, 109.09, 144.46, 154.05),
+             ("3", "LMSans10-Regular", 112.72, 118.18, 145.26, 154.05),
+             ("到", "UMingCN", 121.81, 132.72, 144.46, 154.05),
+             ("5", "LMSans10-Regular", 136.35, 141.81, 145.26, 154.05),
+             ("倍。", "UMingCN", 145.44, 167.26, 144.46, 154.05)]
+    slide = classify_page(page((362.83, 272.13), spans(lines, BODY), []), BODY)
+    said = texts(slide)
+    assert len(said) == 1 and said[0].endswith("前提下，将推理延迟降低 3 到 5 倍。")
+
+
+def test_what_a_cjk_line_cannot_break_inside():
+    assert kinsoku_unit("下，将推理") == 2  # a comma may not start a line
+    assert kinsoku_unit("前提") == 1  # between two ideographs it breaks
+    assert kinsoku_unit("「大規模」") == 2  # an opening bracket may not end one
+    assert kinsoku_unit("しょう") == 2  # nor a small kana start one
+    assert kinsoku_unit("言。」と") == 3

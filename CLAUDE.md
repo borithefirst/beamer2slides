@@ -171,7 +171,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   the body may stand at its \baselineskip, a size group closed before its \par, `OUTER_PITCH`; the
   next line's first word is a formula it opens on, whole to its word space, `line_break_width`); classify records where wrapped lines start
   (`line_starts`: the whole first span, a space only where the page leaves one, a line opening on
-  a hole at that hole) so emit measures a paragraph without TeX widths; CJK breaks anywhere and joins with no space (`classify.cjk`), but luatexja's xkanjiskip
+  a hole at that hole) so emit measures a paragraph without TeX widths; CJK breaks anywhere but inside a kinsoku unit
+  ('下，', `kinsoku_unit`) and joins with no space (`classify.cjk`), but luatexja's xkanjiskip
   between CJK and Latin (0.08-0.21 em) is a U+2006 in the Latin run (`cjk_glue.py`; inverse drops
   it, TeX sets it again); a full-width closing mark ending its line or cell ends at its ink (`extract._closing_ink`:
   xeCJK drops its blank half). Font names

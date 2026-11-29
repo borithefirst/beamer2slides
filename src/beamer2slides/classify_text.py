@@ -924,9 +924,40 @@ def cjk_sentence(text: str) -> bool:
     return any(c in CJK_SENTENCE_MARKS for c in text)
 
 
+# What may not start a line in Chinese and Japanese (kinsoku shori; UAX #14's CL, CP, EX, IS
+# and NS): closing brackets, stops and commas, small kana, the prolonged sound mark and the
+# iteration marks. xeCJK and luatexja carry the character before one down with it.
+NO_LINE_START = frozenset(
+    ")]}）］｝〕〉》」』】〙〗〟’”｠»"  # CL, CP
+    "!?！？‼⁇⁈⁉"  # EX
+    ",.:;，．：；"  # IS
+    "、。｡､・゠〜ー々〻ヽヾゝゞ"  # NS (、 and 。 are CL in UAX #14)
+    "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ"
+)
+# What may not end one (UAX #14's OP): opening brackets, carried down to the next line's first
+# character.
+NO_LINE_END = frozenset("([{（［｛〔〈《「『【〘〖〝‘“｟«")
+
+
+def kinsoku_unit(text: str) -> int:
+    """How many of `text`'s first characters a Chinese or Japanese line cannot break inside:
+    its opening brackets, the character after them and the characters that may not start a line
+    after that ('下，' is one: the next line opened on it, and its 下 alone, 10.9 pt, seemed to
+    fit where the line above ended 2.3 pt short of its measure; with its comma, 21.8 pt, it
+    does not - the paragraph was cut in two there, m_kinsoku)."""
+    i = 0
+    while i < len(text) - 1 and text[i] in NO_LINE_END:
+        i += 1
+    i += 1
+    while i < len(text) and text[i] in NO_LINE_START:
+        i += 1
+    return i
+
+
 def first_word_width(span: Span, hyphens: bool) -> float:
     """Width of a span's first word: a span can hold one word or a whole line of them. In Chinese
-    or Japanese a line can break after any character, so a word there is one character. With
+    or Japanese a line can break after any character, so a word there is one character with
+    what may not be parted from it (`kinsoku_unit`). With
     `hyphens`, the word ends after a hyphen inside it, where Slides may break a line
     (`hyphen_cut`)."""
     text = span.text.strip()
@@ -934,8 +965,10 @@ def first_word_width(span: Span, hyphens: bool) -> float:
         return span.rect.w
     word = text.split()[0]
     cut = next((i for i, c in enumerate(word) if cjk(c)), None)
-    if cut is not None:
-        word = word[:max(cut, 1)]  # up to the first ideograph, or that one alone
+    if cut == 0:
+        word = word[:kinsoku_unit(word)]
+    elif cut is not None:
+        word = word[:cut]  # up to the first ideograph
     elif hyphens:
         word = word[:hyphen_cut(word)]  # (None: the whole word)
     return span.rect.w * text_weight(word) / text_weight(text)
