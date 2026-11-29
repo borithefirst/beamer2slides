@@ -825,13 +825,16 @@ def prose_share(spans: list[Span]) -> float:
     # (letters of a word may come as spans of their own: right-to-left text, letterspacing - but
     # not a script on its letter: beamer's sans math sets "S_t", "k_j" as a CMSSBX letter and a
     # CMSSI8 one touching it, and a display of vectors read as words of prose, its picture split
-    # into native letters and holes, real_linear-attention-a s42)
+    # into native letters and holes, real_linear-attention-a s42; nor two scripts of one size
+    # stacked on a symbol, `stacked`: \sum_{i=1}^n's "n" 1.03 em over its "i", both CMSSI8, read
+    # as the word "ni", and an item "tr(A) = ∑ⁿᵢ₌₁ λᵢ" as 0.15 prose)
     text, prev = "", None
     for s in sorted(spans, key=lambda s: s.rect.x0):
         if s.info.family in ("math", "icon"):
             text += " "
         else:
-            joined = prev is not None and s.rect.x0 - prev.rect.x1 <= 0.1 * s.size and not scripted(prev, s)
+            joined = prev is not None and s.rect.x0 - prev.rect.x1 <= 0.1 * s.size and not scripted(prev, s) \
+                and not stacked(prev, s)
             text += ("" if joined else " ") + s.text
         prev = s
     # (a name right before its parenthesis is a function's, \operatorname{SSIM}(I_t, ...))
@@ -849,6 +852,16 @@ def scripted(a: Span, b: Span) -> bool:
     other's baseline (a word's letters, letterspaced or faked small caps, keep one baseline)."""
     small, big = (a, b) if a.size < b.size else (b, a)
     return small.size < SCRIPT_SIZE * big.size and abs(small.baseline - big.baseline) > SCRIPT_SHIFT * big.size
+
+
+STACKED_EM = 0.3  # em of the larger glyph: glyphs whose baselines are this far apart are set one over the other
+
+
+def stacked(a: Span, b: Span) -> bool:
+    """Whether two touching spans are set one over the other, whatever their sizes: a
+    superscript over a subscript (`prose_share`). A word's letters keep one baseline, a word in
+    another size beside it nearly so (0.15 em: `scripted`)."""
+    return abs(a.baseline - b.baseline) > STACKED_EM * max(a.size, b.size)
 
 
 def math_content(line: "Line") -> list[Span]:

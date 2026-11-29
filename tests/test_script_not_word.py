@@ -2,7 +2,8 @@
 math, with no math font, sets `S_t`, `k_j` as a CMSSBX letter and a CMSSI8 one touching it, and
 `prose_share` counted each pair a word. A display of such vectors came out 0.39 prose, over
 `DISPLAY_WORD_SHARE`: read as a line of prose with holes, its big parentheses split between the
-background and pictures. `classify_text.scripted` keeps the two apart."""
+background and pictures. `classify_text.scripted` keeps the two apart, and `stacked` two scripts of
+one size set one over the other."""
 
 from beamer2slides.classify import Rect, Span, new_span
 from beamer2slides.classify_text import prose_share, scripted
@@ -35,3 +36,11 @@ def test_a_glyph_barely_smaller_is_no_script() -> None:
     a = span("ab", "CMSS10", 100.0, 100.0, 10.0)
     b = span("cd", "CMSS10", 110.0, 101.5, 9.0)  # (a 0.9x size: a word set in another size, not a script)
     assert not scripted(a, b)
+
+
+def test_scripts_stacked_on_a_big_operator_are_no_word() -> None:
+    # \sum_{i=1}^n in text style: "n" over "i", both CMSSI8, at one x
+    sup = span("n", "CMSSI8", 99.8, 150.55, 7.97)
+    sub = span("i", "CMSSI8", 99.8, 158.8, 7.97)
+    assert not scripted(sup, sub)  # (one size: no script of the other)
+    assert prose_share([sup, sub]) == 0.0  # was 1.0, the word "ni"

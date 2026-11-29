@@ -697,12 +697,7 @@ class ReasonsMixin(FiguresMixin):
             # and at two sizes. It stays in its paragraph (wrapped_formula), as one picture.
             # Not when a word of prose follows it (", with β = 1 for the plain", r2_fonts_firamath
             # s3): the words stay text.
-            whole = sorted((s for s in spans if s.text.strip()), key=lambda s: s.rect.x0)
-            while len(whole) > 1 and whole[-1].text.strip() in (",", ".", ";", ":"):
-                whole = whole[:-1]  # (trailing punctuation is prose again)
-            line.add_holes([whole])
-            line.fractions = []
-            return "inline"
+            return self.whole_hole(line, spans)
         if holes:
             # Prose with a few complex formulas: the words stay text, each formula becomes a
             # picture placed over a gap left in the text.
@@ -711,7 +706,7 @@ class ReasonsMixin(FiguresMixin):
             line.fractions = [f for f in fractions if not any(id(s) in hole_ids for s in f[1] + f[2])]
             return "inline"
         if bars or tofu:
-            return "complex"
+            return self.complex_or_item(line, spans)
         # (an item's or a labelled line's formula is no display: `\item $n = 10$`, algpseudocode's
         # "2: while lo ≤ hi do" - 4/5 and 5/12 mathy in beamer's italic sans math - went into one
         # picture with their bullets and numbers, a neighbour's item with them; nor a numbered
@@ -721,14 +716,14 @@ class ReasonsMixin(FiguresMixin):
                                  or self.wrapped_formula(line) or self.numbered_statement(line)):
             return "complex"
         if any(extension_font(s.font) for s in spans):
-            return "complex"  # big operators, large delimiters
+            return self.complex_or_item(line, spans)  # big operators, large delimiters
         if any(s.size < 0.6 * line.size or abs(s.baseline - line.baseline) > 0.6 * line.size for s in scripts):
-            return "complex"  # second-level scripts, limits
+            return self.complex_or_item(line, spans)  # second-level scripts, limits
         for a in scripts:
             for b in scripts:
                 if a is not b and script_of(a, line) != script_of(b, line) and \
                         a.rect.x0 < b.rect.x1 - 0.5 and b.rect.x0 < a.rect.x1 - 0.5:
-                    return "complex"  # sub and superscript stacked (a_1^2)
+                    return self.complex_or_item(line, spans)  # sub and superscript stacked (a_1^2)
         # A long arrow in a line of text Slides carries ("x ∈ A ⟺ f(x) ∈ B", "O₂ ⟶ GFP*") is a
         # hole of its own: its picture keeps the PDF's length and the thick spaces around it.
         arrows = long_arrow_groups(line.content)
@@ -740,6 +735,30 @@ class ReasonsMixin(FiguresMixin):
             # before its v; the pieces are a hole, the bullet and the rest of the item text)
             line.add_holes(stacked_pieces(spans, line))
         return "inline"
+
+    @staticmethod
+    def whole_hole(line: Line, spans: list[Span]) -> str:
+        """The line's formula `spans` as one hole (`math_kind`): its words, but for punctuation
+        closing it, which is prose again."""
+        whole = sorted((s for s in spans if s.text.strip()), key=lambda s: s.rect.x0)
+        while len(whole) > 1 and whole[-1].text.strip() in (",", ".", ";", ":"):
+            whole = whole[:-1]
+        line.add_holes([whole])
+        line.fractions = []
+        return "inline"
+
+    def complex_or_item(self, line: Line, spans: list[Span]) -> str:
+        """`math_kind`'s answer for a line whose math Slides' runs cannot carry: a display, one
+        picture - but a list item that is all formula (`\\item $\\operatorname{tr} A = \\sum
+        \\lambda_i$`, enumerate's "1. tr(A) = ∑ⁿᵢ₌₁ λᵢ") is one hole after its bullet or number,
+        as a paragraph's formula wrapped onto its own line is: as a display the item went into a
+        picture with its bullet, and two numbered items with their numbers into one (the scripts
+        and limits of its ∑ go into the hole's picture: `assign_reasons`' limits). An item with a
+        bullet or number: a hanging label may be a display's own sign, "+ √n." a fraction's second
+        term starting with a "+" set apart (`detect_bullet`'s LABEL_GLYPHS)."""
+        if line.bullet and any(s.text.strip() for s in spans) and prose_share(spans) == 0.0:
+            return self.whole_hole(line, spans)
+        return "complex"
 
     def assign_reasons(self, lines: list[Line]) -> None:
         self.all_lines = lines
