@@ -758,7 +758,7 @@ def opens_comment(row: list[RawSpan], k: int) -> bool:
 
 def comments_flush(rows: list[list[RawSpan]], right: float) -> bool:
     """The rows' comments (a gap of more than an em, `cell_gaps`, before a comment mark) end
-    flush right, as \Comment's \hfill and \tcp* set them: two or more ending together, or a
+    flush right, as \\Comment's \\hfill and \\tcp* set them: two or more ending together, or a
     lone one at the rules' end (`right`)."""
     ends = [row[-1]["bbox"][2] for row in rows if any(opens_comment(row, k) for k in cell_gaps(row))]
     if len(ends) == 1:
