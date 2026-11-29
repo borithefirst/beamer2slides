@@ -29,6 +29,12 @@ CODE_GAP_EM = 6.0  # monospaced words this far apart on a row are one code line,
 # before '\sup' (a relation's thick space and the glyphs' bearings).
 GUTTER_ASK_EM = 0.5
 GUTTER_WIDE_EM = 0.8
+# Nor is a gap narrower than any word space TeX sets (0.333 em shrunk by at most 0.111 in CM and
+# LM Sans) and wider than a kern or an italic correction (a font change inside a word leaves no
+# gap by advances): a column's line ended there. A \texttt word no line could break ended 0.12 em
+# before the next [onlytextwidth] column (codereview t6), and is asked about too.
+GUTTER_KERN_EM = 0.1
+GUTTER_SHRUNK_EM = 0.2
 LABEL_REACH_EM = 2.0  # the words before a gap's left word are its line's within this (build_lines' join)
 # A trailing comment's opening, the words right of an aligned code column's spaces
 COMMENT_RE = re.compile(r"(#|//|--|%|;|/\*|\(\*|<!--)")
@@ -289,7 +295,9 @@ class LinesMixin(GraphicsMixin):
                 # edge still belongs to its line; so does a piece running over its panel's edge
                 # right after a word in it - an overfull listing line's closing comma)
                 both_mono = a.info.family == "mono" and b.info.family == "mono"
-                asked = gap > (GUTTER_ASK_EM if words[i] and words[j] and not both_mono else GUTTER_WIDE_EM) * big
+                prose = words[i] and words[j] and not both_mono
+                asked = gap > (GUTTER_ASK_EM if prose else GUTTER_WIDE_EM) * big \
+                    or prose and GUTTER_KERN_EM * big < gap < GUTTER_SHRUNK_EM * big
                 if same_row and gap <= 2.0 * big and (panel[i] == panel[j] or a.color == b.color
                                                       or self.over_panel_edge(a, b, panel[i], panel[j], gap, big)) \
                         and artwork[i] == artwork[j] \
@@ -660,6 +668,21 @@ class LinesMixin(GraphicsMixin):
         return [s for s in band if id(s) in taken]
 
     @staticmethod
+    def channel(block: list[Span], x0: float, x1: float) -> float | None:
+        """The middle of the wider stretch at either end of x0..x1 that no span of `block`
+        covers, or None. Where columns abut, the channel through the rows runs along the next
+        column's edge (or a right-aligned column's): a stretch elsewhere is the chance alignment
+        of other rows' word spaces, 1.3 pt between '1e-9' and '98.76' under the \\quad after
+        'v1.2.3-rc4' (27_text_fit)."""
+        over = [s for s in block if s.rect.x1 > x0 and s.rect.x0 < x1]
+        if not over:
+            return (x0 + x1) / 2
+        lo, hi = min(s.rect.x0 for s in over), max(s.rect.x1 for s in over)
+        if lo <= x0 and hi >= x1:
+            return None
+        return (x0 + lo) / 2 if lo - x0 > x1 - hi else (hi + x1) / 2
+
+    @staticmethod
     def gutter(spans: list[Span], a: Span, b: Span, size: float) -> bool:
         """`gutter_of`, looking back past a gutter before the gap's left word."""
         return LinesMixin.gutter_of(spans, a, b, size, True)
@@ -688,8 +711,22 @@ class LinesMixin(GraphicsMixin):
         y0, y1 = min(a.rect.y0, b.rect.y0) - 4 * size, max(a.rect.y1, b.rect.y1) + 4 * size
         band = [s for s in spans if s is not a and s is not b and s.rect.y1 > y0 and s.rect.y0 < y1
                 and s.size <= 1.5 * size]  # (a frame title above spans all columns)
-        if any(s.rect.x0 < mid < s.rect.x1 for s in LinesMixin.block_of(band, a, b, size)):
-            return False
+        block = LinesMixin.block_of(band, a, b, size)
+        top, bottom = max(left.rect.y0, right.rect.y0), min(left.rect.y1, right.rect.y1)
+        across = [s for s in block if s.rect.x0 < mid < s.rect.x1]
+        if across:
+            # Where columns abut, the gutter is the narrowest of the rows' gaps and need not
+            # hold this one's middle: a \texttt word a column's line could not break ended
+            # 0.12 em before the next column, across the middle of every other row's gap
+            # (codereview t6). The gap is asked about through the block's channel, if it has
+            # one - unless what lies across it stands on this row: a \sum hanging off the
+            # baseline between 'minimize' and its limits fills the gap, whatever word space
+            # it leaves before it (13_inline_math).
+            free = None if any(s.rect.y1 > top and s.rect.y0 < bottom for s in across) \
+                else LinesMixin.channel(block, left.rect.x1, right.rect.x0)
+            if free is None:
+                return False
+            mid = free
         # (as build_lines has it: a script, a table cell a little off the paragraph's baseline)
         def same_line(s: Span, t: Span) -> bool:
             return abs(s.baseline - t.baseline) <= 0.5 * size and min(s.rect.y1, t.rect.y1) > max(s.rect.y0, t.rect.y0)

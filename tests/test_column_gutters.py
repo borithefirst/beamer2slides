@@ -13,6 +13,7 @@ and what must hold still: a justified line's 1.86 em stretched space before the 
 full stop between two minipages' \\texttt words, an align*'s 0.54 em relation space."""
 
 from beamer2slides.classify import Line, PageClassifier, Rect, Span, classify_page, new_span
+from beamer2slides.classify_lines import LinesMixin
 from beamer2slides.fonts import font_info
 
 from .test_columns import page
@@ -280,6 +281,48 @@ INLINE_PICTURE: list[Word] = [
     ('releases.', 163.50, 200.96, 135.84, 146.74, 144.36, 10.91, 'CMSS10'),
 ]
 
+TT_COLUMNS: list[Word] = [
+    ('Use', 28.35, 44.86, 105.06, 115.97, 113.59, 10.91, 'CMSS10'),
+    ('the', 48.50, 62.91, 105.06, 115.97, 113.59, 10.91, 'CMSS10'),
+    ('function', 66.55, 103.60, 105.06, 115.97, 113.59, 10.91, 'CMSS10'),
+    ('reserve', 107.30, 147.39, 105.59, 116.49, 113.59, 10.91, 'CMTT10'),
+    ('bytes', 151.51, 180.15, 105.59, 116.49, 113.59, 10.91, 'CMTT10'),
+    ('to', 28.35, 37.74, 118.61, 129.52, 127.14, 10.91, 'CMSS10'),
+    ('reserve', 41.37, 72.55, 118.61, 129.52, 127.14, 10.91, 'CMSS10'),
+    ('the', 76.19, 90.60, 118.61, 129.52, 127.14, 10.91, 'CMSS10'),
+    ('quota', 94.24, 120.12, 118.61, 129.52, 127.14, 10.91, 'CMSS10'),
+    ('and', 123.76, 140.25, 118.61, 129.52, 127.14, 10.91, 'CMSS10'),
+    ('release', 28.35, 68.44, 132.68, 143.59, 140.69, 10.91, 'CMTT10'),
+    ('bytes', 72.56, 101.20, 132.68, 143.59, 140.69, 10.91, 'CMTT10'),
+    ('when', 104.83, 128.39, 132.16, 143.07, 140.69, 10.91, 'CMSS10'),
+    ('the', 132.02, 146.43, 132.16, 143.07, 140.69, 10.91, 'CMSS10'),
+    ('work', 150.07, 171.41, 132.16, 143.07, 140.69, 10.91, 'CMSS10'),
+    ('has', 28.35, 43.39, 145.71, 156.62, 154.24, 10.91, 'CMSS10'),
+    ('been', 47.02, 68.27, 145.71, 156.62, 154.24, 10.91, 'CMSS10'),
+    ('finished', 71.91, 106.26, 145.71, 156.62, 154.24, 10.91, 'CMSS10'),
+    ('by', 109.90, 120.26, 145.71, 156.62, 154.24, 10.91, 'CMSS10'),
+    ('the', 123.89, 138.30, 145.71, 156.62, 154.24, 10.91, 'CMSS10'),
+    ('caller.', 141.94, 168.80, 145.71, 156.62, 154.24, 10.91, 'CMSS10'),
+    ('The', 181.42, 199.31, 105.06, 115.97, 113.59, 10.91, 'CMSS10'),
+    ('quota', 202.94, 228.83, 105.06, 115.97, 113.59, 10.91, 'CMSS10'),
+    ('service', 232.47, 262.53, 105.06, 115.97, 113.59, 10.91, 'CMSS10'),
+    ('tracks', 266.16, 293.40, 105.06, 115.97, 113.59, 10.91, 'CMSS10'),
+    ('the', 297.03, 311.44, 105.06, 115.97, 113.59, 10.91, 'CMSS10'),
+    ('bytes', 181.42, 204.73, 118.61, 129.52, 127.14, 10.91, 'CMSS10'),
+    ('reserved', 208.39, 254.21, 119.14, 130.04, 127.14, 10.91, 'CMTT10'),
+    ('per', 257.84, 272.34, 118.61, 129.52, 127.14, 10.91, 'CMSS10'),
+    ('tenant', 275.97, 305.19, 118.61, 129.52, 127.14, 10.91, 'CMSS10'),
+    ('and', 308.82, 325.31, 118.61, 129.52, 127.14, 10.91, 'CMSS10'),
+    ('refuses', 181.42, 212.14, 132.16, 143.07, 140.69, 10.91, 'CMSS10'),
+    ('requests', 215.77, 252.73, 132.16, 143.07, 140.69, 10.91, 'CMSS10'),
+    ('above', 256.37, 282.87, 132.16, 143.07, 140.69, 10.91, 'CMSS10'),
+    ('the', 286.50, 300.92, 132.16, 143.07, 140.69, 10.91, 'CMSS10'),
+    ('configured', 181.42, 228.47, 145.71, 156.62, 154.24, 10.91, 'CMSS10'),
+    ('limit', 232.10, 252.49, 145.71, 156.62, 154.24, 10.91, 'CMSS10'),
+    ('for', 256.13, 268.33, 145.71, 156.62, 154.24, 10.91, 'CMSS10'),
+    ('that', 271.96, 290.70, 145.71, 156.62, 154.24, 10.91, 'CMSS10'),
+    ('tenant.', 294.34, 326.57, 145.71, 156.62, 154.24, 10.91, 'CMSS10'),
+]
 
 def test_abutting_prose_columns_are_two_paragraphs() -> None:
     spans = words(HALF_COLUMNS)
@@ -345,3 +388,27 @@ def test_an_inline_picture_under_a_word_of_the_line_above_is_no_gutter() -> None
     found = lines(INLINE_PICTURE)
     assert ["Builds", "marked", "are", "official", "releases."] in found, found
 
+
+def test_abutting_columns_split_after_a_texttt_word_at_the_gutter() -> None:
+    """[onlytextwidth] columns whose first line ends on \\texttt{reserve\\_bytes} 0.12 em before
+    the next column: narrower than any word space, so asked about, and it lies across the middle
+    of every other row's gap (0.92 em after 'work', 1.16 em after 'caller.'), which is asked
+    about through the block's channel there (codereview t6)."""
+    found = lines(TT_COLUMNS)
+    for row in (["Use", "the", "function", "reserve", "bytes"], ["The", "quota", "service", "tracks", "the"],
+                ["release", "bytes", "when", "the", "work"], ["refuses", "requests", "above", "the"],
+                ["has", "been", "finished", "by", "the", "caller."], ["configured", "limit", "for", "that", "tenant."]):
+        assert row in found, found
+
+
+def test_a_gap_the_block_covers_has_no_channel() -> None:
+    """The gutter's veto still holds where the other rows' words cover the whole gap, or leave
+    it free only between their own words, away from both ends (other rows' word spaces lining
+    up by chance under a \\quad, 27_text_fit)."""
+    spans = words([('above', 60.0, 95.0, 100.0, 110.0, 108.0, 10.0, 'CMSS10'),
+                   ('below', 94.0, 130.0, 120.0, 130.0, 128.0, 10.0, 'CMSS10'),
+                   ('right', 132.0, 150.0, 120.0, 130.0, 128.0, 10.0, 'CMSS10')])
+    assert LinesMixin.channel(spans[:2], 90.0, 110.0) is None
+    assert LinesMixin.channel(spans, 90.0, 140.0) is None
+    assert LinesMixin.channel(spans, 90.0, 160.0) == 155.0
+    assert LinesMixin.channel(spans[:1], 90.0, 110.0) == 102.5
