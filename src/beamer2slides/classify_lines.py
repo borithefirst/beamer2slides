@@ -10,7 +10,9 @@ from dataclasses import replace
 
 from . import bidi
 from .classify_graphics import GraphicsMixin
-from .classify_model import INLINE_PICTURE, Line, PageLink, Rect, Span, extension_font, new_line, new_span
+from .classify_model import (
+    INLINE_PICTURE, Line, PageLink, Rect, Span, extension_font, new_line, new_span, overlapping_rows,
+)
 from .classify_tables import (
     PLAIN_CELL_CHARS, PLAIN_MIN_ROWS, PLAIN_PITCH_SPREAD, PLAIN_ROW_STEP_EM, cell_starts, table_row,
 )
@@ -319,6 +321,10 @@ class LinesMixin(GraphicsMixin):
         # Where other rows start a column: a word with no word of its row within GUTTER_WIDE_EM
         # before it, but some further left (`column_start`).
         starts = self.column_starts(spans, words)
+        # Every join below asks its two words' boxes to overlap top to bottom (`same_row`, the
+        # stacked scripts' test too), and so does `between` of a word between them: each span is
+        # paired only with those (`overlapping_rows`), in the order every pair was asked before.
+        near = overlapping_rows([s.rect for s in spans])
 
         def one_grid(a: Span, b: Span) -> bool:
             """Spans on one listing's column grid (extract.column_grid): one pitch, whole columns apart."""
@@ -355,7 +361,7 @@ class LinesMixin(GraphicsMixin):
                        and c.rect.x0 >= left.rect.x1 - 0.5 and c.rect.x1 <= right.rect.x0 + 0.5
                        and on_row(c, a) and on_row(c, b)
                        and (reaches(c, right) or not reaches(c, left) or code and c.info.family != "mono")
-                       for k, c in enumerate(spans))
+                       for k, c in ((k, spans[k]) for k in near[i]))
         drawn = {s["id"]: k for k, s in enumerate(self.raw["spans"])}  # content order
 
         def drawn_apart(small: Span, large: Span) -> bool:
@@ -379,7 +385,7 @@ class LinesMixin(GraphicsMixin):
         for i in range(n):
             a = spans[i]
             pi = panel[i]
-            for j in range(i + 1, n):
+            for j in (k for k in near[i] if k > i):
                 b = spans[j]
                 if furniture[i] != furniture[j] or row[i] is not None and row[j] is not None and row[i] != row[j]:
                     continue

@@ -1065,7 +1065,10 @@ markers.
   in place; same bytes, PDFium on the main thread): a picture handed to it is never changed after,
   and a writer looks up `render.save_png` when it runs; a picture of pixels it was handed before
   (`pixels_key`: lecture40's 43 backgrounds are 4) is a copy of that one's file, encoded once,
-  unless `save_png` was replaced (checks keeps every picture). `cluster_rects` sweeps by left edge.
+  unless `save_png` was replaced (checks keeps every picture). `cluster_rects` sweeps by left edge;
+  `build_lines` pairs a word only with those
+  its box overlaps top to bottom (`overlapping_rows`), render a glyph only with the native bands of
+  its cells (`render.BandGrid`): each answers as asking every pair (`tests/test_sweeps.py`).
   `extract.Reading` opens a PDF once for notes then extract (`notes.read_with_notes`, `prepare_read`, `extract_read`;
   each page's chars read once and shared, a Char never changed once read); `Line.main` is
   remembered, checked against its spans and their size, baseline, text and font.

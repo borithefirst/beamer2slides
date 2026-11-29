@@ -14,6 +14,7 @@ within it.
 
 import hashlib
 import io
+import math
 import os
 import shutil
 import threading
@@ -299,6 +300,56 @@ def _band(bbox: list[float], baseline: float, size: float) -> Box:
 
 def _same_dir(a: Sequence[float], b: Sequence[float]) -> bool:
     return abs(a[0] - b[0]) <= 0.05 and abs(a[1] - b[1]) <= 0.05
+
+
+BAND_CELL = 24.0  # pt: the side of a BandGrid cell, about two lines of body text
+BAND_CELLS_MAX = 4096  # cells a band may cover before it is asked of every glyph
+
+
+class BandGrid:
+    """Boxes with a direction (native lines' bands), filed by the BAND_CELL cells they cover, so
+    a glyph is asked only against the bands of its own cells: `_render_slides` asked every glyph
+    of a 2202-word page against every band, 12.3 M box tests, 1.07 s. A box meets another only
+    where both cover a common cell (a point of their overlap lies in one), so `hits` answers as
+    asking them all; a box off the number line, or one wider than BAND_CELLS_MAX cells, is asked
+    of every glyph, and a glyph off it is asked of every band."""
+
+    def __init__(self, bands: Sequence[tuple[Box, tuple[float, ...]]]) -> None:
+        self.bands = bands
+        self.cells: dict[tuple[int, int], list[int]] = {}
+        self.everywhere: list[int] = []
+        for k, (box, _) in enumerate(bands):
+            span = self._cells(box)
+            if span is None or (span[2] - span[0] + 1) * (span[3] - span[1] + 1) > BAND_CELLS_MAX:
+                self.everywhere.append(k)
+                continue
+            for cx in range(span[0], span[2] + 1):
+                for cy in range(span[1], span[3] + 1):
+                    self.cells.setdefault((cx, cy), []).append(k)
+
+    @staticmethod
+    def _cells(box: Sequence[float]) -> tuple[int, int, int, int] | None:
+        """The cells a box covers, (x0, y0, x1, y1) inclusive, its edges taken in either order;
+        None off the number line."""
+        if not all(math.isfinite(v) for v in box[:4]):
+            return None
+        x0, x1 = sorted((box[0], box[2]))
+        y0, y1 = sorted((box[1], box[3]))
+        return (math.floor(x0 / BAND_CELL), math.floor(y0 / BAND_CELL),
+                math.floor(x1 / BAND_CELL), math.floor(y1 / BAND_CELL))
+
+    def hits(self, box: Sequence[float], direction: Sequence[float]) -> bool:
+        """Whether a band running `direction`'s way meets `box` (`_intersects`, `_same_dir`)."""
+        span = self._cells(box)
+        if span is None or (span[2] - span[0] + 1) * (span[3] - span[1] + 1) > BAND_CELLS_MAX:
+            candidates: Iterable[int] = range(len(self.bands))
+        else:
+            found = set(self.everywhere)
+            for cx in range(span[0], span[2] + 1):
+                for cy in range(span[1], span[3] + 1):
+                    found.update(self.cells.get((cx, cy), ()))
+            candidates = found
+        return any(_intersects(box, self.bands[k][0]) and _same_dir(direction, self.bands[k][1]) for k in candidates)
 
 
 def owned_by(spans: list[RawSpan]) -> GlyphTest:
@@ -1092,8 +1143,10 @@ def _render_slides(pdf: Path, raw: RawDoc, deck: JsonObject, out: Path, kept_sha
                              if sid in spans and sid not in mine])
             ours = owned_by([spans[sid] for sid in native])
 
+            grid = BandGrid(bands)
+
             def in_line(ch: Char) -> bool:
-                return any(_intersects(ch.box, b) and _same_dir(ch.dir, d) for b, d in bands) \
+                return grid.hits(ch.box, ch.dir) \
                     and not ((pictured(ch) or kept(ch)) and not ours(ch))
 
             eraser.remove_chars(in_line)

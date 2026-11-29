@@ -187,6 +187,33 @@ def _pairs_within(rects: list[Rect], gap: float) -> Iterator[tuple[int, int]]:
                 yield lo, hi
 
 
+def overlapping_rows(rects: Sequence[Rect]) -> list[list[int]]:
+    """For each rectangle, the others its box overlaps top to bottom (min(y1) > max(y0), as
+    `build_lines` asks two words on one row), in increasing index. Met in order of their top
+    edges: a rectangle starting at or below another's bottom edge overlaps neither it nor any
+    after it (a page of 2202 words asked 2.4 M pairs, 1.8 s, of which a few thousand stand on
+    one row). Each pair that can overlap is asked exactly as before. With a box off the number
+    line every other is each one's (a NaN edge answers the test one way round and not the other,
+    so the pairs are left to be asked as before)."""
+    if not all(math.isfinite(v) for r in rects for v in (r.y0, r.y1)):
+        return [[j for j in range(len(rects)) if j != i] for i in range(len(rects))]
+    near: list[list[int]] = [[] for _ in rects]
+    order = sorted(range(len(rects)), key=lambda k: rects[k].y0)
+    for a, i in enumerate(order):
+        bottom = rects[i].y1
+        for b in range(a + 1, len(order)):
+            j = order[b]
+            top = rects[j].y0  # (the larger top of the two: max(y0))
+            if top >= bottom:
+                break
+            if rects[j].y1 > top:
+                near[i].append(j)
+                near[j].append(i)
+    for others in near:
+        others.sort()
+    return near
+
+
 @dataclass(eq=False, kw_only=True)
 class Span:
     id: str
