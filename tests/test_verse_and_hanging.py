@@ -241,3 +241,17 @@ def test_a_hanging_entry_whose_last_line_is_full_keeps_its_bounds():
     slide = classify_page(raw, 9.96)
     found = [text(p) for e in slide["elements"] if e["kind"] == "text" for p in e["paragraphs"]]
     assert len(found) == 3 and all(t.startswith("A. Author") for t in found), found
+
+
+def test_a_parindent_paragraph_followed_by_another_is_no_hanging_indent():
+    # (codereview9 hang5: the hang4 frame with a second \parindent paragraph under the first. Its
+    # first line, set in at the hang's x again, is no entry's wrap: the line over it, 'memory and
+    # the disk stays idle.', ends 162 pt short of the measure, where a hanging entry's first line
+    # wraps into its set-in line)
+    rows = [(base - 10.0, font, words) for base, font, words in PARINDENT] + \
+        [(148.03, "CMSS10", spaced("Moreover, the queue drains in time and nothing waits for the", 44.71, 323.18)),
+         (161.58, "CMSS10", spaced("slow disk at all now.", 28.35, 120.86))]
+    found = [text(p) for p in paragraphs(page(rows))]
+    assert found == ["Why caching matters for the tail latency of requests",
+                     "Consequently, the cache now serves most requests from memory and the disk stays idle.",
+                     "Moreover, the queue drains in time and nothing waits for the slow disk at all now."], found
