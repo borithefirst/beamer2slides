@@ -1936,13 +1936,20 @@ HYPHENS = str.maketrans({"‐": "-", "‑": "-"})
 # Linotype with Numbers=OldStyle in \textsc: 'Du sublime (1674)' reads 'DU SUBLIME ₍₁₆₇₄₎').
 INFERIORS = str.maketrans("₀₁₂₃₄₅₆₇₈₉₍₎", "0123456789()")
 INFERIOR_RUN = re.compile(r"[₀-₉₍₎]+")
+# eurosym's fonts (feymr10, feymo10, feyml10, feybr10, feybo10, feybl10: \euro = \officialeuro,
+# \EUR) draw the euro as their letter 'e' (the program's 'dup 101 /e put'), and dvips' ToUnicode
+# says U+0065: '\EUR{8.50}' read 'e 8.50', 'k\euro' 'ke' (hunt talks2-3). Their A, B and C are
+# \geneuro's bars, drawn over a C of the text font: no character of their own.
+EURO_FONT = re.compile(r"(?:TeX-)?fey[bm][rol]10", re.IGNORECASE)
 
 
 def readable(text: str, font: str) -> str:
-    """A span's text as its words: ligatures as letters, U+2010/U+2011 as '-', and in a text font a
-    run of inferior figures that no letter or closing bracket carries (CO₂ and x₁ keep theirs:
-    '§₂₅', ',₁₈₉₉', '₍₁₆₇₄₎') as the figures they are."""
+    """A span's text as its words: ligatures as letters, U+2010/U+2011 as '-', eurosym's 'e' as
+    '€', and in a text font a run of inferior figures that no letter or closing bracket carries
+    (CO₂ and x₁ keep theirs: '§₂₅', ',₁₈₉₉', '₍₁₆₇₄₎') as the figures they are."""
     text = text.translate(LIGATURES).translate(HYPHENS)
+    if EURO_FONT.fullmatch(font):
+        text = text.replace("e", "€")
     if font_info(font).family == "math" or not INFERIOR_RUN.search(text):
         return text
 

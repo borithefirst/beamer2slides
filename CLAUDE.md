@@ -248,7 +248,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   and tight tracking (`tight_tracking`: spaces against the tracking); the words on both sides of a
   glyph of another size kerned back into them (\LaTeX's A, `KERNED_BACK`) are spans of their own
   even under 0.3 em spaces (Libertine's 0.25), so the logo's hole takes no more; a Type 3 font of only codes above
-  0x7F tries TS1/T2A before T1; U+2010/U+2011 are read as `-` (`extract.HYPHENS`, faces lack them);
+  0x7F tries TS1/T2A before T1; U+2010/U+2011 are read as `-` (`extract.HYPHENS`, faces lack them),
+  eurosym's e (feymr10...) as € (`extract.EURO_FONT`);
   Slides breaks after a hyphen, so line sizing takes the next word only to it (`hyphen_cut`,
   `emit.first_break`), and before an opening bracket after a Greek letter, π / [γ]
   (`emit_widths.breaks_before`, `tools/probe_script_break.py`), so emit writes a U+2060 word

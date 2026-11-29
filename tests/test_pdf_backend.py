@@ -408,6 +408,39 @@ def test_the_ot1_stroke_a_word_space_hid_is_read(backend: PdfBackend) -> None:
         doc.close()
 
 
+def eurosym_pdf() -> bytes:
+    """\\EUR{8.50} as pdflatex sets it with eurosym (hunt talks2-3, r_euro.pdf): the euro is
+    feymr10's letter e (code 101), its program's header comment naming its maker in UTF-8
+    ('%%Creator: Thomas Schr\\xc3\\xb6der')."""
+    from beamer2slides.devtools import render_torture_text as T
+
+    data, clear = type1_program({0x65: "e"}, {"e": 768})
+    head = data.index(b"\n") + 1
+    comment = b"%%Creator: Thomas Schr\xc3\xb6der\n"
+    data, clear = data[:head] + comment + data[head:], clear + len(comment)
+    font = (b"<< /Type /Font /Subtype /Type1 /BaseFont /KCXMNX+TeX-feymr10 /FirstChar 101 /LastChar 101"
+            b" /Widths [768] /FontDescriptor @1@ >>")
+    desc = (b"<< /Type /FontDescriptor /FontName /KCXMNX+TeX-feymr10 /Flags 4 /FontBBox [0 -200 1000 800]"
+            b" /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 40 /FontFile @2@ >>")
+    program = (b"<< /Length %d /Length1 %d /Length2 %d /Length3 0 >>\nstream\n" % (len(data), clear, len(data) - clear)
+               + data + b"\nendstream")
+    spec = T.FontSpec(name="feymr", kind="type1", objects=[font, desc, program], codes=[0x65], two_byte=False)
+    return T.pdf_bytes(b"BT /F0 10.9091 Tf 20 100 Td (e) Tj ET", [spec])
+
+
+def test_a_type1_program_with_a_utf8_comment_keeps_its_characters(backend: PdfBackend) -> None:
+    """FreeType reads feymr10 whatever its comments hold; the pure reader's psLib, reading tokens
+    as ascii, refused the program, and every \\euro of a eurosym deck was gone from its text
+    (pure 67 characters on r_euro.pdf, PDFium 70). Both read the e now (extract's `readable`
+    makes it the euro)."""
+    doc = backend.open(eurosym_pdf())
+    try:
+        chars = doc[0].chars()
+        assert [(c.c, c.font) for c in chars] == [("e", "TeX-feymr10")]
+    finally:
+        doc.close()
+
+
 def test_a_type1_programs_own_encoding_names_its_codes() -> None:
     """Its clear text's `dup code /name put` lines; nothing for StandardEncoding (TeX's for a font
     the PDF re-encodes) or for a program of another kind."""

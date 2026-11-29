@@ -577,11 +577,14 @@ def _interpreter_class():
 
 
 def _suckfont(data: bytes):
-    """psLib.suckfont over the fast cipher (its default encoding, ascii)."""
+    """psLib.suckfont over the fast cipher, its tokens read as Latin-1: ascii (psLib's default)
+    refused eurosym's feymr10, whose header comment is '%%Creator: Thomas Schr\\xc3\\xb6der', and the
+    font lost its program and every \\euro its character, where FreeType reads it (`_as_bytes`
+    gives the bytes back as Latin-1)."""
     from fontTools.misc import psLib
     m = re.search(rb"/FontName\s+/([^ \t\n\r]+)\s+def", data)
     font_name = m.group(1).decode() if m else None
-    interpreter = _interpreter_class()("ascii")
+    interpreter = _interpreter_class()("latin-1")
     interpreter.run(b"/Helvetica 4 dict dup /Encoding StandardEncoding put definefont pop")
     interpreter.run(data)
     fontdir = interpreter.dictstack[0]["FontDirectory"].value

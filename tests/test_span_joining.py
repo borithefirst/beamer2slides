@@ -245,6 +245,11 @@ def test_misnamed_characters_read_as_their_words() -> None:
     assert readable("CO₂ and x₁", "Calibri") == "CO₂ and x₁"
     assert readable("₁₂", "CMMI10") == "₁₂"
     assert readable("ﬁrst", "Calibri") == "first"
+    # hunt talks2-3: eurosym's \euro is the letter e of feymr10 and its kin, ToUnicode U+0065
+    assert readable("e", "TeX-feymr10") == "€"
+    assert readable("e", "TeX-feybo10") == "€"
+    assert readable("e", "FEYML10") == "€"
+    assert readable("e", "LMSans10-Regular") == "e"
 
 
 def raw_span(i: int, text: str, font: str, x0: float, x1: float, *, size: float) -> RawSpan:
