@@ -1124,8 +1124,9 @@ class ParagraphsMixin(LinesMixin):
         paragraphs: list[Paragraph] = []
         self.built_paragraphs = paragraphs  # (so far: hand_broken asks how the lines above were joined)
         self.centred_cuts = set()
+        held = {id(lim) for l in lines if l.reason is None and l.holes for lim in l.limits}
         for line in lines:
-            if line.reason not in (None, "math"):
+            if line.reason not in (None, "math") or id(line) in held:
                 continue
             best: tuple[Paragraph, Align] | None = None
             for par in reversed(paragraphs):

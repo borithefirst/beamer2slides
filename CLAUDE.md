@@ -368,10 +368,12 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   wide as one part with the other centred is a fraction bar (`typeset_fraction`: a √ box across it
   is the part its overbar lies in, a part ending on an italic letter may end 0.2 em short); hanging
   CMEX/√ signs go to the line below (`drop_hanging_glyphs`); `extension_font` names every
-  math-extension font; an OpenType math font's size variant (unicode-math's display ∑, \left(: by
-  its ink, `extract.size_variant`, raw `variant`, a span its ink's height) is a big glyph as CMEX's
-  is (`big_glyph`) for the display, limit and hole tests, never the hanging joins (it stands on
-  its baseline). A structural formula's level bonds (a word at each end within `BOND_GAP_EM`, none
+  math-extension font; an OpenType math font's size variant (unicode-math's display ∑, \Bigl( up,
+  never \bigl: by its ink, `extract.size_variant`, a span boxed by its ink) is a big glyph as CMEX's
+  is (`big_variant`, raw `variant`, `big_glyph`) for the display, limit and hole tests, never the
+  hanging joins (it stands on its baseline); a radical variant is boxed by its ink but has no
+  limits: a radicand's line under its overbar is its hole's (`assign_reasons`), no paragraph line
+  (`build_paragraphs`). A structural formula's level bonds (a word at each end within `BOND_GAP_EM`, none
   over or under, chained to another bond or stroke, or between two compounds) are one picture with
   their atoms (element symbols and Ph, Me, Ts, R′, 13C..., `atom_text`: TikZ dashes between words
   are none), no fraction bars (`classify_graphics.chemical_bonds`: chemfig); set in a sentence, a

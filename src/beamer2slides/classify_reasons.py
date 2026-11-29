@@ -1090,6 +1090,25 @@ class ReasonsMixin(FiguresMixin):
                             and other < rank for s, o in operators):
                         l.reason = "math"
                         host.limits.append(l)
+        # A radicand's piece on a line of its own under a hole's radical sign (the x of
+        # $\sqrt{\tfrac{x}{y}}$ in STIX Two Math, 6 pt over its line's baseline): it lies under the
+        # sign's overbar, inside the sign's height, and goes into the hole's picture. As text it
+        # was a box of its own over the picture; a radical has no limits (`big_glyph`), and a CMEX
+        # sign's piece is its limit already.
+        for host in lines:
+            size = host.size
+            for g in (s for h in host.holes for s in h if "√" in s.text):
+                for b in self.bars:
+                    if abs(b.x0 - g.rect.x1) > 1 or not g.rect.y0 - 1 <= b.cy <= g.rect.y1:
+                        continue
+                    for l in lines:
+                        if l is host or l.bullet or l.reason is not None or l.size >= 0.85 * size or \
+                                len(l.text.replace(" ", "")) > 6 or any(l in o.limits for o in lines):
+                            continue
+                        if b.x0 - 1 <= l.rect.x0 and l.rect.x1 <= b.x1 + 1 and b.y0 < l.rect.cy and \
+                                l.rect.y1 <= g.rect.y1 + 1:
+                            l.reason = "math"
+                            host.limits.append(l)
         # An operator name's limit (`name_limits`) is its hole's, as a CMEX operator's is, or a
         # piece of the display formula the name is in.
         for host in lines:

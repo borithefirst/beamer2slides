@@ -820,29 +820,39 @@ def _extension_ink(page: Page, chars: list[Char]) -> list[Char]:
 
 
 # An OpenType math font (unicode-math under lualatex or xelatex: Latin Modern Math, Fira Math,
-# STIX Two Math, TeX Gyre *, Libertinus, Garamond-Math, New Computer Modern) draws a display ∑, a
-# \left( or a radical round a fraction as a larger variant glyph of the font itself, not in an
-# extension font of its own (`extension_font`: CMEX), and the text layer maps it to the base
+# STIX Two Math, XITS, TeX Gyre *, Libertinus, Garamond-Math, New Computer Modern) draws a display
+# ∑, a \left( or a radical round a fraction as a larger variant glyph of the font itself, not in
+# an extension font of its own (`extension_font`: CMEX), and the text layer maps it to the base
 # glyph's character: Latin Modern Math's display ∑ is U+2211 at 10.9 pt with a 1 em box from the
 # font's ascent and descent, its ink 1.41 em, and the display was read as a line of body text with
 # its limits stray one-word boxes ('ℒ = ∑ i )) + λ ∑ pe log pe .', 'N', 'i=1'). Its ink tells it
-# from the base glyph, measured in eight such fonts at text and display size (lualatex and
-# xelatex alike): a text operator's ink is at most 1.07 em tall (STIX Two's ⋃), a display one's
-# 1.16 at least (Garamond-Math's ⨁); a text integral's 1.34 (Asana), a display one's 1.71 (Pagella);
-# a text delimiter's 1.01 and radical's 1.20 (STIX Two's √), a \Bigl's 1.40 at least and a radical
-# over a display fraction's 2.08. (A \bigl delimiter, 1.10 to 1.33, stays a text glyph: Fira's
-# text parenthesis is already 1.00.) Unlike CMEX's, the variant stands on the baseline, its ink
-# centred on the math axis: it hangs from nothing (`join_hanging_operators`), and its box is its
-# ink, as an extension glyph's is (`_extension_ink`).
+# from the base glyph, measured in eleven such fonts at text and display size (lualatex and
+# xelatex alike):
+# - operators: a text one's ink is at most 1.07 em tall (STIX Two's ⋃), a display one's 1.16 at
+#   least (Garamond-Math's ⨁);
+# - integrals: a text one's 1.34 (Asana), a display one's 1.71 (Pagella);
+# - delimiters ( [ { ⟨ ⌊, text / \bigl / \Bigl: Latin Modern and New CM 1.01 1.11 1.81, Fira 1.00
+#   1.33 1.66, STIX Two 0.94 1.20 1.68, XITS 0.94 1.25 1.87, Libertinus 0.94 1.20 1.66, Garamond
+#   0.96 1.21 1.68, Pagella and Termes 0.85 1.07 1.40, DejaVu 0.91 1.12 1.50: a \bigl (1.33 at
+#   most) stays a text glyph Slides text carries (Fira's `\bigl(a+b\bigr)` in prose was four
+#   picture holes at a 1.25 em threshold), a \Bigl (1.40 at least) is a big one;
+# - radicals: a text √ at most 1.25 (XITS), one round a \tfrac 1.47 at least (DejaVu).
+# Unlike CMEX's, the variant stands on the baseline, its ink centred on the math axis: it hangs
+# from nothing (`join_hanging_operators`), and its box is its ink, as an extension glyph's is
+# (`_extension_ink`). A radical's too, or its overbar at its ink's top (Fira's 1.81 em √ round
+# \tfrac{x}{y}) started at no sign and was no bar (`analyse_graphics`), and the words of the line
+# above went into a picture with it; but a radical is no big operator (`big_variant`): it has no
+# limits, and taken for one it took two tall words of the line above as its limit (STIX Two).
 VARIANT_OPERATORS = frozenset("∑∏∐⋃⋂⨁⨂⨀⨄⨆⋁⋀")
 VARIANT_INTEGRALS = frozenset("∫∬∭∮∯∰∱∲∳⨌")
-VARIANT_DELIMITERS = frozenset("()[]{}|‖⟨⟩⌈⌉⌊⌋⟦⟧⟮⟯⦃⦄√∛∜")
-VARIANT_INK_EM = (1.12, 1.5, 1.25)   # operators, integrals, delimiters and radicals
+VARIANT_DELIMITERS = frozenset("()[]{}|‖⟨⟩⌈⌉⌊⌋⟦⟧⟮⟯⦃⦄")
+VARIANT_RADICALS = frozenset("√∛∜")
+VARIANT_INK_EM = (1.12, 1.5, 1.36)   # operators, integrals, delimiters and radicals
 
 
 def size_variant(ch: Char) -> bool:
     """`ch` is a math font's big operator, integral, delimiter or radical drawn as a size variant
-    taller than its text glyph (see VARIANT_INK_EM): what a CMEX glyph is under pdflatex."""
+    taller than its text glyph (see VARIANT_INK_EM)."""
     if ch.synthetic or ch.dir != (1.0, 0.0) or ch.font == "Type3" or extension_font(ch.font) \
             or font_info(ch.font).family != "math":
         return False
@@ -850,19 +860,27 @@ def size_variant(ch: Char) -> bool:
         least = VARIANT_INK_EM[0]
     elif ch.c in VARIANT_INTEGRALS:
         least = VARIANT_INK_EM[1]
-    elif ch.c in VARIANT_DELIMITERS:
+    elif ch.c in VARIANT_DELIMITERS or ch.c in VARIANT_RADICALS:
         least = VARIANT_INK_EM[2]
     else:
         return False
     return ch.ink[3] - ch.ink[1] > least * ch.size
 
 
+def big_variant(ch: Char) -> bool:
+    """`ch` is a size variant of a big operator, integral or delimiter, not of a radical: what a
+    CMEX glyph is under pdflatex (raw `variant`)."""
+    return ch.c not in VARIANT_RADICALS and size_variant(ch)
+
+
 def _variant_ink(chars: list[Char]) -> list[Char]:
-    """The characters with each size variant (`size_variant`) as tall as its ink: its box from the
-    font's ascent and descent is an em, a display ∑'s ink 1.41 em and a \\left( round a fraction's
-    1.81, and the limits over and under it, read against the box, stood clear of it."""
-    return [dataclasses.replace(ch, box=(ch.box[0], ch.ink[1], ch.box[2], ch.ink[3])) if size_variant(ch) else ch
-            for ch in chars]
+    """The characters with each size variant (`size_variant`) boxed by its ink as well: its box from
+    the font's ascent and descent is an em, a display ∑'s ink 1.41 em and a \\left( round a
+    fraction's 1.81, and the limits over and under it, read against the box, stood clear of it.
+    Across, its advance or its ink, whichever reaches further: STIX Two's √ round \\tfrac{x}{y}
+    advances 8.66 pt (its text glyph's) and inks 11.4, its overbar starting 2.7 pt past the box."""
+    return [dataclasses.replace(ch, box=(min(ch.box[0], ch.ink[0]), ch.ink[1], max(ch.box[2], ch.ink[2]), ch.ink[3]))
+            if size_variant(ch) else ch for ch in chars]
 
 
 # TeX's italic correction: in math every letter's box is widened by its font's italic correction
@@ -2151,7 +2169,7 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
         if s.columns is not None:
             span["columns"] = _r(s.columns, 3)
         glyphs = [ch for ch in s.chars if not ch.synthetic]
-        if len(glyphs) == 1 and size_variant(glyphs[0]):
+        if len(glyphs) == 1 and big_variant(glyphs[0]):
             span["variant"] = True
         return span
 

@@ -65,7 +65,7 @@ class RawSpan(_RawSpanKeys, total=False):
     columns=fixed in a proportional face: `extract.column_grid`)."""
     variant: bool
     """True for one glyph of an OpenType math font drawn as a size variant, a display ∑ or a
-    \\left( (`extract.size_variant`): a big operator or delimiter, as a CMEX glyph is by its font.
+    \\left( (`extract.big_variant`): a big operator or delimiter, as a CMEX glyph is by its font.
     Absent for any other span, and in a raw.json older than it."""
 
 

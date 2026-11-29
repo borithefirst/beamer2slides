@@ -8,6 +8,7 @@ line of body text, its limits stray one-word boxes ('ℒ = ∑ i )) + λ ∑ pe 
 a span of its own as tall as its ink, and raw `variant` makes it a big glyph (`big_glyph`).
 Pages trimmed from the reproducers' raw.json (lualatex, beamer's default theme)."""
 
+import dataclasses
 import json
 
 from beamer2slides import extract, ir
@@ -152,6 +153,12 @@ def test_a_size_variant_is_told_from_its_text_glyph_by_its_ink() -> None:
     assert extract.size_variant(char("(", LMM, 0.0, 3.9, (1.16, 0.65)))                     # \left(, 1.81
     assert not extract.size_variant(char("(", "FiraMath-Regular", 0.0, 2.6, (0.79, 0.21)))  # text (, 1.00
     assert not extract.size_variant(char("√", "STIXTwoMath-Regular", 0.0, 8.8, (0.94, 0.26)))  # text √, 1.20
+    assert not extract.size_variant(char("√", "XITSMath-Regular", 0.0, 10.1, (0.99, 0.26)))    # text √, 1.25
+    # (a \bigl stays a text glyph Slides carries: Fira's is 1.33 em, XITS's 1.25; a \Bigl is a big
+    # one from Pagella's 1.40 up)
+    assert not extract.size_variant(char("(", "FiraMath-Regular", 0.0, 3.1, (1.0, 0.33)))   # \bigl(, 1.33
+    assert not extract.size_variant(char("[", "XITSMath-Regular", 0.0, 3.1, (0.94, 0.31)))  # \bigl[, 1.25
+    assert extract.size_variant(char("(", "TeXGyrePagellaMath-Regular", 0.0, 3.5, (0.97, 0.43)))  # \Bigl(, 1.40
     # (an extension font's glyph is one by its font; a text face's tall parenthesis is no math)
     assert not extract.size_variant(char("∑", "CMEX10", 0.0, 14.5, (0.96, 0.45)))
     assert not extract.size_variant(char("(", "LMRoman17-Regular", 0.0, 3.9, (1.16, 0.65)))
@@ -174,3 +181,75 @@ def test_a_raw_variant_makes_a_big_glyph() -> None:
     assert not big_glyph(s)
     s.variant = True
     assert big_glyph(s)
+
+
+def test_a_radical_variant_is_boxed_by_its_ink_but_is_no_big_glyph() -> None:
+    # STIX Two's √ round \tfrac{x}{y}: 1.88 em of ink, advancing its text glyph's 8.66 pt while
+    # its ink reaches 11.4 pt, where its overbar starts
+    sign = dataclasses.replace(char("√", "STIXTwoMath-Regular", 55.53, 8.66, (1.53, 0.35)),
+                               ink=(55.86, 100.0 - 1.53 * BODY, 67.27, 100.0 + 0.35 * BODY))
+    assert extract.size_variant(sign) and not extract.big_variant(sign)   # (no limits: no raw `variant`)
+    [boxed] = extract._variant_ink([sign])
+    assert boxed.box == (55.53, 100.0 - 1.53 * BODY, 67.27, 100.0 + 0.35 * BODY)
+
+
+# "... a sentence that wraps across two lines of text, so $\sqrt{\tfrac{x}{y}}$ is the ratio we
+# keep, ...", STIX Two Math: the fraction's x a line of its own 6.4 pt over the baseline, under
+# the sign's overbar
+RADICAL: list[Word] = [
+    ("We", "LMSans10-Regular", BODY, [28.35, 102.43, 43.18, 118.39], 115.02),
+    ("measure", "LMSans10-Regular", BODY, [46.82, 102.43, 83.96, 118.39], 115.02),
+    ("the", "LMSans10-Regular", BODY, [87.59, 102.43, 102.02, 118.39], 115.02),
+    ("spread", "LMSans10-Regular", BODY, [105.65, 102.43, 134.62, 118.39], 115.02),
+    ("of", "LMSans10-Regular", BODY, [138.26, 102.43, 147.05, 118.39], 115.02),
+    ("the", "LMSans10-Regular", BODY, [150.68, 102.43, 165.1, 118.39], 115.02),
+    ("samples", "LMSans10-Regular", BODY, [168.74, 102.43, 204.09, 118.39], 115.02),
+    ("in", "LMSans10-Regular", BODY, [207.72, 102.43, 215.97, 118.39], 115.02),
+    ("a", "LMSans10-Regular", BODY, [219.6, 102.43, 224.85, 118.39], 115.02),
+    ("sentence", "LMSans10-Regular", BODY, [228.48, 102.43, 267.26, 118.39], 115.02),
+    ("that", "LMSans10-Regular", BODY, [270.89, 102.43, 289.65, 118.39], 115.02),
+    ("wraps", "LMSans10-Regular", BODY, [293.28, 102.43, 319.53, 118.39], 115.02),
+    ("across", "LMSans10-Regular", BODY, [28.35, 118.48, 55.98, 134.44], 131.07),
+    ("two", "LMSans10-Regular", BODY, [59.61, 118.48, 75.84, 134.44], 131.07),
+    ("lines", "LMSans10-Regular", BODY, [79.48, 118.48, 99.35, 134.44], 131.07),
+    ("of", "LMSans10-Regular", BODY, [102.99, 118.48, 111.78, 134.44], 131.07),
+    ("text,", "LMSans10-Regular", BODY, [115.41, 118.48, 136.19, 134.44], 131.07),
+    ("so", "LMSans10-Regular", BODY, [139.83, 118.48, 149.46, 134.44], 131.07),
+    ("√", "STIXTwoMath-Regular", BODY, [153.09, 118.72, 164.83, 139.2], 136.32),
+    ("𝑥", "STIXTwoMath-Regular", 7.636, [165.64, 118.87, 170.49, 126.51], 124.69),
+    ("𝑦", "STIXTwoMath-Regular", 7.636, [165.82, 131.64, 170.32, 139.27], 137.46),
+    ("is", "LMSans10-Regular", BODY, [175.32, 118.48, 182.11, 134.44], 131.07),
+    ("the", "LMSans10-Regular", BODY, [185.74, 118.48, 200.16, 134.44], 131.07),
+    ("ratio", "LMSans10-Regular", BODY, [203.79, 118.48, 224.77, 134.44], 131.07),
+    ("we", "LMSans10-Regular", BODY, [228.4, 118.48, 240.39, 134.44], 131.07),
+    ("keep,", "LMSans10-Regular", BODY, [244.03, 118.48, 267.42, 134.44], 131.07),
+    ("and", "LMSans10-Regular", BODY, [271.05, 118.48, 287.58, 134.44], 131.07),
+    ("the", "LMSans10-Regular", BODY, [291.21, 118.48, 305.63, 134.44], 131.07),
+    ("rest", "LMSans10-Regular", BODY, [309.26, 118.48, 325.95, 134.44], 131.07),
+    ("of", "LMSans10-Regular", BODY, [28.35, 135.31, 37.14, 151.27], 147.9),
+    ("the", "LMSans10-Regular", BODY, [40.77, 135.31, 55.19, 151.27], 147.9),
+    ("line", "LMSans10-Regular", BODY, [58.83, 135.31, 74.52, 151.27], 147.9),
+    ("is", "LMSans10-Regular", BODY, [78.16, 135.31, 84.94, 151.27], 147.9),
+    ("ordinary", "LMSans10-Regular", BODY, [88.58, 135.31, 125.04, 151.27], 147.9),
+    ("prose.", "LMSans10-Regular", BODY, [128.68, 135.31, 155.25, 151.27], 147.9),
+]
+
+
+def rule(k: int, x0: float, x1: float, y: float) -> RawDrawing:
+    return {"id": f"p0d{k}", "type": "s", "items": "l", "bbox": [x0, y, x1, y], "fill": None, "stroke": "#000000",
+            "width": 0.74, "fill_opacity": 1.0, "stroke_opacity": 1.0, "soft_mask": False, "corners": {},
+            "path": [("l", [[x0, y], [x1, y]])]}
+
+
+def test_a_radicands_line_under_the_overbar_goes_into_the_holes_picture() -> None:
+    slide = classify_page(page(spans(RADICAL, set()), [rule(0, 164.45, 171.69, 119.36), rule(1, 165.64, 170.49, 128.26)]),
+                          BODY)
+    [root] = pictures(slide)
+    x0, y0, x1, y1 = root["bbox"]
+    assert x0 <= 153.09 and x1 >= 170.49 and y0 <= 118.72 and y1 >= 139.27 and y0 > 110.0   # (no word above)
+    # (the x in no box of its own over the picture, and the words one box: the x's line, the
+    # hole's, is no line between its lines)
+    assert [e["kind"] for e in slide["elements"]].count("text") == 1
+    assert texts(slide) == ["We measure the spread of the samples in a sentence that wraps",
+                            "across two lines of text, so \xa0is the ratio we keep, and the rest",
+                            "of the line is ordinary prose."]

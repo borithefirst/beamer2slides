@@ -212,7 +212,7 @@ class Span:
     # face (raw `columns`, `extract.column_grid`): code, its family read as "mono" (`spans`)
     grid: tuple[float, float] | None
     # an OpenType math font's size variant: a display ∑, a \left( (raw `variant`,
-    # `extract.size_variant`), set by `PageClassifier.spans`; see `big_glyph`
+    # `extract.big_variant`), set by `PageClassifier.spans`; see `big_glyph`
     variant: bool
 
 
