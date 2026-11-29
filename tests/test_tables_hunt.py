@@ -281,8 +281,10 @@ def test_a_multirow_head_centred_over_a_left_column_stays_centred():
         page.words(due, 300, b)
     page.hline(50, 330, 125, 0.8)
     (t,) = tables(page.elements())
-    merges = {(m["row"], m["col"]): m for m in some(t.get("merges"))}
-    assert merges[(0, 1)]["align"] == "center"
+    # (the \makecell is one cell of two lines, its head row one row: 'Deliverable' a cell of it,
+    # centred on the lines and set centred over its column, `TableCells.join_broken`)
+    assert ["".join(r["text"] for r in cell) for cell in t["cells"][0]] == ["No.", "Deliverable", "Due\x0bmonth"]
+    assert t.get("middle") == [[0, 0], [0, 1]] and t["columns"][1].get("centred") == [0]
     got = alignments(t)
     assert got[(0, 1)][0] == "CENTER" and got[(0, 0)][0] == "CENTER"
     assert got[(2, 1)][0] == "START"

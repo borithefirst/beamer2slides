@@ -9,7 +9,7 @@ from typing import Literal
 from .classify_model import SMALL_IMAGE_PT, Fraction, Line, Rect, Span, stand_in, union_all
 from .classify_state import Fill, PageState, Rule
 from .classify_text import (BULLET_GLYPHS, FRACTION_SLASH, cell_runs, family_of, is_mono, justified_cells, line_end,
-                            span_runs, with_text)
+                            look, span_runs, with_text)
 from .classify_turned import line_text, sloped_lines, span_frame
 from .fonts import font_info
 from .ir import Align, Border, Column, DiagramElement, ImageElement, Merge, Run, TableElement, element_json
@@ -221,7 +221,10 @@ class TablesMixin(PageState):
         col_info = column_info(columns, replace(placed, placed=[[ch for ch in col if id(ch[0]) not in listed]
                                                                 for col in placed.placed]))
         align_merges(placed, col_info)
-        cells = placed.join_wrapped({sum(1 for j in range(i) if j not in rows.between) for i in rows.continued})
+        joined, continued, col_info = placed.join_broken(
+            {sum(1 for j in range(i) if j not in rows.between) for i in rows.continued}, col_info, horizontal,
+            vertical, size)
+        cells = joined.join_wrapped(continued)
         n_rows = len(cells.rows)
         baselines = [line_base(row) for row in cells.rows]
         if not all(column_head((t.rect.cx, t.rect.cx), t.rect, t.rect, t.size, columns, horizontal, baselines, words)
@@ -244,7 +247,9 @@ class TablesMixin(PageState):
                 any(reg.intersects(grown) and not c.expand(0.5).contains_rect(reg, tol=0.5) for reg in self.regions)):
             return None
 
-        held = [[icon_cell(lines, fractions) for lines in row] for row in cells.cell_lines]
+        broken = set(cells.broken)
+        held = [[broken_cell(lines, fractions) if (r, cc) in broken else icon_cell(lines, fractions)
+                 for cc, lines in enumerate(row)] for r, row in enumerate(cells.cell_lines)]
         if any(None in row for row in held):
             return None  # (an icon between a cell's words, or in a wrapped cell: kept a picture)
         cell_text = [[cell for cell in row if cell is not None] for row in held]
@@ -263,7 +268,11 @@ class TablesMixin(PageState):
             "bbox": c.expand(1.0).as_list(), "frame": frame.as_list(), "size": round(size, 2),
             "row_baselines": [round(b, 2) for b in baselines],
             "row_heights": [round(p, 2) for p in heights],
-            **({"row_lines": cells.row_lines, "wrapped": wrapped} if wrapped else {}),
+            **({"row_lines": cells.row_lines} if any(k > 1 for k in cells.row_lines) else {}),
+            **({"wrapped": wrapped} if wrapped else {}),
+            # [row, col] of the cells TeX centres on the lines of a cell beside them broken by
+            # hand (`join_broken`): emit sets them in the middle of their row, as a \multirow.
+            **({"middle": [(r, cc) for r, cc in cells.middle]} if cells.middle else {}),
             # [row, col] of wrapped cells set justified (a tabularx X, a p{} column): emit writes
             # them JUSTIFIED, their lines out to the PDF's edge.
             **({"justified": justified} if justified else {}),
@@ -624,6 +633,13 @@ STRETCHED_GAP_EM = 2.0  # a justified line's widest word space in a walled cell 
 # deep, 0.35-0.37 em at every size), an underline nearer its words.
 ROW_RULE_DEPTH_EM = 0.3
 ROW_RULE_HEIGHT_EM = 0.6
+# A cell broken into lines by hand (`TableCells.join_broken`): its lines may stand closer than
+# this share of the table's other unruled rows (\thead's \footnotesize lines 10.96 pt apart,
+# 0.81 of the body's 13.55; a tabular's rows are its strut apart at least), it has at most
+# HAND_BROKEN_LINES of them, and they are written with Slides' soft line break between them.
+HAND_BREAK_PITCH = 0.9
+HAND_BROKEN_LINES = 6
+HAND_BREAK = chr(11)  # (emit_metrics.SOFT_BREAK: a line break inside a paragraph)
 # How far a loose line's word spaces may differ (TableRows.loose_line): TeX stretches every space
 # of a justified line alike (engtalk-8: 9.67-9.68 pt; PDF coordinates come rounded to 0.01 pt).
 LOOSE_GAP_PT = 0.3
@@ -1298,6 +1314,25 @@ def icon_cell(lines: list[list[Span]], fractions: list[Fraction]) -> tuple[list[
     return runs, starts
 
 
+def broken_cell(lines: list[list[Span]], fractions: list[Fraction]) -> tuple[list[Run], list[int]]:
+    """The runs of a cell TeX broke into lines by hand (`TableCells.join_broken`): each line's
+    runs (`cell_runs`), a soft break (HAND_BREAK) between them, where Slides breaks too however
+    wide its column; no line starts, which would make it a wrapped cell (`wrapped`) that Slides
+    breaks by its column's width. Its lines hold no icon (`TableCells.stacked`)."""
+    runs: list[Run] = []
+    for line in lines:
+        more, _ = square_bullets(cell_runs(fraction_slashes([line], fractions)))
+        if runs and more:
+            more[0] = with_text(more[0], HAND_BREAK + more[0]["text"].lstrip())
+            if look(runs[-1]) == look(more[0]):
+                runs[-1] = with_text(runs[-1], runs[-1]["text"].rstrip() + more[0]["text"])
+                more = more[1:]
+            else:
+                runs[-1] = with_text(runs[-1], runs[-1]["text"].rstrip())
+        runs += more
+    return runs, []
+
+
 def square_bullets(cell: tuple[list[Run], list[int]]) -> tuple[list[Run], list[int]]:
     """A cell's runs (cell_runs) with each bullet a font draws as a square (SQUARE_BULLET_FONT)
     written as one: a tabular's hand-made items (`\\tabitem` = `~~\\llap{\\textbullet}~~`) came
@@ -1328,7 +1363,9 @@ class TableCells:
     index in merges), `placed` each column's single cells, `heads` its cell in the first row and
     `row_of` a single cell's row (by id). `rows` are the grid's rows, `cell_lines` each cell's
     lines, `row_lines` and `last_line` each row's number of lines and last baseline: one line a
-    row as `place_cells` sets them, a wrapped cell's lines one cell after `join_wrapped`."""
+    row as `place_cells` sets them, a wrapped cell's lines one cell after `join_wrapped`, a cell
+    broken by hand's after `join_broken` (`broken`: those cells, by row and column; `middle` the
+    cells beside them TeX centres on their lines)."""
     rows: list[list[Span]]
     cells: list[list[list[Span]]]
     placed: list[list[list[Span]]]
@@ -1339,6 +1376,146 @@ class TableCells:
     row_lines: list[int]
     last_line: list[float]
     cell_lines: list[list[list[list[Span]]]]
+    broken: list[tuple[int, int]]
+    middle: list[tuple[int, int]]
+
+    def stacked(self, g: int, h: int) -> tuple[list[int], list[tuple[int, int]]] | None:
+        """Rows g to h as the lines of one row whose cells TeX broke by hand (`join_broken`): the
+        columns holding a single line in every one of them (the broken cells), and (row, col) of
+        each other column's one entry - a cell on the first line, a single cell on a later line
+        or a merge within the rows (\\makecell's neighbours, centred on its lines). None when
+        a merge runs past the rows, a column holds two entries, the last line holds anything
+        but a broken cell's line, a line is a wrapped cell's or holds an icon (a picture over
+        its hole: `icon_cell`), or no column is broken."""
+        rows = range(g, h + 1)
+        n_cols = len(self.placed)
+        merged = {(m["row"], m["col"]) for m in self.merges}
+        for m in self.merges:
+            top, end = m["row"], m["row"] + m["rows"] - 1
+            if top <= h and end >= g and not g <= top <= end <= h:
+                return None
+        broken: list[int] = []
+        entries: list[tuple[int, int]] = []
+        for c in range(n_cols):
+            held = [r for r in rows if self.cells[r][c]]
+            if len(held) == len(rows) and not any((r, c) in merged for r in rows):
+                broken.append(c)
+            elif len(held) == 1:
+                entries.append((held[0], c))
+            elif held:
+                return None
+        if not broken or any(r == h for r, _ in entries) or \
+                any(len(self.cell_lines[r][c]) > 1 for r in rows for c in range(n_cols)) or \
+                any(cell_icon(s) for r in rows for c in broken for s in self.cells[r][c]):
+            return None
+        return broken, entries
+
+    def join_broken(self, cont: set[int], col_info: list[Column], horizontal: list[Rule], vertical: list[Rule],
+                    size: float) -> tuple["TableCells", set[int], list[Column]]:
+        """A cell TeX broke into lines by hand (\\makecell{raw\\\\pixels}, \\thead{Training\\\\data})
+        stands as rows of its own up to here: a line in its column in each, its neighbours one
+        entry for all of them (a \\multirow between two, `between`, on its first line, or empty).
+        The rows join into one: the cell one of several lines (`broken`, its lines written with
+        soft breaks: `broken_cell`), the entries beside it its row's cells, centred on its lines
+        where TeX centred them (`middle`). Read as rows, the head row of a booktabs table was
+        'Model | Training | Accuracy | Params' over ' | data | (%) |', a |c|c| table's
+        'raw | label' over 'pixels |' (packages-8).
+
+        Only on evidence that the lines are one row's, never across a rule between them (a
+        \\multirow{2}{*}{CNN} beside ImageNet over CIFAR is two rows set alike):
+        - a vertical rule's segment runs over their baselines and no other row's: a tabular
+          draws its `|` row by row (144.75-171.85 over 'Column' and 'families' where every other
+          row's segment is 13.55 pt; 155.28-182.38 over 'raw' and 'pixels'). Not shading, which
+          a panel behind the table or a \\cellcolor over a \\multirow spreads over two rows too;
+        - or each line stands closer to the next than any other two rows of the table do without
+          a rule between (`HAND_BREAK_PITCH`): a row is at least the table's strut tall, and
+          \\thead's \\footnotesize lines are 10.96 pt apart where the body's rows are 13.55.
+
+        Columns, merges and alignments are found line by line first (`column_info`); a \\multirow
+        between the lines that was centred among its column's words keeps that, as a row of the
+        column set centred (`centred`: \\thead{Deliverable} over a left column, beside
+        \\makecell{Due\\\\month}). `cont`: the grid rows holding a wrapped cell's further lines
+        (`join_wrapped`), which no broken cell's lines touch; returned, with `col_info`, numbered
+        as the rows are after the join."""
+        n = len(self.rows)
+        base = [line_base(row) for row in self.rows]
+
+        def ruled(r: int) -> bool:  # (a rule between rows r and r + 1)
+            return any(base[r] + ROW_RULE_DEPTH_EM * size < u.rect.cy < base[r + 1] - ROW_RULE_HEIGHT_EM * size
+                       for u in horizontal)
+
+        unruled = {r: base[r + 1] - base[r] for r in range(n - 1) if not ruled(r)}
+
+        def drawn_once(rect: Rect, g: int, h: int) -> bool:
+            return rect.y0 < base[g] and rect.y1 > base[h] and \
+                not any(rect.y0 < base[k] < rect.y1 for k in range(n) if not g <= k <= h)
+
+        def evidence(g: int, h: int) -> bool:
+            if any(ruled(r) for r in range(g, h)) or h - g + 1 >= n:
+                return False
+            if any(drawn_once(v.rect, g, h) for v in vertical):
+                return True
+            others = [p for r, p in unruled.items() if not g <= r < h]
+            return bool(others) and all(base[r + 1] - base[r] < HAND_BREAK_PITCH * min(others) for r in range(g, h))
+
+        blocks: list[tuple[int, int, list[int], list[tuple[int, int]]]] = []
+        g = 0
+        while g < n - 1:
+            found = next(((h, got) for h in range(min(n - 1, g + HAND_BROKEN_LINES - 1), g, -1)
+                          if not any(r in cont for r in range(g, h + 2))
+                          for got in [self.stacked(g, h)] if got is not None and evidence(g, h)), None)
+            if found is None:
+                g += 1
+                continue
+            h, (broken_cols, entries) = found
+            blocks.append((g, h, broken_cols, entries))
+            g = h + 1
+        if not blocks:
+            return self, cont, col_info
+        head_of = {r: g for g, h, _, _ in blocks for r in range(g, h + 1)}
+        keep = [r for r in range(n) if head_of.get(r, r) == r]
+        at = {r: k for k, r in enumerate(keep)}
+        cells = [[list(cell) for cell in row] for row in self.cells]
+        cell_lines = [[list(lines) for lines in row] for row in self.cell_lines]
+        row_lines, last_line = list(self.row_lines), list(self.last_line)
+        broken, middle = list(self.broken), list(self.middle)
+        merged = {(m["row"], m["col"]): m for m in self.merges}
+        # (rows set centred over their column, `centred`, numbered as they are after the join)
+        centred = [sorted({at[head_of.get(r, r)] for r in c.get("centred", [])}) for c in col_info]
+        for g, h, broken_cols, entries in blocks:
+            for c in broken_cols:
+                lines = [self.cells[r][c] for r in range(g, h + 1)]
+                cells[g][c], cell_lines[g][c] = [s for line in lines for s in line], lines
+                broken.append((at[g], c))
+            for r, c in entries:
+                cells[g][c], cell_lines[g][c] = self.cells[r][c], self.cell_lines[r][c]
+                m = merged.get((r, c))
+                if r > g or m is not None and m["rows"] > 1:
+                    middle.append((at[g], c))
+                # (a \multirow between the lines is a single cell of the row now: centred among
+                # its column's words where it was, \thead{Deliverable} over a left column)
+                if m is not None and m["cols"] == 1 and m["align"] == "center" and col_info[c]["align"] != "center":
+                    centred[c] = sorted(set(centred[c]) | {at[g]})
+            row_lines[g], last_line[g] = h - g + 1, self.last_line[h]
+        merges: list[Merge] = []
+        extent_of: dict[int, tuple[float, float]] = {}
+        for k, m in enumerate(self.merges):
+            g = head_of.get(m["row"])
+            if g is not None and m["cols"] == 1:
+                continue
+            extent_of[len(merges)] = self.extent_of[k]
+            merges.append(Merge(row=at[m["row"]] if g is None else at[g], col=m["col"],
+                                rows=m["rows"] if g is None else 1, cols=m["cols"], align=m["align"]))
+        columns: list[Column] = []
+        for c, rows in zip(col_info, centred):
+            column: Column = {**c}
+            if rows:
+                column["centred"] = rows
+            columns.append(column)
+        return replace(self, rows=[self.rows[r] for r in keep], cells=[cells[r] for r in keep],
+                       cell_lines=[cell_lines[r] for r in keep], row_lines=[row_lines[r] for r in keep],
+                       last_line=[last_line[r] for r in keep], merges=merges, extent_of=extent_of,
+                       broken=broken, middle=middle), {at[r] for r in cont}, columns
 
     def join_wrapped(self, cont: set[int]) -> "TableCells":
         """A wrapped cell's next lines were rows of their own up to here (columns, merges and
@@ -1412,7 +1589,7 @@ def place_cells(items: list[Chunk], bounds: list[float], grid_rows: list[list[Sp
     # (one line a row until join_wrapped: a row's last baseline is its baseline)
     return TableCells(rows=grid_rows, cells=cells, placed=placed, heads=heads, merges=merges, extent_of=extent_of,
                       row_of=row_of, row_lines=[1] * len(grid_rows), last_line=[line_base(row) for row in grid_rows],
-                      cell_lines=[[[cell] if cell else [] for cell in row] for row in cells])
+                      cell_lines=[[[cell] if cell else [] for cell in row] for row in cells], broken=[], middle=[])
 
 
 def aligned(chunks: list[list[Span]], x0: float, x1: float) -> Align:

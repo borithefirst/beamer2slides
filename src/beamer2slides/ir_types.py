@@ -505,6 +505,7 @@ class TableElement:
     row_lines: tuple[int, ...] | None
     wrapped: tuple[tuple[int, int, tuple[int, ...]], ...] | None
     justified: tuple[tuple[int, int], ...] | None
+    middle: tuple[tuple[int, int], ...] | None
     merge_x: tuple[tuple[float, float], ...] | None
     drawings: tuple[DrawingId, ...] | None
     mark: str | None
@@ -1212,7 +1213,7 @@ def _table(f: Fields) -> TableElement:
         borders=f.req("borders", tuple_of(border)), fills=f.optional("fills", tuple_of(cell_fill)),
         bands=f.optional("bands", tuple_of(band)), row_lines=f.optional("row_lines", tuple_of(integer)),
         wrapped=f.optional("wrapped", tuple_of(wrapped_cell)), justified=f.optional("justified", tuple_of(int_pair)),
-        merge_x=f.optional("merge_x", tuple_of(pair)), drawings=f.optional("drawings", tuple_of(string)),
+        middle=f.optional("middle", tuple_of(int_pair)), merge_x=f.optional("merge_x", tuple_of(pair)), drawings=f.optional("drawings", tuple_of(string)),
         mark=f.optional("mark", string))
 
 
@@ -1683,6 +1684,7 @@ def table_json(el: TableElement) -> JsonObject:
     _put(out, "row_lines", _opt(el.row_lines, _ints))
     _put(out, "wrapped", _opt(el.wrapped, lambda ws: [[w[0], w[1], _ints(w[2])] for w in ws]))
     _put(out, "justified", _opt(el.justified, lambda js: [[j[0], j[1]] for j in js]))
+    _put(out, "middle", _opt(el.middle, lambda ms: [[m[0], m[1]] for m in ms]))
     _put(out, "merge_x", _opt(el.merge_x, lambda ms: [_point(m) for m in ms]))
     _put(out, "drawings", _opt(el.drawings, _strs))
     _put(out, "mark", el.mark)

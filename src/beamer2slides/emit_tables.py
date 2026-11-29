@@ -13,8 +13,8 @@ from dataclasses import dataclass, replace
 from typing import Literal, TypedDict
 
 from . import bidi
-from .emit_metrics import (ASCENT_EM, BASELINE_A, LINE_EM, PAD_X, SLIDE_W, FontMapper, letter_face_style,
-                           letter_faces, u16)
+from .emit_metrics import (ASCENT_EM, BASELINE_A, LINE_EM, PAD_X, SLIDE_W, SOFT_BREAK, FontMapper,
+                           letter_face_style, letter_faces, u16)
 from .emit_model import (
     CellGrid, JsonMap, ObjectMap, PptxTable, SetRun, SetTable, box_of, columns_of, set_table, table_of,
 )
@@ -22,7 +22,7 @@ from .emit_text import (
     HOLE_FONT, LINE_MARGIN, baseline_offset, extra_above, hole_run_of, in_sentence_of, run_sizes_of, slides_link,
 )
 from .emit_widths import (
-    WRAP_MARGIN, held_width_of, set_runs_of, wrap_joins_of, wrap_window_of, wrapped_width_of,
+    WRAP_MARGIN, held_width_of, runs_between, set_runs_of, wrap_joins_of, wrap_window_of, wrapped_width_of,
 )
 from .google_types import (
     SlidesParagraphStyle, SlidesRequest, SlidesTableCellLocation, SlidesTextStyle, slides_text_style,
@@ -308,6 +308,20 @@ def table_rows(t: SetTable, z: float, scale: float, imported: bool, sizes: Seque
     return top, heights, ratios, insets
 
 
+def lines_width_of(runs: Sequence[SetRun], scale: float, fonts: FontMapper) -> float | None:
+    """`held_width_of` a cell's widest line: a cell broken into lines by hand (classify
+    `broken_cell`) breaks at its soft breaks wherever its column ends, so its column needs room
+    for its widest line, not for its words in one ('Training data' where 'Training' and 'data'
+    stand one over the other). None where a line's font was not measured."""
+    text = "".join(r.text for r in runs)
+    cuts = [i for i, ch in enumerate(text) if ch == SOFT_BREAK]
+    if not cuts:
+        return held_width_of(runs, scale, fonts)
+    widths = [held_width_of(runs_between(runs, a + 1, b), scale, fonts) for a, b in zip([-1, *cuts], [*cuts, len(text)])]
+    known = [w for w in widths if w is not None]
+    return max(known) if len(known) == len(widths) else None
+
+
 def table_columns(el: ObjectMap, cells: list[list[list[JsonMap]]], scale: float, fonts: FontMapper,
                   tight: bool) -> tuple[list[float], dict[tuple[int, int], float | None], list[float | None]]:
     """`table_columns_of` a table dict whose cells hold run dicts (the tests')."""
@@ -335,7 +349,7 @@ def table_columns_of(t: SetTable, cells: CellGrid, scale: float, fonts: FontMapp
         if rc in window:
             least = window[rc]
             return None if least is None else least[0]
-        return held_width_of(runs, scale, fonts)  # (an icon's hole: exactly its width)
+        return lines_width_of(runs, scale, fonts)  # (an icon's hole: exactly its width)
 
     cell_width: dict[tuple[int, int], float | None] = {
         (r, c): width_of((r, c), runs) for r, row in enumerate(cells) for c, runs in enumerate(row) if runs}
@@ -680,10 +694,11 @@ def row_sizes(t: SetTable, cells: CellGrid, z: float, scale: float, fonts: FontM
     """Per row, the Slides size of its largest words, where its top-anchored lines take their
     ascent and height from (table_rows): a \\footnotesize note row set at the table's size sat a
     point above the PDF's baseline (r2_tables_v2 slide 1). Scripts, a \\multirow centred in its
-    rows and the cells a merge covers do not count; a row of no words is `z`. An empty cell holds a
-    space at its row's size (table_requests), which then never makes the row taller."""
+    rows (or in its row, beside a cell broken by hand: `middle`) and the cells a merge covers do
+    not count; a row of no words is `z`. An empty cell holds a space at its row's size
+    (table_requests), which then never makes the row taller."""
     merges = t.merges
-    middle = {(m.row, m.col) for m in merges if m.rows > 1}
+    middle = {(m.row, m.col) for m in merges if m.rows > 1} | set(t.middle)
     hidden = {(m.row + i, m.col + j) for m in merges
               for i in range(m.rows) for j in range(m.cols)} - {(m.row, m.col) for m in merges}
     out: list[float] = []
@@ -718,12 +733,13 @@ def pptx_table(el: ObjectMap, scale: float, fonts: FontMapper, page_w: float) ->
 def pptx_table_of(t: SetTable, scale: float, fonts: FontMapper, page_w: float) -> PptxTable:
     """The empty table the .pptx carries for a table element (build_pptx): its box, grid and
     per-row cell margins (left, top, right, bottom; Slides pt), and the cells that span rows
-    (`middle`: a \\multirow, centred in its rows with no top margin of its own). The API fills it
+    (`middle`: a \\multirow, centred in its rows with no top margin of its own, and a cell centred
+    on the lines of one broken by hand beside it, classify `middle`). The API fills it
     in (table_requests)."""
     lay = table_layout_of(t, scale, fonts, True, page_w)
     return PptxTable(x=lay.x, y=lay.y, widths=lay.widths, heights=lay.heights,
                      margins=tuple((TABLE_CELL_PAD, round(ins, 2), TABLE_CELL_PAD, 0.0) for ins in lay.insets),
-                     middle=tuple((m.row, m.col) for m in t.merges if m.rows > 1))
+                     middle=tuple([(m.row, m.col) for m in t.merges if m.rows > 1] + list(t.middle)))
 
 
 def merged_pads(m: Merge, x: tuple[float, float], bounds: Sequence[float], dx: float, scale: float,
@@ -850,6 +866,12 @@ def table_requests_of(t: SetTable, slide_id: str, object_id: str, scale: float, 
                 "objectId": object_id, "tableRange": {"location": {"rowIndex": m.row, "columnIndex": m.col},
                                                       "rowSpan": m.rows, "columnSpan": m.cols},
                 "tableCellProperties": {"contentAlignment": "MIDDLE"}, "fields": "contentAlignment"}})
+    for r, c in t.middle:  # (centred on the lines of a cell beside it broken by hand, as \makecell sets it)
+        m = merged.get((r, c))
+        reqs.append({"updateTableCellProperties": {
+            "objectId": object_id, "tableRange": {"location": {"rowIndex": r, "columnIndex": c},
+                                                  "rowSpan": 1, "columnSpan": 1 if m is None else m.cols},
+            "tableCellProperties": {"contentAlignment": "MIDDLE"}, "fields": "contentAlignment"}})
 
     hidden = {(m.row + i, m.col + j) for m in merged.values()
               for i in range(m.rows) for j in range(m.cols)} - set(merged)

@@ -567,6 +567,9 @@ class TableElement(_TableKeys, total=False):
     """[row, col, where each line after the first starts in the cell's text] per wrapped cell."""
     justified: list[tuple[int, int]]
     """[row, col] of wrapped cells set justified."""
+    middle: list[tuple[int, int]]
+    """[row, col] of single cells set in the middle of their row's height: beside a cell broken
+    into lines by hand (\\makecell), centred on its lines (`classify_tables.join_broken`)."""
     drawings: list[str]
     mark: str
     parts: list[Part]

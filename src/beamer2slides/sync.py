@@ -398,9 +398,11 @@ def table_refill(base_el: JsonObject | None, el: JsonObject, objects: Mapping[st
     if live_dims != was_dims:
         return None  # (the deck added or removed a row or column)
     if was_dims == dims:
-        if old.get("merges", []) != el.get("merges", []) or old.get("fills", []) != el.get("fills", []):
-            return None  # (a merge or a fill can't be taken back by filling cells)
-    elif old.get("merges") or el.get("merges") or old.get("fills") or el.get("fills"):
+        if old.get("merges", []) != el.get("merges", []) or old.get("fills", []) != el.get("fills", []) or \
+                old.get("middle", []) != el.get("middle", []):
+            return None  # (a merge, a fill or a cell's vertical centring can't be taken back by filling cells)
+    elif old.get("merges") or el.get("merges") or old.get("fills") or el.get("fills") or \
+            old.get("middle") or el.get("middle"):
         return None  # (they are placed by row and column: another grid moves them)
     grid = merge.table_grid(as_optional_str(live.get("text"), "read-back text"), live_dims)
     if grid is None:

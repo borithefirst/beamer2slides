@@ -232,6 +232,8 @@ class SetTable:
     bands: tuple[tuple[int, float, float], ...]
     wrapped: tuple[tuple[int, int, tuple[int, ...]], ...]
     justified: tuple[tuple[int, int], ...]
+    middle: tuple[tuple[int, int], ...]
+    """(row, col) of single cells set in the middle of their row (beside a cell broken by hand)."""
     merge_x: tuple[tuple[float, float], ...]
     """Where each merge's words run, by its index in `merges`."""
 
@@ -381,7 +383,8 @@ def set_table(el: TableElement) -> SetTable:
                     size=el.size, row_baselines=el.row_baselines, row_heights=el.row_heights,
                     row_lines=el.row_lines or (), columns=el.columns, rules=el.rules, bounds=el.bounds,
                     merges=el.merges, borders=el.borders, fills=el.fills or (), bands=el.bands or (),
-                    wrapped=el.wrapped or (), justified=el.justified or (), merge_x=el.merge_x or ())
+                    wrapped=el.wrapped or (), justified=el.justified or (), middle=el.middle or (),
+                    merge_x=el.merge_x or ())
 
 
 # ------------------------------------------------------------------------------ from dicts
@@ -700,7 +703,8 @@ def table_of(d: ObjectMap) -> SetTable:
                     bounds=_listed(d, "bounds", ir_types.number), merges=_listed(d, "merges", ir_types.merge),
                     borders=_listed(d, "borders", ir_types.border), fills=_listed(d, "fills", ir_types.cell_fill),
                     bands=_listed(d, "bands", ir_types.band), wrapped=_listed(d, "wrapped", ir_types.wrapped_cell),
-                    justified=_listed(d, "justified", ir_types.int_pair), merge_x=_listed(d, "merge_x", ir_types.pair))
+                    justified=_listed(d, "justified", ir_types.int_pair), middle=_listed(d, "middle", ir_types.int_pair),
+                    merge_x=_listed(d, "merge_x", ir_types.pair))
 
 
 def columns_of(cols: Sequence[JsonMap]) -> tuple[Column, ...]:

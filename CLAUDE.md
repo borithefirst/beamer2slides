@@ -381,7 +381,11 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   a row of next lines in every column, the first too, continues when one ends on a broken word or
   a full justified line (another line of other words ends there, `full`) and each runs on
   (`broken_or_full`, `lettered`; a stretched one-space line to its edge, `TableRows.over`),
-  never across an \hline (`ROW_RULE_DEPTH_EM`).
+  never across an \hline (`ROW_RULE_DEPTH_EM`). A cell broken by hand (\makecell, \thead) is
+  one cell of its lines joined by soft breaks, its row one row, the cells beside it centred on
+  its lines (ir `middle`; `TableCells.join_broken`: only where a `|` segment runs once over the
+  lines, or they stand closer than the table's rows, `HAND_BREAK_PITCH`; never across a rule;
+  emit sizes it by its widest line, `emit_tables.lines_width_of`).
   A table wider than the page shrinks to fit, never below 0.75x (`emit.TABLE_MARGIN`). Cells shaded
   edge to edge are a table (`fill_grid`), and a node a rule splits is no diagram node
   (`splits_cells`); a column's head and body keep their own alignments (`head`, `body`); a wrapped
