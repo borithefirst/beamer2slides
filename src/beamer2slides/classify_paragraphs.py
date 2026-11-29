@@ -79,9 +79,9 @@ PSEUDOCODE_KEYWORDS = frozenset((
     "while", "do", "end", "for", "foreach", "forall", "if", "then", "else", "elseif", "return", "repeat", "until",
     "procedure", "function", "loop", "require", "ensure", "input", "output", "data", "result", "break",
     "continue", "switch", "case", "begin"))
-# The most words a statement of a block of pseudocode holds when it does not open on a keyword
-# ("mid ← lo + 1"): a line of prose is longer.
-STATEMENT_WORDS = 8
+# The most words (of two letters or more: "while i > 0 and A[i] > key do" has four) a statement of
+# a block of pseudocode holds (`pseudocode_statement`); a line of prose, a column's too, has more.
+STATEMENT_WORDS = 7
 BOX_PAD = " "   # a padded \colorbox's \fboxsep, highlighted (a no-break space: the box never breaks)
 
 
@@ -509,17 +509,24 @@ class ParagraphsMixin(LinesMixin):
 
     def pseudocode_statement(self, line: Line) -> bool:
         """A statement of an unnumbered algorithm (algpseudocode without line numbers): the
-        line is one of a block of short lines of its size (`STATEMENT_WORDS`, or opening on a
-        keyword), each a line pitch (0.8-1.6 em) from the next and starting within 3 em of its
-        edge (a loop's body indented, its end not), and a line of the block opens on a bold
-        keyword (`opens_on_keyword`). Without line numbers no tab or number says so: "lo ← 0"
-        (3/4 italic letters and operators) went complex (`math_kind`), "while lo ≤ hi do" and
-        "end while" into its picture, one picture of the algorithm. A display formula is no
-        line of such a block, nor are hand-broken formula lines (`$n = 10$\\\\ $m = 20$`)."""
+        line is one of a block of three or more short lines of its size (`STATEMENT_WORDS`) with
+        no bullet or label, each a line pitch (0.8-1.6 em) from the next and starting within 3 em
+        of its edge (a loop's body indented, its end not), two of which open on a bold keyword
+        (`opens_on_keyword`: a loop and its end, a test and its else). Without line numbers no tab
+        or number says so: "lo ← 0" (3/4 italic letters and operators) went complex
+        (`math_kind`), "while lo ≤ hi do" and "end while" into its picture, one picture of the
+        algorithm. A display formula is no line of such a block, nor are hand-broken formula lines
+        (`$n = 10$\\\\ $m = 20$`); nor is prose opening on a bold "Input:", "Do", "Case 1:" or an
+        item's "Break": its first line is long, an item's is bulleted, and one keyword line makes
+        no block (taken as two lines, every such paragraph was cut after its first line)."""
         size = line.size
-        near = [o for o in self.all_lines if o.spans[0].horizontal and o.content
-                and o.reason not in ("theme", "figure", "rotated") and abs(o.size - size) <= 0.2 * size
-                and (opens_on_keyword(o) or len(o.text.split()) <= STATEMENT_WORDS)]
+
+        def short(o: Line) -> bool:
+            return sum(sum(ch.isalpha() for ch in w) >= 2 for w in o.text.split()) <= STATEMENT_WORDS
+
+        near = [o for o in self.all_lines if o.spans[0].horizontal and o.content and o.bullet is None
+                and o.tab is None and o.reason not in ("theme", "figure", "rotated")
+                and abs(o.size - size) <= 0.2 * size and short(o)]
         if not any(o is line for o in near):
             return False
         block, todo = [line], [line]
@@ -530,7 +537,7 @@ class ParagraphsMixin(LinesMixin):
                         and abs(o.x0 - m.x0) <= 3 * size:
                     block.append(o)
                     todo.append(o)
-        return any(opens_on_keyword(o) for o in block)
+        return len(block) >= 3 and sum(opens_on_keyword(o) for o in block) >= 2
 
     def continues(self, par: Paragraph, line: Line) -> Align | None:
         """How `line` continues `par` ('left' | 'center' | 'right'), or None. `join_indent`

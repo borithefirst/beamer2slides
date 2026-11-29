@@ -268,6 +268,62 @@ def test_an_unnumbered_algorithm_is_its_statements():
     assert [round(p["text_x0"], 2) for p in paragraphs(slide)[1:]] == [39.26, 39.26, 55.62, 39.26]
 
 
+BOLD_OPENINGS: list[Word] = [
+    # \item \textbf{Input:} a weighted graph $G$ with $n$ vertices and a source vertex in it.
+    # \item \textbf{Output:} the shortest distance from the source to every other vertex.
+    ("▶", "MSAM10", BODY, 36.22, 44.7, 87.16, 98.07), ("Input:", "CMSSBX10", BODY, 50.16, 79.86, 90.79, 99.32),
+    ("a", "CMSS10", BODY, 84.72, 89.96, 90.79, 99.32), ("weighted", "CMSS10", BODY, 93.59, 133.69, 90.79, 99.32),
+    ("graph", "CMSS10", BODY, 137.32, 162.99, 90.79, 99.32), ("G", "CMSSI10", BODY, 166.7, 173.96, 90.79, 99.32),
+    ("with", "CMSS10", BODY, 178.91, 198.53, 90.79, 99.32), ("n", "CMSSI10", BODY, 202.18, 207.81, 90.79, 99.32),
+    ("vertices", "CMSS10", BODY, 211.65, 245.64, 90.79, 99.32), ("and", "CMSS10", BODY, 249.28, 265.77, 90.79, 99.32),
+    ("a", "CMSS10", BODY, 269.41, 274.65, 90.79, 99.32), ("source", "CMSS10", BODY, 278.28, 306.95, 90.79, 99.32),
+    ("vertex", "CMSS10", BODY, 50.17, 77.57, 104.34, 112.87), ("in", "CMSS10", BODY, 81.2, 89.43, 104.34, 112.87),
+    ("it.", "CMSS10", BODY, 93.07, 102.63, 104.34, 112.87), ("▶", "MSAM10", BODY, 36.23, 44.7, 117.25, 128.16),
+    ("Output:", "CMSSBX10", BODY, 50.17, 89.33, 120.88, 129.41), ("the", "CMSS10", BODY, 94.2, 108.61, 120.88, 129.41),
+    ("shortest", "CMSS10", BODY, 112.24, 147.82, 120.88, 129.41),
+    ("distance", "CMSS10", BODY, 151.46, 188.35, 120.88, 129.41),
+    ("from", "CMSS10", BODY, 191.98, 213.15, 120.88, 129.41), ("the", "CMSS10", BODY, 216.79, 231.2, 120.88, 129.41),
+    ("source", "CMSS10", BODY, 234.84, 263.5, 120.88, 129.41), ("to", "CMSS10", BODY, 267.14, 276.53, 120.88, 129.41),
+    ("every", "CMSS10", BODY, 280.17, 303.64, 120.88, 129.41), ("other", "CMSS10", BODY, 307.27, 330.86, 120.88, 129.41),
+    ("vertex.", "CMSS10", BODY, 50.17, 80.59, 134.43, 142.96),
+    # \textbf{Do} write short sentences ... \par \textbf{If} the slide ... \par \textbf{Case 1:} ...
+    ("Do", "CMSSBX10", BODY, 28.35, 43.01, 163.43, 171.96), ("write", "CMSS10", BODY, 46.65, 69.2, 163.43, 171.96),
+    ("short", "CMSS10", BODY, 72.83, 95.46, 163.43, 171.96), ("sentences", "CMSS10", BODY, 99.09, 142.02, 163.43, 171.96),
+    ("that", "CMSS10", BODY, 145.65, 164.39, 163.43, 171.96), ("the", "CMSS10", BODY, 168.04, 182.45, 163.43, 171.96),
+    ("audience", "CMSS10", BODY, 186.08, 225.33, 163.43, 171.96), ("can", "CMSS10", BODY, 228.96, 244.67, 163.43, 171.96),
+    ("read", "CMSS10", BODY, 248.32, 267.74, 163.43, 171.96), ("in", "CMSS10", BODY, 271.38, 279.6, 163.43, 171.96),
+    ("a", "CMSS10", BODY, 283.24, 288.47, 163.43, 171.96), ("few", "CMSS10", BODY, 292.12, 307.74, 163.43, 171.96),
+    ("seconds", "CMSS10", BODY, 28.35, 63.1, 176.98, 185.51), ("at", "CMSS10", BODY, 66.74, 75.91, 176.98, 185.51),
+    ("most.", "CMSS10", BODY, 79.55, 104.81, 176.98, 185.51),
+    ("If", "CMSSBX10", BODY, 28.35, 35.61, 190.53, 199.06), ("the", "CMSS10", BODY, 40.09, 54.5, 190.53, 199.06),
+    ("slide", "CMSS10", BODY, 58.13, 77.98, 190.53, 199.06), ("is", "CMSS10", BODY, 81.62, 88.39, 190.53, 199.06),
+    ("crowded,", "CMSS10", BODY, 92.03, 132.31, 190.53, 199.06), ("split", "CMSS10", BODY, 135.96, 154.9, 190.53, 199.06),
+    ("it", "CMSS10", BODY, 158.53, 165.06, 190.53, 199.06), ("into", "CMSS10", BODY, 168.7, 186.31, 190.53, 199.06),
+    ("two", "CMSS10", BODY, 189.96, 206.19, 190.53, 199.06), ("slides", "CMSS10", BODY, 209.82, 233.85, 190.53, 199.06),
+    ("with", "CMSS10", BODY, 237.49, 257.1, 190.53, 199.06), ("one", "CMSS10", BODY, 260.74, 276.66, 190.53, 199.06),
+    ("idea", "CMSS10", BODY, 280.3, 298.6, 190.53, 199.06), ("each", "CMSS10", BODY, 302.25, 322.8, 190.53, 199.06),
+    ("instead.", "CMSS10", BODY, 28.35, 63.42, 204.08, 212.61),
+    ("Case", "CMSSBX10", BODY, 28.35, 51.9, 217.63, 226.16), ("1:", "CMSSBX10", BODY, 55.75, 65.08, 217.63, 226.16),
+    ("the", "CMSS10", BODY, 69.88, 84.29, 217.63, 226.16), ("list", "CMSS10", BODY, 87.79, 101.1, 217.63, 226.16),
+    ("is", "CMSS10", BODY, 104.6, 111.38, 217.63, 226.16), ("empty,", "CMSS10", BODY, 114.87, 144.78, 217.63, 226.16),
+    ("so", "CMSS10", BODY, 148.32, 157.95, 217.63, 226.16), ("we", "CMSS10", BODY, 161.44, 173.44, 217.63, 226.16),
+    ("return", "CMSS10", BODY, 176.93, 204.41, 217.63, 226.16), ("the", "CMSS10", BODY, 207.91, 222.32, 217.63, 226.16),
+    ("default", "CMSS10", BODY, 225.82, 257.02, 217.63, 226.16), ("value", "CMSS10", BODY, 260.53, 283.85, 217.63, 226.16),
+    ("right", "CMSS10", BODY, 287.35, 308.69, 217.63, 226.16), ("away", "CMSS10", BODY, 312.19, 334.24, 217.63, 226.16),
+    ("to", "CMSS10", BODY, 28.35, 37.74, 231.18, 239.71), ("the", "CMSS10", BODY, 41.37, 55.78, 231.18, 239.71),
+    ("caller.", "CMSS10", BODY, 59.43, 86.28, 231.18, 239.71)]
+
+
+def test_items_and_paragraphs_opening_on_a_bold_keyword_are_no_pseudocode():
+    # the guard of `pseudocode_statement` (review codereview5 kw.tex, two of its slides on one
+    # page): two items and three paragraphs opening on bold "Input:", "Output:", "Do", "If",
+    # "Case 1:", each wrapped onto a short line, were cut after their first lines
+    slide = classify_page(page(spans(BOLD_OPENINGS), [], []), BODY)
+    assert [said(p).split()[:2] for p in paragraphs(slide)] == [
+        ["Input:", "a"], ["Output:", "the"], ["Do", "write"], ["If", "the"], ["Case", "1:"]]
+    assert [said(p).split()[-1] for p in paragraphs(slide)] == ["it.", "vertex.", "most.", "instead.", "caller."]
+
+
 def test_formula_lines_by_no_keyword_are_as_they_were():
     # the guard: with no bold keyword the block is no pseudocode, and "lo ← 0" is still a display
     slide = classify_page(unnumbered_loop(False), BODY)
