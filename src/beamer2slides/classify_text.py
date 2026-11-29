@@ -20,6 +20,12 @@ from .raw_types import RawDoc, RawDrawing, RawSpan
 from .typing_compat import assert_never
 
 
+# A frame counter: "3", "3 / 9", or in words, "Slide 3 of 9", "Folie 3 von 9", "Diapositive 3 sur
+# 9" (the hunt's r6, a Singapore footline "Slide \insertframenumber\ of \inserttotalframenumber",
+# stayed in every slide's background: a theme text no two slides share is no layout text).
+FRAME_COUNTER_RE = re.compile(r"^(?:(?:slide|page|p\.|frame|folie|seite|diapositive|diapositiva|diapo|página|pagina)\s?)?"
+                              r"\d{1,4}(?:\s?(?:/|of|von|sur|de|di|van)\s?\d{1,4})?$", re.IGNORECASE)
+
 # Operator names set upright inside formulas (\min, \lim, \log, \operatorname{Var}): words of a
 # formula, not of prose around it.
 OPERATOR_NAMES = {

@@ -10,7 +10,7 @@ from .classify_model import (
     ACCENTS, SMALL_IMAGE_PT, Fraction, Line, Rect, Span, cluster_rects, extension_font, overlap, reads_rtl, union_all,
 )
 from .classify_text import (
-    BULLET_GLYPHS, COMPOSED, DISPLAY_WORD_SHARE, ENUM_RE, ENUM_SEP_EM, EQ_NUMBER_RE, LABEL_SEP_EM, MATH_OPERATORS,
+    BULLET_GLYPHS, COMPOSED, DISPLAY_WORD_SHARE, ENUM_RE, FRAME_COUNTER_RE, ENUM_SEP_EM, EQ_NUMBER_RE, LABEL_SEP_EM, MATH_OPERATORS,
     OPERATOR_NAMES, NEGATION, WORD_RE, accent_beside, bullet_shape, cjk_sentence, footnote_mark, full_width, is_code,
     italic_word, label_columns, label_of, long_arrow_groups, math_content, prose_share, script_of, unmeasured_symbols,
 )
@@ -111,11 +111,27 @@ class ReasonsMixin(FiguresMixin):
 
     def inside_figure_share(self, line: Line) -> float:
         """Share of the line's characters whose span centre lies in a figure region. A list
-        whose number sits in a drawn box has one character inside, not the whole line."""
+        whose number sits in a drawn box has one character inside, not the whole line. An
+        ornament of the header or footer band (`band_ornament`) is no figure here either, as it
+        labels nothing in the label pass: a frame number on a TikZ circle in the footline (a
+        12.2 pt disc at y 254.3 of 272.1, the '2' at its centre) was the circle's label, under
+        PICTURE_MIN_PT, and left in the background on every frame (hunt templates-6)."""
         total = sum(len(s.text.strip()) for s in line.spans) or 1
+        regions = [reg for reg in self.regions if not self.band_ornament(reg)]
         inside = sum(len(s.text.strip()) for s in line.spans
-                     if any(reg.expand(1).contains(s.rect.cx, s.rect.cy) for reg in self.regions))
+                     if any(reg.expand(1).contains(s.rect.cx, s.rect.cy) for reg in regions))
         return inside / total
+
+    def frame_counter(self, line: Line) -> bool:
+        """The frame's own number in the header or footer band, at most the body's size: "3",
+        "3 / 9" (`FRAME_COUNTER_RE`), its first number the page's label, which beamer makes the
+        frame number. A \\footnotesize number on a footline badge (8.97 pt of a 10.91 pt body,
+        over the 0.7 the band's theme test asks) was body text, or the badge's figure label."""
+        text = line.text.strip()
+        number = re.search(r"\d+", text)
+        return (line.rect.y1 <= 0.13 * self.H or line.rect.y0 >= 0.87 * self.H) and line.size <= self.body \
+            and number is not None and FRAME_COUNTER_RE.match(text) is not None \
+            and number.group() == self.raw["label"].strip()
 
     def prose_under_graphic(self, line: Line) -> bool:
         """A line of prose that a graphic is drawn over (a tikzmark arrow crossing it, a
@@ -889,6 +905,8 @@ class ReasonsMixin(FiguresMixin):
                     line.reason = "figure"
             elif line.size <= 0.7 * self.body and (line.rect.y1 <= 0.13 * self.H or line.rect.y0 >= 0.87 * self.H):
                 line.reason = "theme"
+            elif self.frame_counter(line):
+                line.reason = "theme"  # a per-slide footer text (classify.promote_theme_text)
             elif line.text.strip() and all(s.id in self.furniture for s in line.spans if s.text.strip()):
                 line.reason = "theme"  # the deck's furniture (classify.furniture), whatever its size
             elif line.size < 0.78 * self.body and self.on_edge_artwork(line.rect):

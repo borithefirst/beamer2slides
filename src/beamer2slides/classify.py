@@ -32,18 +32,12 @@ from .classify_model import Paragraph, box_outline, new_span, upright_ellipse  #
 from .classify_graphics import without_page_frame
 from .classify_paragraphs import FURNITURE_BAND, TITLE_STEP
 from .classify_reasons import ReasonsMixin
-from .classify_text import TITLE_BAND, body_size, math_text, own_pitches, with_own_pitches
+from .classify_text import FRAME_COUNTER_RE, TITLE_BAND, body_size, math_text, own_pitches, with_own_pitches
 from .classify_text import (  # noqa: F401 (callers take these from here)
     bullet_shape, card_text, compose_accents, first_word_width, gap_between, hyphen_cut, label_of, math_family,
     math_pieces, negate, span_runs, type3_symbol,
 )
 from .raw_types import RawDoc, RawPage, RawSpan
-
-# A frame counter: "3", "3 / 9", or in words, "Slide 3 of 9", "Folie 3 von 9", "Diapositive 3 sur
-# 9" (the hunt's r6, a Singapore footline "Slide \insertframenumber\ of \inserttotalframenumber",
-# stayed in every slide's background: a theme text no two slides share is no layout text).
-FRAME_COUNTER_RE = re.compile(r"^(?:(?:slide|page|p\.|frame|folie|seite|diapositive|diapositiva|diapo|página|pagina)\s?)?"
-                              r"\d{1,4}(?:\s?(?:/|of|von|sur|de|di|van)\s?\d{1,4})?$", re.IGNORECASE)
 
 
 class PageClassifier(ReasonsMixin):
@@ -458,14 +452,12 @@ def mark_title_page(slides: list[ir.Slide], doc_title: str) -> None:
 def promote_theme_text(slides: list[ir.Slide]) -> list[ir.ThemeText]:
     """Theme text (header/footer lines) identical in content and position on every slide
     - author, short title, institute, date - becomes text on the slide layouts, edited once
-    for the whole deck. Slide numbers and section navigation differ per slide and stay put."""
-    if len(slides) < 2:
-        for s in slides:
-            s["on_layout"] = []
-        return []
+    for the whole deck. Slide numbers and section navigation differ per slide and stay put.
+    A deck of one slide shares nothing with another, but its frame counter is still its footer
+    text: a \\footnotesize "1 / 1" that was body text (`frame_counter`) went into the background."""
     keys = [{t["key"]: t for t in s["theme_texts"]} for s in slides]
-    common = set(keys[0]).intersection(*keys[1:])
-    shifted = shifted_theme_texts(keys, common)
+    common = set(keys[0]).intersection(*keys[1:]) if len(slides) >= 2 else set()
+    shifted = shifted_theme_texts(keys, common) if len(slides) >= 2 else set()
     for slide, by_key in zip(slides, keys):
         mine = {k for k in by_key if k in common or loose_key(k) in shifted}
         moved = {sid for k in mine for sid in by_key[k]["spans"]}
