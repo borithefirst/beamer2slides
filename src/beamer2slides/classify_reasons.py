@@ -888,6 +888,7 @@ class ReasonsMixin(FiguresMixin):
                    and not any(r is p for p in photos)] + \
             [l.rect for l in self.axis_label_column(lines)]
         bare = {id(r) for r in regions if bare_rule(r, self.graphics, self.body)}
+        lone = {id(r) for r in regions if self.lone_icon(r, regions)}  # (labels nothing: `lone_icon`)
         joined: list[Line] = []
         changed = True
         while changed:
@@ -897,7 +898,7 @@ class ReasonsMixin(FiguresMixin):
                         not (self.short_label(line.text) or self.tick_row(line)) or self.wrapped_end(line, lines):
                     continue
                 words = [s for s in line.content if s.text.strip() and not TICK_NUMBER_RE.fullmatch(s.text.strip())]
-                nearby = [reg for reg in regions if reg.distance(line.rect) <= 0.8 * line.size] + \
+                nearby = [reg for reg in regions if id(reg) not in lone and reg.distance(line.rect) <= 0.8 * line.size] + \
                     [p for p in photos if p.intersects(line.rect) and p.y0 <= line.rect.cy <= p.y1]
                 if any(id(reg) not in bare for reg in nearby) or (nearby and not words):
                     line.reason = "figure"

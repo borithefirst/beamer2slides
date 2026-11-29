@@ -951,6 +951,18 @@ class GraphicsMixin(TablesMixin):
                  any(0 <= s.x0 - g.x1 <= 12 and s.y0 < g.cy < s.y1 for s in spans)]
         return any(a is not b and abs(a.cy - b.cy) <= 1 and 0 < b.x0 - a.x1 <= 100 for a in marks for b in marks)
 
+    def lone_icon(self, r: Rect, regions: list[Rect]) -> bool:
+        """A figure region that is icon-font glyphs alone, no other graphic within 0.8 em of it:
+        a `\\faDatabase` set on a line of its own over a card's `\\textbf{Storage}`, a character
+        of the text, which labels nothing (`assign_reasons`) and centres the lines under it as a
+        picture does (`centred_under_figure`). (Three such cards side by side, talk2 p5: each
+        heading's font box 6.94 pt under its icon, within 0.8 em, became the icon's figure label,
+        the heading baked into a picture with it. Icons in a TikZ diagram are near its strokes.)"""
+        glyphs = [s.rect for s in self.spans_by_id.values() if s.info.family == "icon"]
+        held = [g for g in self.graphics if r.contains_rect(g, tol=0.5)]
+        return bool(held) and all(any(i.contains_rect(g, tol=0.5) for i in glyphs) for g in held) and \
+            not any(o is not r and o.distance(r) <= 0.8 * self.body for o in regions)
+
     def band_ornament(self, r: Rect) -> bool:
         """A small graphic in the header or footer band (navigation symbols, a title's accent
         bar): theme furniture that stays in the background and joins nothing into a figure."""

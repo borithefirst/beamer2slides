@@ -46,7 +46,7 @@ FLUSH_RIGHT = 0.5  # pt: lone lines ending this near a line beside them end with
 # under the name).
 CAPTION_CENTRED = 1.0
 CAPTION_STEP_EM = 1.5
-CAPTION_PICTURE_EM = 2.0  # a picture is this many em of its caption's size tall or more (an icon over its label is not)
+CAPTION_PICTURE_EM = 2.0  # a picture is this many em of its caption's size tall or more, or an icon alone (`lone_icon`)
 # A listing's lines follow at its own pitch (`at_listing_pitch`), as far as this many em of its
 # glyphs apart: a scaled mono face on the text's baselines (beramono scaled=0.8, 1.55 em;
 # fontspec Scale, 1.68 em). Its steps agree to this many pt (TeX's \baselineskip, rounded).
@@ -371,10 +371,11 @@ class ParagraphsMixin(LinesMixin):
         region is a picture, CAPTION_PICTURE_EM of the line's size tall or more (no footnote
         rule, list ball or navigation symbol: a footnote 1 pt off the middle of the rule over
         it, 'Then:' 0.8 pt off an enumerate ball's, a frame counter under beamer's navigation
-        symbols were all centred); the line's middle is the region's within CAPTION_CENTRED, and
-        its width is not the region's (a line as wide as its picture is centred on it whatever
-        its alignment). Three photos
-        in \\hfill-separated minipages, each with a name and a \\small role centred under it
+        symbols were all centred), or an icon glyph alone (`lone_icon`: a card's \\faDatabase over
+        its heading and \\small line, \\centering in three minipages, talk2 p5, came out left,
+        centred and right as the names did); the line's middle is the region's within
+        CAPTION_CENTRED, and its width is not the region's (a line as wide as its picture is
+        centred on it whatever its alignment). Three photos in \\hfill-separated minipages, each with a name and a \\small role centred under it
         (figures hunt, captions.tex): 'Ana Ruiz' 74.24 under a picture centred at 74.25, and
         the other two 0.01 off theirs; only the middle one is centred on the page, so the names
         came out left, centred and right, and the third was the left column's \\hfill piece."""
@@ -385,7 +386,8 @@ class ParagraphsMixin(LinesMixin):
         if not above:
             return False
         region = max(above, key=lambda g: g.y1)
-        if region.h < CAPTION_PICTURE_EM * line.size or abs(r.cx - region.cx) > CAPTION_CENTRED \
+        if region.h < CAPTION_PICTURE_EM * line.size and not self.lone_icon(region, self.regions) \
+                or abs(r.cx - region.cx) > CAPTION_CENTRED \
                 or abs(r.w - region.w) <= 2 * CAPTION_CENTRED:
             return False
         between = sorted((l.rect for l in self.all_lines if l is not line and l.content

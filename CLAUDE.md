@@ -183,7 +183,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   (a bulleted one's: its siblings anywhere; a bulleted line by a list's lines, never page-centred,
   `LIST_NEIGHBOUR_EM`) start is left-aligned (`single_line_align`), a lone line flush with a right-aligned paragraph, or with a lone unbulleted line starting
   elsewhere (`FLUSH_RIGHT`), beside it right-aligned, one centred on the picture straight above
-  it centred, no \hfill piece (`centred_under_figure`: names under photos in minipages);
+  it centred, no \hfill piece (`centred_under_figure`: names under photos in minipages; an icon glyph alone too, which
+  labels nothing and is its own picture, `lone_icon`, `icon_figure`: a card's \faDatabase over its heading);
   lines broken by hand never join (`hand_broken`; a centred line with room for the next word
   under the widest line on its axis ends its paragraph, `centred_break`/`centred_measure`, the
   pieces' other lines kept as soft breaks, `centred_cuts`; beside other content a column is measured by

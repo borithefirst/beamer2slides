@@ -388,7 +388,9 @@ class FiguresMixin(ParagraphsMixin):
         links = self.page_links()
         for c in [piece for cluster in cluster_apart(rects, 0.8 * self.body, apart, PHOTO_TOUCH)
                   for piece in link_pieces(cluster, rects, links)]:
-            if max(c.w, c.h) < PICTURE_MIN_PT and picture_link(c, links) is None:
+            small = max(c.w, c.h) < PICTURE_MIN_PT and picture_link(c, links) is None
+            icons: list[Span] = self.icon_figure(c, label_spans) if small else []
+            if small and not icons:
                 # (a smaller one stays in the background, unless it is what a link is on: a
                 # \beamerbutton{Model} is 24.5 x 8 pt, and only an element can carry its link)
                 continue
@@ -406,6 +408,11 @@ class FiguresMixin(ParagraphsMixin):
                 # picture painting both again
                 continue
             over_text = any(t.intersects(c) and not grazed(e, t, c) for e, t in zip(text_elements, text_rects))
+            if icons:
+                if not over_text:
+                    out.append({"id": f"p{self.raw['index']}f{len(out)}", "kind": "image", "role": "icon",
+                                "bbox": c.expand(0.5).as_list(), "spans": [s.id for s in icons]})
+                continue
             read = None if over_text or not self.fill_grid(c) else self.table_from(c, label_spans, text_rects, len(out))
             if read:
                 out += [read.table, *read.pictures]  # shaded cells edge to edge: a table, not a diagram of boxes
@@ -722,6 +729,20 @@ class FiguresMixin(ParagraphsMixin):
             self.standing.append(StandingFigure(
                 drawing=union_all(inside),
                 caption=frozenset(s.id for l in given + [l for _, l in met] for s in l.spans)))
+
+    def icon_figure(self, c: Rect, label_spans: list[Span]) -> list[Span]:
+        """The icon-font glyphs a figure cluster under `PICTURE_MIN_PT` is made of, if it holds
+        nothing else (no drawing, image or word): a line of icons alone (`icon_item`'s figure), a
+        picture of their own however small. (A `\\faDatabase` over a card's heading, 9.6 x 10.9
+        pt, stayed in the background once the heading was no longer its label: `lone_icon`.)"""
+        box = c.expand(0.5)
+        held = [s for s in label_spans if box.contains_rect(s.rect, tol=0.5)]
+        if not held or any(s.info.family != "icon" for s in held):
+            return []
+        if any(box.contains_rect(g, tol=0.5) and not any(s.rect.contains_rect(g, tol=0.5) for s in held)
+               for g in self.graphics):
+            return []
+        return held
 
     def release_stranded_labels(self, lines: list[Line], joined: list[Line]) -> None:
         """Labels joined to graphics that `figures` will make no picture of - a cluster under
