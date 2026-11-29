@@ -16,7 +16,7 @@ import pytest
 
 from beamer2slides import notes
 from beamer2slides.devtools import notes_score
-from beamer2slides.extract import StepView, ViewSpan, extract, step_view
+from beamer2slides.extract import NO_FURNITURE, StepView, ViewSpan, extract, step_view
 from beamer2slides.inverse import Workspace, tex_env
 from beamer2slides.notes import NoteLine, NotesMode, Prepared, SourceNotes
 from beamer2slides.pdf import Char, Document, char_box
@@ -360,15 +360,15 @@ def test_plain_note_pages_are_told_by_their_labels() -> None:
 
 def frame_view(title: str, words: str, frame: tuple[int, int] | None) -> StepView:
     """A 4:3 slide as `same_frame` sees it: its title, its words on one line, Madrid's footline."""
-    spans = [ViewSpan(text=title, bbox=(8.5, 8.8, 60.0, 23.2), baseline=20.0, size=14.35)]
+    spans = [ViewSpan(text=title, bbox=(8.5, 8.8, 60.0, 23.2), baseline=20.0, size=14.35, level=True)]
     x = 11.0
     for line, y, size in ((words, 120.0, 10.91), ("Alice Author Edge Scheduling March 2027 1 / 2", 269.0, 5.98)):
         for w in line.split():
             spans.append(ViewSpan(text=w, bbox=(x, y - 0.75 * size, x + 0.5 * size * len(w), y + 0.25 * size),
-                                  baseline=y, size=size))
+                                  baseline=y, size=size, level=True))
             x += 0.5 * size * (len(w) + 1)
         x = 11.0
-    return step_view(spans, [], 272.13, frame)
+    return step_view(spans, [], 272.13, frame, NO_FURNITURE)
 
 
 def test_a_frames_last_step_carries_every_steps_note() -> None:

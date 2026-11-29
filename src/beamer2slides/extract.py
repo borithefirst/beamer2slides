@@ -2156,47 +2156,123 @@ def navigation_frame(links: Sequence[tuple[Box, int]], index: int, last: int, he
 @dataclass(frozen=True, kw_only=True)
 class ViewSpan:
     """A span as `same_frame` compares it: its text, its box and baseline in the slide's own
-    space (a second screen's slide is half its page), its size."""
+    space (a second screen's slide is half its page), its size, and whether it is level text."""
     text: str
     bbox: Box
     baseline: float
     size: float
+    level: bool
+
+
+def is_level(direction: Sequence[float]) -> bool:
+    """A span's direction (`dir`) is level text's, left to right."""
+    return direction[0] > 0 and abs(direction[1]) < 0.05 * direction[0]
+
+
+SpanPlace = tuple[str, int, int]
+"""A span's words and where it is drawn, in halves of its size (`span_place`)."""
+
+FURNITURE_LABELS = 3  # a span drawn at one place on pages of this many labels is the document's furniture
+TITLE_BAND = 0.25  # of the slide's height: a frame title starts above it
+
+
+def span_place(s: ViewSpan) -> SpanPlace:
+    """`s`'s words and its top left corner, to half its size: what recurs on every page that
+    draws the same furniture."""
+    step = 0.5 * s.size if s.size > 0 else 1.0
+    return s.text.strip(), round(s.bbox[0] / step), round(s.bbox[1] / step)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Furniture:
+    """What a document draws at one place on pages of different frames (`document_furniture`):
+    `places` on pages of `FURNITURE_LABELS` labels or more, `common` those of them on at least
+    half of its labels."""
+    places: frozenset[SpanPlace]
+    common: frozenset[SpanPlace]
+
+
+NO_FURNITURE = Furniture(places=frozenset(), common=frozenset())
+
+
+def document_furniture(pages: Sequence[tuple[str, Sequence[ViewSpan]]]) -> Furniture:
+    """The `Furniture` of a document's pages (`pages`: each page's label and spans). Only the header
+    and footer bands were furniture to `same_frame`, and what a theme draws elsewhere on every
+    page counted as each frame's own words (overlays2-1): PaloAlto's sidebar (the talk's title,
+    author and sections, 7 of a backup's 11 words), a custom side panel or a watermark turned 30°
+    (one span per glyph: CONFIDENTIAL was 12 of a "Questions?" page's 16 words), so that a
+    [noframenumbering] frame after another shared its number and nearly all its words and was
+    dropped as a step of it. Steps of one frame share their label, so what recurs on pages of
+    three labels is the document's, not a frame's."""
+    labels: dict[SpanPlace, set[str]] = {}
+    for label, spans in pages:
+        for s in spans:
+            if s.text.strip():
+                labels.setdefault(span_place(s), set()).add(label)
+    count = len({label for label, _ in pages})
+    places = frozenset(place for place, on in labels.items() if len(on) >= FURNITURE_LABELS)
+    return Furniture(places=places, common=frozenset(place for place in places if 2 * len(labels[place]) >= count))
 
 
 @dataclass(frozen=True, kw_only=True)
 class StepView:
     """A page as `same_frame` compares it: its frame title (`step_view`) and the spans it is set in
-    (`heading`), its spans, the words it draws and does not show (`hidden_text`), the slide's
-    height, and its frame by the navigation symbols (`navigation_frame`; None without them)."""
+    (`heading`), its spans, those of them that are the document's furniture (`furniture`), the
+    words it draws and does not show (`hidden_text`), the slide's height, and its frame by the
+    navigation symbols (`navigation_frame`; None without them)."""
     title: str
     heading: tuple[ViewSpan, ...]
     spans: tuple[ViewSpan, ...]
+    furniture: tuple[ViewSpan, ...]
     hidden: tuple[str, ...]
     height: float
     frame: tuple[int, int] | None
 
 
 def step_view(spans: Sequence[ViewSpan], hidden: Sequence[str], height: float,
-              frame: tuple[int, int] | None) -> StepView:
-    """The page's `StepView`. Its title is the largest text in the top fifth, not all of that
-    band: a subtitle set with \\framesubtitle<n>, or a TikZ label drawn up there on one step,
-    changed the band's text from step to step and split one frame into several."""
-    band = [s for s in spans if s.bbox[3] < 0.2 * height and s.text.strip()]
+              frame: tuple[int, int] | None, furniture: Furniture) -> StepView:
+    """The page's `StepView` (`furniture`: its document's). Its title is the largest text starting
+    in the top quarter (`TITLE_BAND`) and what is set at its size right under it (a title's
+    second line), not all of that band: a subtitle set with \\framesubtitle<n>, or a TikZ label
+    drawn up there on one step, changed the band's text from step to step and split one frame
+    into several, and metropolis' title (11.96 pt) is within 0.9 of its body (10.91 pt), whose
+    first item starts at 64.4 pt of 272 on a step it is centred on (figures-d2). What the
+    document draws on most of its frames is no title (overlays2-3): a DRAFT stamp at the top
+    right (24.79 pt) was every frame's title, and so was Dresden's headline (5.98 pt) where three
+    rows of section dots pushed the frame title (14.35 pt, 42.9 to 57.2 pt) out of the top fifth
+    it was looked for in; with one title on every page, every [noframenumbering] frame after
+    another was taken for a step of it. Nor is turned text a title: a side panel's words turned
+    90° (\\large, one span per glyph) were every page's title "L A I T"."""
+    band = [s for s in spans if s.bbox[1] < TITLE_BAND * height and s.text.strip() and s.level
+            and span_place(s) not in furniture.common]
     heading: list[ViewSpan] = []
     if band:
         big = max(s.size for s in band)
-        heading = [s for s in sorted(band, key=lambda s: (round(s.baseline), s.bbox[0])) if s.size >= 0.9 * big]
+        tall = sorted((s for s in band if s.size >= 0.9 * big), key=lambda s: s.bbox[1])
+        reach = tall[0].bbox[3] + 0.5 * big
+        for s in tall:
+            if s.bbox[1] <= reach:
+                heading.append(s)
+                reach = max(reach, s.bbox[3] + 0.5 * big)
+        heading.sort(key=lambda s: (round(s.baseline), s.bbox[0]))
     return StepView(title=" ".join(s.text.strip() for s in heading), heading=tuple(heading), spans=tuple(spans),
+                    furniture=tuple(s for s in spans if span_place(s) in furniture.places),
                     hidden=tuple(hidden), height=height, frame=frame)
 
 
-def raw_step_view(page: RawPage, last: int) -> StepView:
-    """`step_view` of a raw page, what it draws seen or not (`last`: the document's last page)."""
-    spans = [ViewSpan(text=s["text"], bbox=_box4(s["bbox"]), baseline=s["origin"][1], size=s["size"])
-             for s in page["spans"]]
+def page_view_spans(page: RawPage) -> list[ViewSpan]:
+    """A raw page's spans as `same_frame` compares them."""
+    return [ViewSpan(text=s["text"], bbox=_box4(s["bbox"]), baseline=s["origin"][1], size=s["size"],
+                     level=is_level(s["dir"])) for s in page["spans"]]
+
+
+def raw_step_view(page: RawPage, last: int, furniture: Furniture) -> StepView:
+    """`step_view` of a raw page, what it draws seen or not (`last`: the document's last page,
+    `furniture` its `document_furniture`)."""
     links = [(_box4(link["bbox"]), target) for link in page["links"] if (target := link.get("page")) is not None]
     height = page["size"][1]
-    return step_view(spans, page.get("hidden_text", []), height, navigation_frame(links, page["index"], last, height))
+    return step_view(page_view_spans(page), page.get("hidden_text", []), height,
+                     navigation_frame(links, page["index"], last, height), furniture)
 
 
 def _step_words(view: StepView) -> list[str]:
@@ -2209,18 +2285,23 @@ def _in_band(s: ViewSpan, height: float) -> bool:
 
 
 def _repeated_furniture(s: ViewSpan, a: StepView, b: StepView) -> bool:
-    """`s`, a span of `a`, lies in the header or footer band and `b` draws its words at the same
-    place: a footline's author, title, date and frame counter, a headline's sections."""
-    return _in_band(s, a.height) and any(
-        t.text.strip() == s.text.strip() and _in_band(t, b.height) and abs(t.bbox[0] - s.bbox[0]) <= 0.5 * s.size
+    """`s`, a span of `a`, lies in the header or footer band, or is turned, and `b` draws its words
+    at the same place: a footline's author, title, date and frame counter, a headline's sections,
+    a side panel's words turned 90° one span per glyph (b_appx2's "ACME Research Lab" was 15 of
+    a backup's 19 own words, all in the next backup's body, on pages of one label)."""
+    def furniture(t: ViewSpan, height: float) -> bool:
+        return _in_band(t, height) or not t.level
+    return furniture(s, a.height) and any(
+        t.text.strip() == s.text.strip() and furniture(t, b.height) and abs(t.bbox[0] - s.bbox[0]) <= 0.5 * s.size
         and abs(t.bbox[1] - s.bbox[1]) <= 0.5 * s.size for t in b.spans)
 
 
 def _body_words(view: StepView) -> set[str]:
-    """The words `view` draws outside its title and its header and footer bands, seen or not:
-    where a step's own words must recur. A title page's title, author and date are the footline's
-    words of the outline after it (Madrid, AnnArbor), and no step of it."""
-    return {w for s in view.spans if s not in view.heading and not _in_band(s, view.height) for w in s.text.split()} \
+    """The words `view` draws outside its title, its header and footer bands and the document's
+    furniture, seen or not: where a step's own words must recur. A title page's title, author and
+    date are the footline's words of the outline after it (Madrid, AnnArbor), and no step of it."""
+    return {w for s in view.spans if s not in view.heading and not _in_band(s, view.height)
+            and s not in view.furniture for w in s.text.split()} \
         | {w for t in view.hidden for w in t.split()}
 
 
@@ -2232,8 +2313,9 @@ def same_frame(a: StepView, b: StepView, alone: bool) -> bool:
     or nearly all of their text (a later step shows what the earlier one did). Themes that don't
     count some frames (title and section pages, noframenumbering ones) share numbers too, but
     neither their title nor their text. With another title, only a step that keeps nearly all of
-    its own words ("Quiz" -> "Quiz: answer"), its title and the header and footer it shares with
-    every frame left out, and keeps them outside the next one's title and bands (`_body_words`): a
+    its own words ("Quiz" -> "Quiz: answer"), its title, the header and footer it shares with
+    every frame and the document's furniture (`document_furniture`: a sidebar, a watermark) left
+    out, and keeps them outside the next one's title, bands and furniture (`_body_words`): a
     figure-only frame under Madrid's footline shared 10 of its 11 words with the outline after it,
     all but its title, a title page all 7 of its own with that outline's footline, and
     \\frametitle<1>{Question}\\frametitle<2>{Answer} over "Two plus two? \\pause Four." kept 3 of
@@ -2261,7 +2343,8 @@ def same_frame(a: StepView, b: StepView, alone: bool) -> bool:
     if a.title == b.title and alone:
         wb = set(_step_words(b))
         return sum(w in wb for w in wa) / len(wa) >= 0.3
-    own = [w for s in a.spans if s not in a.heading and not _repeated_furniture(s, a, b) for w in s.text.split()] \
+    own = [w for s in a.spans if s not in a.heading and s not in a.furniture and not _repeated_furniture(s, a, b)
+           for w in s.text.split()] \
         + [w for t in a.hidden for w in t.split()]
     body = _body_words(b)
     if a.title == b.title:
@@ -2291,7 +2374,8 @@ def select_overlays(raw: RawDoc, mode: str) -> RawDoc:
     if mode == "all":
         return raw
     pages = raw["pages"]
-    views = [raw_step_view(p, len(pages) - 1) for p in pages]
+    furniture = document_furniture([(p["label"], page_view_spans(p)) for p in pages])
+    views = [raw_step_view(p, len(pages) - 1, furniture) for p in pages]
     alone = alone_in_number([p["label"] for p in pages], [v.title for v in views])
     kept = [p for i, p in enumerate(pages) if i + 1 == len(pages)
             or p["label"] != pages[i + 1]["label"] or not same_frame(views[i], views[i + 1], alone[i])]

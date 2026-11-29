@@ -40,9 +40,9 @@ from pathlib import Path
 from typing import Literal
 
 from .classify_text import BULLET_GLYPHS, ENUM_RE, RAISED_MARKS, compose_accents, math_text
-from .extract import (JOIN_GAP, PageSpan, Reading, StepView, ViewSpan, _label, extract, extract_read,
+from .extract import (JOIN_GAP, NO_FURNITURE, PageSpan, Reading, StepView, ViewSpan, _label, extract, extract_read,
                       alone_in_number, navigation_frame, page_chars, page_marks, readable, same_frame, shown_spans,
-                      step_view)
+                      is_level, step_view)
 from .fonts import font_info
 from .pdf import Char, Document, Drawing, Page, PdfDocument
 from .raw_types import RawDoc
@@ -572,10 +572,10 @@ def _frame_view(shown: list[PageSpan], page: Page, area: Box, last: int) -> Step
 
     def moved(box: Box) -> Box:
         return box[0] - x0, box[1] - y0, box[2] - x0, box[3] - y0
-    spans = [ViewSpan(text=s.text, bbox=moved(s.bbox), baseline=s.origin[1] - y0, size=s.size)
-             for s in shown if inside(s.bbox)]
+    spans = [ViewSpan(text=s.text, bbox=moved(s.bbox), baseline=s.origin[1] - y0, size=s.size,
+                      level=is_level(s.dir)) for s in shown if inside(s.bbox)]
     links = [(link["bbox"], target) for link in page.links() if isinstance(target := link.get("page"), int)]
-    return step_view(spans, [], y1 - y0, navigation_frame(links, page.index, last, y1 - y0))
+    return step_view(spans, [], y1 - y0, navigation_frame(links, page.index, last, y1 - y0), NO_FURNITURE)
 
 
 def union(a: str, b: str) -> str:

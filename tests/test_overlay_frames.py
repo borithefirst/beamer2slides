@@ -1,6 +1,7 @@
 """Which pages of a beamer PDF are steps of one frame (`extract.select_overlays`), on synthetic
 pages with the geometry of the overlays2 hunt's reproducers (4:3 beamer, 362.83 x 272.13 pt):
-mini frames in the headline."""
+theme furniture outside the header and footer bands, mini frames in the headline, a title the
+document draws on every frame."""
 
 from beamer2slides.extract import navigation_frame, select_overlays
 from beamer2slides.raw_types import RawDoc, RawLink, RawPage, RawSpan
@@ -29,6 +30,14 @@ class Slide:
             x0 += w + 0.33 * size
         return x0
 
+    def turned(self, text: str, x0: float, top: float, size: float) -> None:
+        """`text` turned 90° to read upwards, one span per glyph (as PDFium reads it), from `top` down."""
+        for k, letter in enumerate(reversed(text.replace(" ", ""))):
+            y0 = top + 0.6 * size * k
+            self.spans.append({"id": f"p{self.index}s{len(self.spans)}", "text": letter, "font": SANS, "size": size,
+                               "color": "#000000", "alpha": 255, "origin": [x0 + 0.75 * size, y0 + 0.6 * size],
+                               "bbox": [x0, y0, x0 + size, y0 + 0.6 * size], "dir": [0.0, -1.0], "smallcaps": False})
+
     def link(self, box: tuple[float, float, float, float], page: int) -> None:
         self.links.append({"bbox": list(box), "page": page})
 
@@ -44,6 +53,84 @@ def kept(pages: list[Slide]) -> list[int]:
     raw: RawDoc = {"version": 1, "source": {"pdf": "", "producer": "", "pages": len(pages), "title": ""},
                    "pages": [p.raw() for p in pages]}
     return [p["index"] for p in select_overlays(raw, "last")["pages"]]
+
+
+def deck(frames: list[tuple[str, str, str]], furniture: "Furniture") -> list[Slide]:
+    """Pages of (`label`, `title`, `words`), each drawn with `furniture`."""
+    out: list[Slide] = []
+    for label, title, words in frames:
+        page = Slide(len(out), label)
+        furniture(page)
+        if title:
+            page.words(title, 53.3, 26.8, TITLE)
+        for k, line in enumerate(words.split("|")):
+            page.words(line, 59.0, 143.1 + 14.0 * k, BODY)
+        out.append(page)
+    return out
+
+
+class Furniture:
+    """What a theme draws on every page."""
+
+    def __call__(self, page: Slide) -> None:
+        raise NotImplementedError
+
+
+class Sidebar(Furniture):
+    """PaloAlto's sidebar (r1_sidebar_backups): the talk's title and author, its sections, at the
+    left from 53.8 to 100 pt, outside the header and footer bands."""
+
+    def __call__(self, page: Slide) -> None:
+        page.words("Scheduling at", 4.4, 58.5, SMALL)
+        page.words("the Edge", 10.6, 65.5, SMALL)
+        page.words("Alice Author", 5.8, 78.7, SMALL)
+        page.words("Introduction", 3.0, 96.3, SMALL)
+        page.words("Results", 3.0, 103.3, SMALL)
+
+
+class Bare(Furniture):
+    def __call__(self, page: Slide) -> None:
+        pass
+
+
+# a counted frame with a \pause (the document's evidence that it has overlay steps), then
+# frames of their own numbers, then [noframenumbering] backups sharing the last one's
+STEPPED = [("1", "", "Scheduling at the Edge|Alice Author"),
+           ("2", "Motivation", "Latency matters"), ("2", "Motivation", "Latency matters|Cloud is far"),
+           ("3", "Approach", "Place tasks near users"), ("4", "Latency", "Our scheduler cuts the median latency")]
+
+
+def test_a_sidebar_is_no_frames_own_words():
+    """overlays2-1 (x_PaloAlto, 17 frames -> 15 slides): PaloAlto's sidebar words were each
+    page's own, and two [noframenumbering] backups titled "Backup" after "Latency" shared 7 of
+    the first one's 11 own words (0.64 >= 0.3): the first backup was lost. What a page draws at
+    one place on pages of three labels is the document's, not the frame's."""
+    pages = deck(STEPPED + [("4", "Backup", "A 1|B 2"), ("4", "Backup", "C 3|D 4")], Sidebar())
+    assert kept(pages) == [0, 2, 3, 4, 5, 6]
+    # a figure-only frame before a noframenumbering outline: its own words were the sidebar's 8
+    pages = deck(STEPPED + [("4", "Architecture", ""), ("4", "Outline", "Introduction|Results")], Sidebar())
+    assert kept(pages) == [0, 2, 3, 4, 5, 6]
+    # a \pause in such a backup still is a step of it
+    pages = deck(STEPPED + [("4", "Backup", "A 1"), ("4", "Backup", "A 1|B 2")], Sidebar())
+    assert kept(pages) == [0, 2, 3, 4, 6]
+
+
+class Watermark(Furniture):
+    """r4_watermark_questions: a side panel's words turned 90° and CONFIDENTIAL turned 30° over
+    the page's middle, one span per glyph."""
+
+    def __call__(self, page: Slide) -> None:
+        for k, letter in enumerate("ACME"):
+            page.words(letter, 22.0, 180.0 - 9.0 * k, 12.0)
+        for k, letter in enumerate("CONFIDENTIAL"):
+            page.words(letter, 90.0 + 16.0 * k, 190.0 - 9.0 * k, 44.0)
+
+
+def test_a_watermark_turned_glyph_by_glyph_is_no_frames_own_words():
+    """overlays2-1 (r4): an untitled "Questions?" frame before an appendix backup had 16 own
+    words, 15 of them the watermark's and the side panel's glyphs, all in the backup's body."""
+    pages = deck(STEPPED + [("4", "", "Questions?"), ("4", "Backup: dataset", "Traces from 12 sites")], Watermark())
+    assert kept(pages) == [0, 2, 3, 4, 5, 6]
 
 
 def dots(targets: list[int], y: float) -> list[tuple[tuple[float, float, float, float], int]]:
@@ -82,3 +169,69 @@ def test_mini_frames_are_no_navigation_symbols():
         page.words(words, 28.4, 140.4, BODY)
         backups.append(page)
     assert kept(backups) == [0, 1, 2, 3, 4, 5]
+
+
+class Headline(Furniture):
+    """Dresden's headline (r8_headline_title): its sections' names at the top of every page and
+    three rows of dots under them, which push the frame title down to 42.9-57.2 pt."""
+
+    def __call__(self, page: Slide) -> None:
+        for name, x0 in (("Introduction", 8.5), ("Design", 174.8), ("Evaluation", 326.4)):
+            page.words(name, x0, 9.0, SMALL)
+
+
+def headline_deck(frames: list[tuple[str, str, str]]) -> list[Slide]:
+    out: list[Slide] = []
+    for label, title, words in frames:
+        page = Slide(len(out), label)
+        Headline()(page)
+        if title:
+            page.words(title, 8.5, 54.1, TITLE)
+        for k, line in enumerate(words.split("|")):
+            page.words(line, 28.4, 95.2 + 14.0 * k, BODY)
+        out.append(page)
+    return out
+
+
+def test_a_headline_or_a_stamp_drawn_on_every_frame_is_no_title():
+    """overlays2-3 (r8_headline_title, Dresden): the frame title ends below the top fifth (57.2 >
+    54.4 pt), so the headline's words were every page's title, and the figure-only 'Architecture'
+    and the [noframenumbering] 'Components' after it held their number alone under one title:
+    10 of 11 words shared, one frame. A DRAFT stamp at the top right (r5) the same."""
+    frames = [("1", "Outline", "Introduction|Design"), ("2", "Motivation", "Latency matters"),
+              ("2", "Motivation", "Latency matters|for users"), ("3", "Architecture", ""),
+              ("3", "Components", "Three tiers: device, edge node, cloud"), ("4", "Latency", "Our scheduler cuts")]
+    assert kept(headline_deck(frames)) == [0, 2, 3, 4, 5]
+    stamped = deck(STEPPED + [("4", "Proof of Lemma 1", "By induction"), ("4", "Dataset details", "Traces")],
+                   Stamp())
+    assert kept(stamped) == [0, 2, 3, 4, 5, 6]
+    # steps under one title are still one frame
+    frames = [("1", "Outline", "Introduction|Design"), ("2", "Motivation", "Latency matters"),
+              ("2", "Motivation", "Latency matters|for users"), ("3", "Latency", "Our scheduler cuts")]
+    assert kept(headline_deck(frames)) == [0, 2, 3]
+
+
+class Stamp(Furniture):
+    """r5_stamp_title: a \\Huge DRAFT at the top right of every page, larger than the title."""
+
+    def __call__(self, page: Slide) -> None:
+        page.words("DRAFT", 290.0, 25.0, 24.79)
+
+
+def test_turned_words_are_no_title():
+    """b_appx2 under a custom side panel ("ACME Research Lab" turned 90°, \\large: 14.4 pt glyphs
+    down the left edge), navigation symbols off: every page carries "Latency"'s label, so nothing
+    is furniture by its frames, and the panel's glyphs in the top quarter were every page's title
+    "L A I T". Five two-step [noframenumbering] backups were one frame, and one slide of six; nor
+    are the glyphs a backup's own words where the next page draws them at the same place."""
+    pages: list[Slide] = []
+    for title, words in (("Latency", "Our scheduler cuts the median latency"), ("Proof of Lemma 1", "By induction"), ("Dataset details", "Traces"),
+                         ("Hyperparameters", "Learning rate"), ("Energy", "Energy drops"), ("Failure cases", "Bursts")):
+        for step in ((words,) if title == "Latency" else ("Step one.", "Step one.|" + words)):
+            page = Slide(len(pages), "1")
+            page.turned("ACME Research Lab", 22.0, 30.0, 14.4)
+            page.words(title, 68.0, 26.8, TITLE)
+            for k, line in enumerate(step.split("|")):
+                page.words(line, 68.0, 143.1 + 14.0 * k, BODY)
+            pages.append(page)
+    assert kept(pages) == [0, 2, 4, 6, 8, 10]
