@@ -3,11 +3,12 @@ on pages with the geometry of a pdflatex reproducer (\\chemfig{H_3C-CH_2-OH} and
 \\chemfig{C(-[2]H)(-[6]H)(-[4]H)-C(=[1]O)-[7]OH}). Its level bonds, 20.8 pt long, were read as
 fraction bars and left in the background, the atoms loose text boxes ("H3 C", "CH2", "OH"), and
 the acetic acid two pictures and a native "H". A fraction's bar, an underscore, a struck word
-and rules set a word space off their words stay as they were."""
+rules set a word space off their words, and TikZ dashes chaining words or a timeline's years stay
+as they were: an atom is written in element symbols."""
 
 from beamer2slides import ir
 from beamer2slides.classify import Rect, classify_page
-from beamer2slides.classify_graphics import chemical_bonds
+from beamer2slides.classify_graphics import atom_text, chemical_bonds
 from beamer2slides.raw_types import RawDrawing, RawPage, RawSpan
 
 W, H = 364.19, 273.14
@@ -104,3 +105,29 @@ def test_underscores_and_struck_words_are_no_bonds():
                     ("b", "CMR10", BODY, 73.6, 136.0, 78.0, 144.5), ("gone", "CMR10", BODY, 81.6, 136.0, 103.0, 144.5),
                     ("c", "CMR10", BODY, 106.6, 136.0, 111.0, 144.5)])
     assert bars_of(struck, [Rect(x0=48.6, y0=141.0, x1=70.0, y1=141.0), Rect(x0=81.6, y0=141.0, x1=103.0, y1=141.0)]) == []
+
+
+def test_drawn_dashes_chaining_words_are_no_bonds():
+    # Route: Berlin\\dash Paris\\dash Rome\\dash Madrid, with \\dash a \\tikz\\draw (0,.45ex)--(1.2em,.45ex);
+    # 0.2 pt off its words: as bonds "Route:" and "Berlin" went into the background as a figure's
+    route = spans([("Route:", "CMSS10", BODY, 28.35, 114.26, 58.27, 122.79), ("Berlin", "CMSS10", BODY, 63.12, 114.26, 89.76, 122.79),
+                   ("Paris", "CMSS10", BODY, 103.34, 114.26, 125.42, 122.79), ("Rome", "CMSS10", BODY, 138.95, 114.26, 164.94, 122.79),
+                   ("Madrid,", "CMSS10", BODY, 178.45, 114.26, 213.83, 122.79)])
+    dashes = [line(0, 90.05, 117.7, 103.14, 117.7), line(1, 125.66, 117.7, 138.75, 117.7), line(2, 165.16, 117.7, 178.25, 117.7)]
+    assert bars_of(route, [Rect.of(d["bbox"]) for d in dashes]) == []
+    slide = classify_page(page(route, dashes), BODY)
+    assert not any(e["kind"] == "image" and e["role"] == "figure" for e in slide["elements"])
+    assert all(entry["reason"] != "figure" for entry in slide["left_in_background"])
+
+
+def test_a_timelines_lines_between_its_years_are_no_bonds():
+    # TikZ nodes 2019 .. 2022 at inner sep=1pt, \\draw (a) -- (b): lines 1.2 pt off the years
+    years = spans([("2019", "CMSS10", BODY, 29.34, 110.88, 51.16, 119.4), ("2020", "CMSS10", BODY, 74.7, 110.88, 96.52, 119.4),
+                   ("2021", "CMSS10", BODY, 120.05, 110.88, 141.87, 119.4), ("2022", "CMSS10", BODY, 165.41, 110.88, 187.22, 119.4)])
+    assert bars_of(years, [Rect(x0=52.36, y0=115.83, x1=73.5, y1=115.83), Rect(x0=97.71, y0=115.83, x1=118.86, y1=115.83),
+                           Rect(x0=143.07, y0=115.83, x1=164.21, y1=115.83)]) == []
+
+
+def test_atoms_are_written_in_element_symbols():
+    assert all(atom_text(t) for t in ["C", "OH", "H3C", "CH2", "NH3+", "COOH", "Cl", "R"])
+    assert not any(atom_text(t) for t in ["Berlin", "Paris", "Rome", "Madrid,", "2019", "Input", "Model", "plan", "Q", "Hx"])

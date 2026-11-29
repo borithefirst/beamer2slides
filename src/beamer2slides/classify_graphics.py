@@ -3,6 +3,7 @@ strike-throughs and highlights, and the beamer blocks that become shapes.
 """
 
 import math
+import re
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -29,6 +30,13 @@ UNDER_RULE_EM = 1.05  # em below a short rule a baseline set under it lies withi
 BOND_GAP_EM = 0.28  # em (of the body) a bond may end short of its atom: chemfig's bond offset is 2 pt, a word space 0.33 em
 BOND_CLEAR_EM = 0.8  # em above and below a bond no word stands over it (a fraction's parts, \overline's words, a struck word)
 BOND_RAISED_EM = 0.15  # em over its atom's baseline a bond lies at least (an underscore's rule stands on it)
+ELEMENTS = frozenset((
+    "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr "
+    "Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt "
+    "Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr R").split())
+"""Element symbols, and R for a residue: what an atom of a structural formula is written in."""
+ATOM_RE = re.compile(r"(?:[A-Z][a-z]?\d*)+[+\-\u2212\u2295\u2296]*")
+ATOM_SYMBOL_RE = re.compile(r"[A-Z][a-z]?")
 
 Axis = Literal["h", "v"]
 Piece = tuple[float, float, float]
@@ -195,6 +203,12 @@ def box_edge(r: Rect, uprights: list[Rect]) -> bool:
                                   for v in uprights) for x in (r.x0, r.x1))
 
 
+def atom_text(text: str) -> bool:
+    """Words written as a formula's atom: element symbols with their counts and a charge (C, OH,
+    H3C, CH2, NH3+). Words of prose (Berlin, Paris) and a timeline's years are none."""
+    return ATOM_RE.fullmatch(text) is not None and all(e in ELEMENTS for e in ATOM_SYMBOL_RE.findall(text))
+
+
 def chemical_bonds(bars: list[Rect], spans: list[RawSpan], lines: list[Rect], body: float) -> tuple[list[Rect], list[Rect]]:
     """The short level strokes of `bars` that are a structural formula's bonds (chemfig), and
     their atoms. A bond runs from a word to a word, ending within `BOND_GAP_EM` of each (the 2 pt
@@ -202,11 +216,12 @@ def chemical_bonds(bars: list[Rect], spans: list[RawSpan], lines: list[Rect], bo
     or under it (a fraction's bar has its parts there, \\overline and a strike-out their words);
     and it is one of a chain: an atom of it is another such bond's atom, or meets another stroke
     (a vertical or slanted bond). An atom is its end's word with the spans abutting it (H, 3, C
-    of H3C). As fraction bars a bond 20.8 pt long (under 3 em) stayed in the background and its
+    of H3C), written in element symbols (`atom_text`). As fraction bars a bond 20.8 pt long (under 3 em) stayed in the background and its
     atoms were loose text boxes, "H3 C", "CH2" and "OH" with their bonds left behind; the acetic
     acid's two horizontal bonds, 5.9 pt clear of the vertical one, tore it into two pictures and
     a native "H". (A rule set between words a word space off them, or alone between two, is no
-    bond.)"""
+    bond; nor are TikZ dashes chaining words, Berlin\\dash Paris\\dash Rome, nor a timeline's lines
+    between its years 2 pt off them: as bonds the line's first words went into the background.)"""
     words = [s for s in spans if s["text"].strip()]
     gap = BOND_GAP_EM * body
 
@@ -216,6 +231,7 @@ def chemical_bonds(bars: list[Rect], spans: list[RawSpan], lines: list[Rect], bo
         if not end:
             return None
         got = Rect.of(end[0]["bbox"])
+        pieces = [end[0]]
         grown = True
         while grown:
             grown = False
@@ -224,8 +240,10 @@ def chemical_bonds(bars: list[Rect], spans: list[RawSpan], lines: list[Rect], bo
                 if not got.contains_rect(r, tol=0.01) and r.y0 < got.cy < r.y1 and \
                         max(r.x0 - got.x1, got.x0 - r.x1) <= 1.0:
                     got = got.union(r)
+                    pieces.append(s)
                     grown = True
-        return got
+        text = "".join(s["text"].strip() for s in sorted(pieces, key=lambda s: s["bbox"][0]))
+        return got if atom_text(text) else None
 
     found: list[tuple[Rect, Rect, Rect]] = []
     for b in bars:
