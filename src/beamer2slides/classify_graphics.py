@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .classify_model import (
-    PHOTO_TOUCH, PICTURE_MIN_PT, SMALL_IMAGE_PT, Line, Rect, Span, box_outline, cluster_apart, extension_font, new_span,
-    overlap, union_all,
+    PHOTO_TOUCH, PICTURE_MIN_PT, SMALL_IMAGE_PT, Line, Rect, Span, box_outline, cluster_apart, extension_font, inner_rule,
+    new_span, overlap, union_all,
 )
 from .classify_shapes import HEAD_ORDER, head_shape
 from .classify_state import BareFrame, Frame, Panel, PathKey, Rule
@@ -995,6 +995,10 @@ class GraphicsMixin(TablesMixin):
                    and not any(f.expand(0.5).contains_rect(Rect.of(d["bbox"]), tol=0.5) for f in figures)]
         bullet_images = {b["image"] for e in elements if e["kind"] == "text"
                          for p in e["paragraphs"] for b in [p["bullet"]] if b is not None and b["kind"] == "image"}
+        words = [Rect.of(s["bbox"]) for s in self.raw["spans"] if s["text"].strip()]
+        # A solid rule inside a panel (a block's footnote rule) is a rule shape over the panels;
+        # render takes it from the background with the panel.
+        inner_rules: list[int] = []  # (drawing indices)
         out: list[ShapeElement] = []
         for p in sorted(self.panels, key=lambda p: -p.bbox.w * p.bbox.h):
             r = p.bbox
@@ -1023,7 +1027,13 @@ class GraphicsMixin(TablesMixin):
                 continue
             if any(overlap(inner, g) > 0.9 * max(g.w * g.h, 1e-6) for g in loose):
                 continue  # graphics mostly on the panel (edge decorations like shadows are fine)
-            if p.id in order and any(k > order[p.id] and overlap(r, band) > 0.01 for k, band in strokes):
+            after = [k for k, band in strokes if p.id in order and k > order[p.id] and overlap(r, band) > 0.01]
+            # (A rule drawn inside the panel, clear of its edges, hides nothing as a rule shape over
+            # it: a block holding a \footnote, its rule 136 pt long 18.9 pt into the body, lost
+            # its body panel to the veto meant for strokes on panels' edges.)
+            within = [k for k in after if not self.raw["drawings"][k].get("dash")
+                      and inner_rule(self.raw["drawings"][k], r, words)]
+            if len(within) < len(after):
                 continue
             # A translucent fill with a fill drawn after it on it (the 60% white veil of an
             # \includegraphics[draft] box under a block set over it) stays in the background: as a
@@ -1052,6 +1062,7 @@ class GraphicsMixin(TablesMixin):
                                    "bbox": r.as_list(), "fill": p.fill, "shape": kind, "flip": flip,
                                    "radius": max(p.corners.values(), default=0.0), "drawing": p.id, "spans": []}
             out.append(panel)
+            inner_rules += [k for k in within if k not in inner_rules]
             if len(p.tiles) > 1:  # (a listing's per-line bands, painted as this one fill)
                 panel["tiles"] = p.tiles
             if frame and len(frame.sides) == 4:
@@ -1070,6 +1081,14 @@ class GraphicsMixin(TablesMixin):
                 last["role"] = "highlight"
                 last["opacity"] = round(p.opacity, 3)
                 last["anchor"] = covered.most_common(1)[0][0]
+        for k in inner_rules:
+            d = self.raw["drawings"][k]
+            rule, half = Rect.of(d["bbox"]), (d["width"] or 0.4) / 2
+            band = Rect(rule.x0, rule.cy - half, rule.x1, rule.cy + half) if rule.w >= rule.h \
+                else Rect(rule.cx - half, rule.y0, rule.cx + half, rule.y1)
+            out.append({"id": f"p{self.raw['index']}s{len(out)}r", "kind": "shape", "role": "rule",
+                        "bbox": [round(v, 2) for v in band.as_list()], "fill": d["stroke"] or "#000000",
+                        "shape": "RECTANGLE", "flip": False, "radius": 0.0, "drawing": d["id"], "spans": []})
         out = self.framed_panels(out)
         # Element order is z-order. Panels go biggest first (a container under what it holds), but
         # two painted on the same box are stacked as the PDF draws them: a #fafafa frame background

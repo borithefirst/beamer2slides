@@ -365,7 +365,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   unturned box; `classify_turned`, `classify_shapes.turned_shape`, `emit_diagrams.turned_transform`,
   sites turned by `site_point`); a redrawn node keeps its label on the top copy. See-through (opacity, blend) drawings and clusters of more than `MAX_PLAIN_RECTANGLES`
   rectangles stay pictures; elbows are written |- (a -| one from its other end); a panel under a
-  stroke drawn after it stays in the background (a frame's own rules excepted). Every refusal
+  stroke drawn after it stays in the background (a frame's own rules excepted; a rule inside it
+  clear of its edges, a footnote's or \tcblower's, is a rule shape over it, dashed a picture,
+  `inner_rule`). Every refusal
   names its reason (`classify_state.Refusal`, `tools/diagram_score.py`). Node presets beyond the
   box (CAN, CLOUD, polygons, punched tape, pill; a split rectangle is stacked nodes; a filled
   closed four-line box, mdframed's TikZ frame, a RECTANGLE) are

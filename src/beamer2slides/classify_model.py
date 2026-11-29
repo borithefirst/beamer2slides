@@ -563,6 +563,29 @@ def box_outline(d: RawDrawing, r: Rect) -> bool:
     return True
 
 
+INNER_RULE_CLEAR = 1.0  # pt: a rule further than this from a panel's edges across its run lies inside it
+
+
+def inner_rule(d: RawDrawing, panel: Rect, words: Sequence[Rect]) -> bool:
+    """A stroked straight rule (one level or upright line) drawn inside `panel`, crossing none
+    of `words`: along its run within the panel, across it more than `INNER_RULE_CLEAR` clear of
+    the panel's edges. A beamer block's footnote rule (136 pt at 18.9 pt into a 36 pt body) and
+    tcolorbox's \\tcblower line (end to end across the body, 40 pt down) are; a matrix's dividers,
+    on its quadrants' shared edges, are not."""
+    r = Rect.of(d["bbox"])
+    if d["type"] != "s" or d["items"] != "l" or min(r.w, r.h) > 0.1:
+        return False
+    half = (d["width"] or 0.4) / 2
+    if r.w >= r.h:
+        inside = panel.x0 - 0.5 <= r.x0 and r.x1 <= panel.x1 + 0.5 \
+            and panel.y0 + INNER_RULE_CLEAR < r.cy - half and r.cy + half < panel.y1 - INNER_RULE_CLEAR
+    else:
+        inside = panel.y0 - 0.5 <= r.y0 and r.y1 <= panel.y1 + 0.5 \
+            and panel.x0 + INNER_RULE_CLEAR < r.cx - half and r.cx + half < panel.x1 - INNER_RULE_CLEAR
+    band = r.expand(half)
+    return inside and not any(band.intersects(w) for w in words)
+
+
 OUTLINE_MIN = 0.3  # pt: a stroke this wide around a filled bullet shows as an outline
 
 

@@ -11,7 +11,7 @@ from typing import Literal
 from . import curves
 from .classify_model import (
     ACCENTS, HOLE_PAD, PHOTO_TOUCH, PICTURE_MIN_PT, Line, Paragraph, Rect, Span, box_outline, cluster_apart, cluster_rects,
-    extension_font, link_pieces, miter_reach, new_line, new_paragraph, overlap, picture_link, polygon_shape, union_all, upright_ellipse,
+    extension_font, inner_rule, link_pieces, miter_reach, new_line, new_paragraph, overlap, picture_link, polygon_shape, union_all, upright_ellipse,
 )
 from .classify_paragraphs import ParagraphsMixin
 from .classify_shapes import (
@@ -663,6 +663,19 @@ class FiguresMixin(ParagraphsMixin):
                 continue
             out.append({"id": f"p{self.raw['index']}k{len(out)}", "kind": "image", "role": "icon",
                         "bbox": c.expand(1.0).as_list(), "spans": []})
+        # A dashed rule inside a panel (tcolorbox's \tcblower line, 303 pt of 2.83 pt dashes end to
+        # end across its body) is a picture over it, its dashes those of the PDF: in the
+        # background it vetoed the panel (`shapes`), and the box lost its frame and body.
+        words = [s.rect for s in spans if s.text.strip()]
+        for d in self.raw["drawings"]:
+            r = Rect.of(d["bbox"])
+            if not d.get("dash") or any(t.expand(0.5).contains_rect(r, tol=0.5) for t in taken) or \
+                    not any(inner_rule(d, p, words) for p in panels):
+                continue
+            half = (d["width"] or 0.4) / 2 + 1.0  # (across its run only: its ends meet the panel's edges)
+            box = Rect(r.x0, r.cy - half, r.x1, r.cy + half) if r.w >= r.h else Rect(r.cx - half, r.y0, r.cx + half, r.y1)
+            out.append({"id": f"p{self.raw['index']}k{len(out)}", "kind": "image", "role": "icon",
+                        "bbox": box.as_list(), "spans": []})
         return out
 
     def met_words(self, ends: Sequence[tuple[Sequence[float], RawDrawing]],
