@@ -217,7 +217,9 @@ class PageClassifier(ReasonsMixin):
         by_reason: dict[str, list[Span]] = {}
         for line in lines:
             for s in line.spans:
-                if s.id not in used:
+                # (a character drawn as a rule is in no element's spans, `text_element`: it is in
+                # its words' runs, or with them where they are left)
+                if s.id not in used and not s.drawn:
                     reason = line.reason or paragraph_reason.get(id(line)) or "unsure"
                     by_reason.setdefault(reason, []).append(s)
         left: list[ir.LeftInBackground] = [{"reason": r, "spans": [s.id for s in ss], "bboxes": [s.rect.as_list() for s in ss]}

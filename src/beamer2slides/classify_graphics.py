@@ -421,28 +421,39 @@ class GraphicsMixin(TablesMixin):
         flat = [s for s in spans if s.horizontal and s.text.strip()]
         signs = [s for s in flat if s.font.startswith("CMEX") or "√" in s.text]
         flat = [s for s in flat if s not in signs]
-        for d in self.raw["drawings"]:
-            r = Rect.of(d["bbox"])
-            if d["id"] in self.decor_ids or r.h > 0.8 or \
-                    not ((d["type"] == "s" and d["items"] == "l") or (d["type"] == "f" and d["items"] == "re")):
-                continue
-            beside = [s for s in flat if 0.2 * s.size <= r.w <= 0.7 * s.size and abs(r.cy - s.baseline) <= 0.12 * s.size
-                      and (-0.5 <= r.x0 - s.rect.x1 <= 0.25 * s.size or -0.5 <= s.rect.x0 - r.x1 <= 0.25 * s.size)]
-            # (Something set under it stands on a baseline less than an em below it: an overbar's
-            # letter, a denominator, 0.94 em in display style. The line TeX wrapped below stands a
-            # baselineskip under it, 1.2 em, and its words over the rule made "PERMISSION\_DENIED"
-            # a formula picture when its item ran on to another line.)
-            if not beside or any(s.rect.x0 < r.x1 and r.x0 < s.rect.x1 and r.cy < s.rect.cy
-                                 and s.baseline < r.cy + UNDER_RULE_EM * beside[0].size for s in flat) or \
-                    any(abs(s.rect.x1 - r.x0) <= 1 or abs(r.x1 - s.rect.x0) <= 1 for s in signs):
-                continue  # an overbar or a fraction bar: something is set under it
-            like = beside[0]
-            span = new_span(id=f"{d['id']}u", text="_", font=like.font, size=like.size, color=like.color,
-                            rect=Rect(r.x0, like.rect.y0, r.x1, like.rect.y1), baseline=like.baseline,
-                            horizontal=True, info=like.info, link=like.link, drawn=True, visual=None)
-            spans.append(span)
-            self.decor_ids.add(d["id"])
-            self.decor_rects[span.id] = [r]
+        rules = [(d, Rect.of(d["bbox"])) for d in self.raw["drawings"]
+                 if d["id"] not in self.decor_ids and d["bbox"][3] - d["bbox"][1] <= 0.8
+                 and ((d["type"] == "s" and d["items"] == "l") or (d["type"] == "f" and d["items"] == "re"))]
+        # A doubled underscore (`\texttt{\_\_init\_\_}`) is two rules 0.06 em apart: the outer one
+        # of each pair has only its twin beside it ("gets" 0.40 em before `\_\_init`), so a rule
+        # beside an underscore already taken is one too, in passes until none joins. Alone, the
+        # outer rules made the item's words a formula picture.
+        made: dict[int, Span] = {}  # by the rule's place in the drawings
+        joined = True
+        while joined:
+            joined = False
+            for k, (d, r) in enumerate(rules):
+                if k in made:
+                    continue
+                beside = [s for s in flat + list(made.values()) if 0.2 * s.size <= r.w <= 0.7 * s.size and abs(r.cy - s.baseline) <= 0.12 * s.size
+                          and (-0.5 <= r.x0 - s.rect.x1 <= 0.25 * s.size or -0.5 <= s.rect.x0 - r.x1 <= 0.25 * s.size)]
+                # (Something set under it stands on a baseline less than an em below it: an overbar's
+                # letter, a denominator, 0.94 em in display style. The line TeX wrapped below stands a
+                # baselineskip under it, 1.2 em, and its words over the rule made "PERMISSION\_DENIED"
+                # a formula picture when its item ran on to another line.)
+                if not beside or any(s.rect.x0 < r.x1 and r.x0 < s.rect.x1 and r.cy < s.rect.cy
+                                     and s.baseline < r.cy + UNDER_RULE_EM * beside[0].size for s in flat) or \
+                        any(abs(s.rect.x1 - r.x0) <= 1 or abs(r.x1 - s.rect.x0) <= 1 for s in signs):
+                    continue  # an overbar or a fraction bar: something is set under it
+                like = beside[0]
+                span = new_span(id=f"{d['id']}u", text="_", font=like.font, size=like.size, color=like.color,
+                                rect=Rect(r.x0, like.rect.y0, r.x1, like.rect.y1), baseline=like.baseline,
+                                horizontal=True, info=like.info, link=like.link, drawn=True, visual=None)
+                made[k] = span
+                self.decor_ids.add(d["id"])
+                self.decor_rects[span.id] = [r]
+                joined = True
+        spans += [made[k] for k in sorted(made)]
 
     def typeset_fraction(self, r: Rect) -> bool:
         """A stroke is a fraction's bar, however long, when words sit right on it and right

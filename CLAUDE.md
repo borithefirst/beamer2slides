@@ -146,7 +146,7 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   `calibration/tex_fonts.json` from `tools/tex_fonts.py`): ligatures, dashes, weights, TS1, T2A; a Type 3
   font advancing over 8 of its size (Ghostscript's CMMI at 0.12 Tf) is scaled to its line's em (`extract._em_sizes`). OT1's `\_` is a rule, read back as `_` (`classify.underscores`, span
   `drawn`: no page object; a bar only with a baseline under it within `UNDER_RULE_EM`, never the
-  next line's); an inline icon a line took as its bullet, or the box or ball its number is drawn on
+  next line's; a rule beside one taken is one, `\_\_init`); an inline icon a line took as its bullet, or the box or ball its number is drawn on
   (`drawn_mark`), is no figure region, and a line wrapped
   under it no label (`wrapped_end` counts the bullet); a CMEX glyph hangs from its origin, so an inline `\sum` between words
   is joined to their line (`join_hanging_operators`) and becomes part of its formula hole, as

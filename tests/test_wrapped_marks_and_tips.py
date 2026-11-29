@@ -102,6 +102,34 @@ def test_an_underscore_above_a_wrapped_line_is_a_character_not_a_fraction_bar():
     assert "PERMISSION_DENIED" in said and "arbiter_types.proto" in said and "ACL_SERVING_ERROR" in said
 
 
+def dunder_item(beside_words: bool) -> RawPage:
+    # \item Every class gets \texttt{\_\_init\_\_} and \texttt{\_\_repr\_\_}: each \_\_ is two
+    # rules 0.69 pt apart, the outer one 4.38 pt (0.40 em) from "gets" or touching only its twin
+    words = spans([("▶", "MSAM10", 36.22, 44.7, 116.53, 127.44), ("Every", "CMSS10", 50.16, 75.3, 120.16, 128.69),
+                   ("class", "CMSS10", 78.93, 99.97, 120.16, 128.69), ("gets", "CMSS10", 103.61, 122.02, 120.16, 128.69),
+                   ("init", "CMTT10", 133.96, 156.87, 120.69, 128.69), ("and", "CMSS10", 168.75, 185.24, 120.16, 128.69),
+                   ("repr", "CMTT10", 197.15, 220.06, 120.69, 128.69)], BODY)
+    if not beside_words:
+        words = words[:4]  # the same rules with no word between or after them
+    ends = [(126.4, 129.83), (130.52, 133.96), (157.55, 160.99), (161.68, 165.11),
+            (189.59, 193.03), (193.71, 197.15), (220.74, 224.18), (224.87, 228.3)]
+    return page(words, [underscore(k, x0, x1, 128.49) for k, (x0, x1) in enumerate(ends)])
+
+
+def test_a_doubled_underscore_is_two_characters_not_a_formula():
+    slide = classify_page(dunder_item(True), BODY)
+    # (the outer rule of each \_\_ had only its twin beside it: the item was one formula picture)
+    assert [e for e in slide["elements"] if e["kind"] == "image"] == []
+    assert "__init__" in " ".join(texts(slide)) and "__repr__" in " ".join(texts(slide))
+    assert slide["left_in_background"] == []
+
+
+def test_short_rules_beside_no_glyph_are_no_underscores():
+    # the guard of the chain: rules join an underscore beside a glyph, never only each other
+    slide = classify_page(dunder_item(False), BODY)
+    assert "_" not in " ".join(texts(slide))
+
+
 def test_an_overbar_with_its_letter_under_it_is_no_underscore():
     # the guard the underscore fix narrowed: a rule with a letter set right under it is a bar
     words = spans([("x", "CMMI10", 50.0, 55.6, 92.0, 100.0), ("y", "CMMI10", 56.0, 61.4, 92.0, 100.0)], BODY)
