@@ -372,7 +372,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   `emit_text.held_paragraph`); a `\boxed` formula's rules are a box (`classify_graphics.box_edge`),
   a raised radical its span's (`render.RAISED_SLACK`); a literal list number moves the recorded
   `line_starts` with it (`literal_list_numbers`); a lone turned glyph in a level line's gap (⟳ of
-  `\circlearrowleft`) is a hole of that line (`join_turned_glyphs`); graphics drawn at words (tikzmark arrows,
+  `\circlearrowleft`) is a hole of that line (`join_turned_glyphs`), and so is an `\includegraphics`
+  icon a word space from words on both sides, its picture the image (`join_inline_pictures`, a
+  `drawn` stand-in span; two lines its gap split join unless an edge is a column's); graphics drawn at words (tikzmark arrows,
   braces) are **overlays** anchored to their text and stretched to the words Slides sets (a
   diagram's labelled boxes' corners meet no words, `labelled_boxes`: a box row under a paragraph
   stays native; a diagram made an overlay is refusal `at_words`).

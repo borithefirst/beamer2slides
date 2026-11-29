@@ -190,6 +190,9 @@ class PageState:
         """Span id -> the drawings styling it (underlines, strikes, highlights)."""
         # lines and their reasons (assign_reasons)
         self.spans_by_id: dict[str, Span] = {}
+        self.inline_pictures: dict[str, str] = {}
+        """A raster image's stand-in span in the line TeX set it in -> the image's id
+        (`join_inline_pictures`): a hole whose picture is the image."""
         self.all_lines: list[Line] = []
         self._word_graphics: list[Rect] | None = None
         # paragraphs (build_paragraphs)

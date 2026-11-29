@@ -631,7 +631,7 @@ class FiguresMixin(ParagraphsMixin):
 
         rects = [ir for im, ir in self.small_images
                  if im["id"] not in bullets and max(ir.w, ir.h) <= 20 and min(ir.w, ir.h) >= 3
-                 and not any(b.contains_rect(ir, tol=0.5) for b in self.icon_bullets)
+                 and not any(b.contains_rect(ir, tol=0.5) for b in self.icon_bullets + self.hole_boxes)
                  and 0.15 * self.H < ir.cy < 0.88 * self.H and not self.on_edge_artwork(ir)
                  and not any(p.bbox.expand(1).intersects(ir) for p in self.panels)]  # block shadow pieces
         rects = [c for c in cluster_rects(rects, gap=0.0) if beside_text(c)]

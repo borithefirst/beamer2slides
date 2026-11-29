@@ -53,6 +53,24 @@ LINE_NUMBER_SHARE = 0.85  # a line number beside prose is set this much smaller 
                           # (algorithm2e's: 7.97 pt beside 10.91, 0.73)
 TURNED_TALL = 2.0    # a turned glyph joining a level line stands at most this many times its words' height
 TURNED_REACH = 1.5   # em: from the turned glyph's centre to the words on either side of it
+# An \includegraphics set between two words of a line ("press the [icon] button"): TeX's word
+# spaces on both sides (3.6-3.7 pt at 10.9 pt, 0.34 em; a justified line's stretched ones below
+# this), as tall as the words or a little taller (height=0.8em to 1.4em in the hunt's decks)
+INLINE_PICTURE_GAP_EM = 0.8
+INLINE_PICTURE_TALL = 1.6
+INLINE_PICTURE_WIDE = 4.0
+INLINE_PICTURE = "￼"  # (OBJECT REPLACEMENT CHARACTER: the stand-in span's text, no word)
+
+
+def inline_neighbours(r: Rect, words: list[tuple[Span, Line]]) -> tuple[list[tuple[Span, Line]], list[tuple[Span, Line]]]:
+    """The words (with their lines) a picture `r` could be set between (`join_inline_pictures`):
+    those ending, and those starting, a word space or so before and after it, the picture level
+    with them and no taller or wider than an inline icon."""
+    def level(s: Span) -> bool:
+        return 0.5 * s.size <= r.h <= INLINE_PICTURE_TALL * s.size and r.w <= INLINE_PICTURE_WIDE * s.size \
+            and s.baseline - s.size <= r.cy <= s.baseline + 0.1 * s.size
+    return ([(s, l) for s, l in words if level(s) and -0.5 <= r.x0 - s.rect.x1 <= INLINE_PICTURE_GAP_EM * s.size],
+            [(s, l) for s, l in words if level(s) and -0.5 <= s.rect.x0 - r.x1 <= INLINE_PICTURE_GAP_EM * s.size])
 
 
 def is_leader(text: str) -> bool:
@@ -649,6 +667,61 @@ class LinesMixin(GraphicsMixin):
                 out.remove(g_line)
                 out[out.index(host)] = joined
                 break
+        return out
+
+    def join_inline_pictures(self, lines: list[Line]) -> list[Line]:
+        """A raster image TeX set between two words of a line (`press the
+        \\includegraphics[height=1em]{icon} button`) is a hole of that line, as a formula's
+        picture is: left in the background while Slides set the words at its own widths, the
+        icon ended up over 'button' (an em space stood in for it), and at 1.4 em its gap (22.6
+        pt between 'the' and 'button', past build_lines' 2 em) cut the sentence into two lines
+        of two boxes. Its stand-in is a span of the line (`INLINE_PICTURE`, `drawn`: no page
+        object) over the image's columns within the words' height; `inline_pictures` names its
+        image, the hole's picture (`classify`). Only an image level with words on both sides a
+        word space or so away (`INLINE_PICTURE_GAP_EM`), at most `INLINE_PICTURE_TALL` em tall
+        and `INLINE_PICTURE_WIDE` wide, with no word on it (a photo under text, a numbered
+        ball): an item's icon or ball has no word before it, a picture in its own column no
+        words a word space away. Two lines it splits join only where neither edge of the gap is
+        a column's: no other line starting where the second does, nor another image at its x
+        (a column of icon bullets beside the left column's ragged ends). Not in the header or
+        footer band, whose logo between words is the theme's (`icons`' band)."""
+        out = list(lines)
+        for im in self.raw["images"]:
+            r = Rect.of(im["bbox"])
+            if not 0.15 * self.H < r.cy < 0.88 * self.H:
+                continue
+            words = [(s, l) for l in out for s in l.spans if s.text.strip() and s.horizontal]
+            if any(s.rect.intersects(r.expand(-0.5)) for s, _ in words):
+                continue
+
+            before, after = inline_neighbours(r, words)
+            if not before or not after:
+                continue
+            left, a = max(before, key=lambda w: w[0].rect.x1)
+            right, b = min(after, key=lambda w: w[0].rect.x0)
+            if abs(left.baseline - right.baseline) > 0.1 * left.size or abs(left.size - right.size) > 0.5:
+                continue
+            if a is not b:
+                if max(s.rect.x1 for s in a.spans) > left.rect.x1 + 0.5 or min(s.rect.x0 for s in b.spans) < right.rect.x0 - 0.5:
+                    continue  # (the gap is not where one line ends and the other starts)
+                if any(abs(l.rect.x0 - right.rect.x0) <= 1 for l in out if l is not a and l is not b and l.spans) or \
+                        any(o is not im and abs(o["bbox"][0] - r.x0) <= 1 and not inline_neighbours(Rect.of(o["bbox"]), words)[0]
+                            for o in self.raw["images"]):
+                    continue  # (a column's edge: another line's start, or an image no word stands before)
+            top, bottom = min(left.rect.y0, right.rect.y0), max(left.rect.y1, right.rect.y1)
+            stand = new_span(id=f"{im['id']}p", text=INLINE_PICTURE, font=left.font, size=left.size, color=left.color,
+                             rect=Rect(r.x0, max(r.y0, top), r.x1, min(r.y1, bottom)), baseline=left.baseline,
+                             horizontal=True, info=left.info, link=None, drawn=True, visual=None)
+            parts = [a] if a is b else [a, b]
+            joined = new_line([s for p in parts for s in p.spans] + [stand])
+            joined.tab = a.tab
+            joined.holes = [h for p in parts for h in p.holes] + [[stand]]
+            joined.hole_pads = [g for p in parts for g in p.hole_pads]
+            joined.limits = [lim for p in parts for lim in p.limits]
+            out[out.index(a)] = joined
+            if b is not a:
+                out.remove(b)
+            self.inline_pictures[stand.id] = im["id"]
         return out
 
     @staticmethod

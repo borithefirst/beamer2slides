@@ -121,8 +121,8 @@ class PageClassifier(ReasonsMixin):
         self.spans_by_id = {s.id: s for s in spans}
         self.analyse_graphics()
         # (after the braces: a brace's CMEX pieces go with their label, see join_braces)
-        lines = self.split_line_numbers(self.join_turned_glyphs(
-            self.join_inline_matrices(self.join_hanging_operators(self.join_braces(self.build_lines(spans))))))
+        lines = self.split_line_numbers(self.join_inline_pictures(self.join_turned_glyphs(
+            self.join_inline_matrices(self.join_hanging_operators(self.join_braces(self.build_lines(spans)))))))
         self.read_lines(lines, spans)
         self.assign_reasons(lines)
         # The deck's furniture is theme text even where a figure drawn down to the page foot
@@ -171,12 +171,19 @@ class PageClassifier(ReasonsMixin):
                      and rect.x0 - line.size <= lim.rect.cx <= rect.x1 + line.size]  # a big operator's limits
             rect = union_all([rect] + [s.rect for s in h] + [b for b in self.bars if b.expand(1).intersects(rect)])
             bbox = rect.expand(HOLE_PAD).as_list()
+            image = self.inline_pictures.get(h[0].id) if len(h) == 1 else None
+            if image is not None:
+                # (an inline \includegraphics: its picture is the image, on its own box, which
+                # render may write as the author's file, `render.embedded_picture`)
+                bbox = next(list(im["bbox"]) for im in self.raw["images"] if im["id"] == image)
             hole_boxes.append(Rect.of(bbox))
             picture: ir.ImageElement = {"id": f"p{n}h{len(hole_pictures)}", "kind": "image", "role": "math",
                                         "bbox": bbox, "spans": [s.id for s in h],
                                         "anchor": anchor}  # grouped with this text element
             if link is not None:
                 picture["link"] = link
+            if image is not None:
+                picture["image"] = image
             hole_pictures.append(picture)
         # Icon bullets: pictures grouped with their item (`text_element` wrote no bullet for them).
         icon_bullets = [(f"p{n}t{bi}", b) for bi, box in enumerate(boxes) for p in box
@@ -264,7 +271,7 @@ class PageClassifier(ReasonsMixin):
         chars_native = sum(len(s["text"].strip()) for s in self.raw["spans"] if s["id"] in text_spans)
         # Span ids name page objects (render switches them off, checks look them up): a character
         # the page draws as a rule has none, and is in the text through its runs alone.
-        drawn = {s.id for s in spans if s.drawn}
+        drawn = {s.id for s in spans if s.drawn} | set(self.inline_pictures)
         if drawn:
             for e in elements:
                 e["spans"] = [i for i in e["spans"] if i not in drawn]
