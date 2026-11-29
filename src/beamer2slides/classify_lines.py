@@ -38,6 +38,9 @@ GUTTER_WIDE_EM = 0.8
 GUTTER_KERN_EM = 0.1
 GUTTER_SHRUNK_EM = 0.2
 LABEL_REACH_EM = 2.0  # the words before a gap's left word are its line's within this (build_lines' join)
+# A big operator stands a thin space (1/6 em) off an ordinary symbol after it: the ℓ 0.41 em past
+# r_sum_newtx's ∑ (past its script), 0.55 em on euler.pdf; a radicand meets its radical (-0.02 em)
+OPERATOR_SET_OFF_EM = 0.1
 # A math-extension glyph whose row links reach rows this far apart (of its size) would chain two
 # lines: it keeps only the links its ink allows (`join_hanging`; a line pitch is 1.2 em or more)
 HANGING_ROWS_EM = 0.9
@@ -726,7 +729,20 @@ class LinesMixin(GraphicsMixin):
                 # (next to a word of prose: inside a formula - between a relation and a bracket,
                 # or its variables, which beamer's sans math sets in a text italic - it goes with
                 # that formula wherever the formula goes; a theorem's italic words are prose)
-                inside = before and any(map(prose, before + after))
+                # Or a big operator in a line of prose, words of the line level with it on both
+                # sides: newtx's and newpx's math (newtxsf's too) sets every neighbour of
+                # `L(θ) = ∑ᵢ ℓ(...)` in a math font ('=' txmiaX or zsfmia, ℓ NewTXMI), where CM's
+                # ') =' is a CMR10 span. An operator, not a radical: the first word after it past
+                # its scripts stands a thin space off (ℓ 4.5 pt after the ∑), where a radicand starts
+                # under the radical's bar, at its edge (13_inline_math's Cauchy-Schwarz theorem:
+                # ⟨ 0.2 pt into the √; joined, the theorem and the paragraph after it became one box).
+                at_level = {id(w) for w in level}
+                operand = min((w for w in words if w.size > 0.8 * g.size and g.rect.cx < w.rect.x0 <= g.rect.x1 + 1.5 * w.size),
+                              key=lambda w: w.rect.x0, default=None)  # (a radicand may start inside its sign's box)
+                inside = before and (any(map(prose, before + after)) or (
+                    any(id(w) in at_level for w in before) and operand is not None and id(operand) in at_level
+                    and operand.rect.x0 - g.rect.x1 >= OPERATOR_SET_OFF_EM * operand.size
+                    and prose_share(host.content) >= DISPLAY_WORD_SHARE))
                 starts = not before and words and abs(g.rect.x0 - min(w.rect.x0 for w in words + [g])) <= 0.5 and any(
                     l is not host and l is not g_line and abs(l.x0 - g.rect.x0) <= 1.5
                     and 0.8 * host.size <= abs(l.baseline - host.baseline) <= 2.2 * host.size
@@ -846,6 +862,50 @@ class LinesMixin(GraphicsMixin):
         return any(o is not host and not any(o is g for g in gone) and abs(o.x0 - host.x0) <= 1.5
                    and 0.8 * size <= abs(o.baseline - host.baseline) <= 2.2 * size + reach
                    and any(LinesMixin.prose_word(s) and WORD_RE.search(s.text) for s in o.spans) for o in lines)
+
+    @staticmethod
+    def join_hanging_delimiters(lines: list[Line]) -> list[Line]:
+        """Big delimiters around an inline formula (`and the mean $\\biggl(\\frac{1}{n}\\biggr)$
+        goes last`) hang from origins 1.4 em over the words' baseline, side by side: a line of
+        their own, while the fraction's 1 and n, 0.39 and 0.34 em off the baseline, joined the
+        words' line between their gaps. The pair stayed in the background, and the fraction
+        became the runs "1⁄n" Slides set elsewhere (`join_hanging_operators` takes one glyph,
+        `join_inline_matrices` a matrix whose rows are lines of their own). A line of two or more
+        extension glyphs of one height on one row, with nothing else but their scripts
+        (\\Bigl[\\frac12\\Bigr]^{3}'s 3), hanging over a line of prose whose words stand on
+        both sides of it and in its gaps, never under a glyph, is in that line: the delimiters
+        and what they enclose become a formula hole there. Only in a sentence or an item
+        (`in_sentence`): a display's `f(x) = \\Bigl(\\frac{a}{b}\\Bigr) + c` stays one picture."""
+        out = list(lines)
+        for g_line in list(out):
+            ext = sorted((s for s in g_line.spans if extension_font(s.font)), key=lambda s: s.rect.x0)
+            if len(ext) < 2 or not all(s.horizontal for s in g_line.spans):
+                continue
+            first, last = ext[0], ext[-1]
+            if any(abs(s.rect.y0 - first.rect.y0) > 0.25 * first.size or abs(s.rect.h - first.rect.h) > 0.25 * first.size
+                   for s in ext) or any(not extension_font(s.font) and s.size > 0.8 * first.size for s in g_line.spans):
+                continue
+            end = max(s.rect.x1 for s in g_line.spans)
+            for host in out:
+                if host is g_line or not all(s.horizontal for s in host.spans):
+                    continue
+                size, base = host.size, host.baseline
+                if not (base - 4 * size <= first.rect.y0 <= base - 0.5 * size and first.rect.y1 <= base + 0.3 * size):
+                    continue  # (hanging from over the words, as a CMEX glyph hangs from its origin)
+                words = [w for w in host.spans if not extension_font(w.font) and w.text.strip()]
+                if any(min(w.rect.x1, s.rect.x1) - max(w.rect.x0, s.rect.x0) > 0.5 for w in words for s in g_line.spans):
+                    continue  # (the line's words run under a glyph: not its gaps)
+                inner = [w for w in words if first.rect.x1 - 0.5 <= w.rect.x0 and w.rect.x1 <= last.rect.x0 + 0.5]
+                before = [w for w in words if 0 <= first.rect.x0 - w.rect.x1 <= 1.5 * size]
+                after = [w for w in words if 0 <= w.rect.x0 - end <= 1.5 * size]
+                box = Rect(first.rect.x0, first.rect.y0, end, 2 * base - first.rect.y0)
+                if inner and before and after and LinesMixin.in_sentence(host, box, [g_line], out):
+                    out.remove(g_line)
+                    joined = new_line(host.spans + g_line.spans)
+                    joined.tab = host.tab
+                    out[out.index(host)] = joined
+                    break
+        return out
 
     @staticmethod
     def join_turned_glyphs(lines: list[Line]) -> list[Line]:

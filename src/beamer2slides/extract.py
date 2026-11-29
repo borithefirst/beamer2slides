@@ -14,6 +14,7 @@ import numpy as np
 
 from . import bidi, type3
 from .cjk_glue import CJK_GLUE, boundary, chinese_or_japanese, in_glue
+from .classify_model import extension_font
 from .fonts import font_info
 from .pdf import NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Char, Document, Page, PdfDocument, PdfError, char_box
 from .pdf.api import Drawing, Link, clip_cuts, clipped_box, fill_drawing, font_metrics, stretch_across
@@ -778,6 +779,53 @@ def _closing_ink(page: Page, chars: list[Char]) -> list[Char]:
     return out
 
 
+# A math extension font whose descriptor says no Ascent and no Descent (eulervm's EUEX10: 0 and
+# 0) is given its FontBBox's by PDFium, 0.771 and -2.959 em: each of its glyphs got a box 40.7 pt
+# tall at 10.91 pt, from 8.4 pt above its origin to 32.3 pt under it. The text-style ∑ of
+# `L(θ) = ∑ᵢ ℓ(...)`, whose ink is 10.9 pt tall among 10.9 pt words, then stood level with no
+# line (`join_hanging_operators`) and stayed in the background while its formula was text. (CMEX10's
+# descriptor says 0.04 and -0.6, one em once scaled, `font_metrics`: about a text ∑'s ink.) So a
+# glyph of an extension font whose box spans more than FONT_BOX_EM is as tall as its ink: its box
+# drawn with every other object of the page switched off, from its first inked row to its last.
+FONT_BOX_EM = 1.6         # as `font_metrics`: no text glyph's own box is this tall
+EXTENSION_INK_ZOOM = 8.0  # px/pt: the ink's top and bottom to 0.125 pt
+
+
+def _extension_ink(page: Page, chars: list[Char]) -> list[Char]:
+    """The characters with each extension glyph whose box is its font's (see FONT_BOX_EM) as tall
+    as its ink; a page the backend cannot draw, or a glyph nothing inks, keeps its box."""
+    todo = [k for k, ch in enumerate(chars) if not ch.synthetic and ch.obj != NO_OBJECT and ch.dir == (1.0, 0.0)
+            and ch.ascent - ch.descent > FONT_BOX_EM and extension_font(ch.font)]
+    if not todo:
+        return chars
+    objects = page.objects()
+    out = list(chars)
+    for k in todo:
+        ch = chars[k]
+        shown: set[int] = set()
+        at: int | None = ch.obj
+        while at is not None and at not in shown:   # (the glyph's text object and the forms holding it)
+            shown.add(at)
+            at = objects[at].parent if 0 <= at < len(objects) else None
+        off = [o.id for o in objects if o.id not in shown]
+        if off:
+            page.set_active(off, False)
+        try:
+            img = page.render(EXTENSION_INK_ZOOM, clip=ch.box, transparent=True)
+        except PdfError:
+            return chars
+        finally:
+            if off:
+                page.set_active(off, True)
+        inked = np.flatnonzero((img[..., 3] >= CLOSING_INK_ALPHA).any(axis=1))
+        if not len(inked):
+            continue
+        top = math.floor(ch.box[1] * EXTENSION_INK_ZOOM + 0.001) / EXTENSION_INK_ZOOM   # (`pixel_bounds`)
+        y0, y1 = top + int(inked[0]) / EXTENSION_INK_ZOOM, top + (int(inked[-1]) + 1) / EXTENSION_INK_ZOOM
+        out[k] = dataclasses.replace(ch, box=(ch.box[0], max(y0, ch.box[1]), ch.box[2], min(y1, ch.box[3])))
+    return out
+
+
 # TeX's italic correction: in math every letter's box is widened by its font's italic correction
 # (TFM), a kern the PDF does not draw, so the pen gap after an italic letter is that correction
 # plus whatever space TeX set (in text, \/ and \emph/\textit's automatic one before ')' or ';').
@@ -1199,7 +1247,7 @@ def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
              and visibility.hidden(ch) == hidden]
     shown = _italic_corrections(_ligature_overhang(page, _accent_overhang(page, shown)))
     if not hidden:
-        shown = _closing_ink(page, shown)
+        shown = _extension_ink(page, _closing_ink(page, shown))
     tracks: dict[int, float] = {}
     tracked, narrow, tight = tracked_gaps(shown, tracks), narrow_spaces(shown), tight_tracking(shown)
     grid = column_grid(shown)

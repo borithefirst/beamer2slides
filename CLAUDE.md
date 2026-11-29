@@ -167,13 +167,17 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   under it no label (`wrapped_end` counts the bullet); a CMEX glyph hangs from its origin, so an inline `\sum` between words
   is joined to their line (`join_hanging_operators`; one whose row links reach rows a line apart
   keeps only those its ink's centre allows, `join_hanging`: a \frac's denominator above a \binom's
-  '('; a \Bigl\lVert's bottom piece still holds its line) and becomes part of its formula hole, as
+  '('; a \Bigl\lVert's bottom piece still holds its line; newtx's math-font neighbours: words level
+  on both sides in a line of prose, the next one a thin space off, no radicand, `OPERATOR_SET_OFF_EM`; an extension glyph boxed by its font's bbox, EUEX10's 3.7 em, is
+  its ink, `extract._extension_ink`; a pair of big delimiters on a line of their own around a
+  sentence's \frac, `join_hanging_delimiters`) and becomes part of its formula hole, as
   an inline matrix's delimiters and rows do with the words of its row (`join_inline_matrices`:
   two words of prose there, one before it, an item's label or the row in a paragraph's flow, `in_sentence`, else
   a display: a display's \text words are none); an item that is all formula is one hole after its
   bullet, whatever italic words (`dx`) it holds: an item is never a display (`complex_or_item`);
   an item of icons alone (`\item \faStar`) is its bullet and the icons as holes (`icon_only`, `icon_item`: a bullet no icon of theirs, a free row of icons no item);
-  a limit line nearer another line's big operator is that one's (`limit_gap`).
+  a limit line nearer another line's big operator is that one's (`limit_gap`), one centred on it
+  first (`limit_rank`: a \prod's k, 0.1 pt over the \biggr) beside it).
   Text the PDF hides (off the page, outside its clip, under a later opaque fill or image, alpha 0:
   5 of 9 samples) is dropped at extract (`extract.Visibility`, `PageObject.clip`, raw `hidden_text`).
   A drawing's and a span's box is what its clip's box lets show, a drawing it leaves nothing of

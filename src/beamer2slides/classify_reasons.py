@@ -851,6 +851,19 @@ class ReasonsMixin(FiguresMixin):
         gaps += [abs(under)] if -size <= under <= 0.75 * size else []
         return min(gaps, default=None)
 
+    @staticmethod
+    def limit_rank(g: Span, owner: Line, l: Line) -> tuple[float, float] | None:
+        """How well `l` fits as a limit of the big glyph `g` of `owner`, smaller better: how far
+        its centre lies outside the glyph (TeX centres a limit on its operator), then its
+        `limit_gap`; None if it is no limit of it. A \\prod's lower k (centre 0.3 pt off the
+        glyph's) stood 3.6 pt under it and 0.1 pt over the \\biggr) of the next line, whose
+        glyph it lay 1.8 pt right of: the nearer glyph took it into its hole's picture, and the
+        product's hole lost its limit (codereview6 cmex2 s2)."""
+        gap = ReasonsMixin.limit_gap(g, owner, l)
+        if gap is None:
+            return None
+        return max(0.0, abs(l.rect.cx - g.rect.cx) - 0.5 * g.rect.w), gap
+
     def assign_reasons(self, lines: list[Line]) -> None:
         self.all_lines = lines
         icon_lines: list[Line] = []  # (figures by their characters until detect_bullet says: icon_item)
@@ -951,10 +964,10 @@ class ReasonsMixin(FiguresMixin):
                     if l is host or l.bullet or l.reason not in (None, "math") or l.size >= 0.85 * size or \
                             len(l.text.replace(" ", "")) > 24 or any(l in o.limits for o in lines):
                         continue
-                    gap = self.limit_gap(g, host, l)
-                    if gap is not None and not any(
-                            o is not host and o is not l and (other := self.limit_gap(s, o, l)) is not None
-                            and other < gap for s, o in operators):
+                    rank = self.limit_rank(g, host, l)
+                    if rank is not None and not any(
+                            o is not host and o is not l and (other := self.limit_rank(s, o, l)) is not None
+                            and other < rank for s, o in operators):
                         l.reason = "math"
                         host.limits.append(l)
         # An \xrightarrow's or mhchem arrow's labels (120 °C over it, "in vacuo" under it) are
