@@ -1,6 +1,7 @@
 """Stage 1: dump each PDF page's text spans, images, drawings and links (raw.json)."""
 
 import dataclasses
+import difflib
 import math
 import re
 import statistics
@@ -2198,22 +2199,32 @@ class Furniture:
 NO_FURNITURE = Furniture(places=frozenset(), common=frozenset())
 
 
-def document_furniture(pages: Sequence[tuple[str, Sequence[ViewSpan]]]) -> Furniture:
-    """The `Furniture` of a document's pages (`pages`: each page's label and spans). Only the header
-    and footer bands were furniture to `same_frame`, and what a theme draws elsewhere on every
-    page counted as each frame's own words (overlays2-1): PaloAlto's sidebar (the talk's title,
-    author and sections, 7 of a backup's 11 words), a custom side panel or a watermark turned 30°
-    (one span per glyph: CONFIDENTIAL was 12 of a "Questions?" page's 16 words), so that a
-    [noframenumbering] frame after another shared its number and nearly all its words and was
-    dropped as a step of it. Steps of one frame share their label, so what recurs on pages of
-    three labels is the document's, not a frame's."""
+def document_furniture(pages: Sequence[tuple[str, Sequence[ViewSpan], float]]) -> Furniture:
+    """The `Furniture` of a document's pages (`pages`: each page's label, spans and height). Only the
+    header and footer bands were furniture to `same_frame`, and what a theme draws elsewhere on
+    every page counted as each frame's own words (overlays2-1): PaloAlto's sidebar (the talk's
+    title, author and sections, 7 of a backup's 11 words), a custom side panel or a watermark
+    turned 30° (one span per glyph: CONFIDENTIAL was 12 of a "Questions?" page's 16 words), so
+    that a [noframenumbering] frame after another shared its number and nearly all its words and
+    was dropped as a step of it. Steps of one frame share their label, so what recurs on pages of
+    three labels is the document's, not a frame's - unless it recurs under one heading alone
+    (the level text starting in the top quarter, `TITLE_BAND`, itself left out): a frame shown
+    again by \\againframe has labels of its own, and its items drawn on labels 2, 3 and 5 of 7
+    were no frame's words, so its \\item<2-> steps showed no step (codereview12-2c, again.tex:
+    2 pages too many with symbols off). Furniture is drawn under the frames' own titles: a
+    sidebar under every one, a DRAFT stamp beside them."""
     labels: dict[SpanPlace, set[str]] = {}
-    for label, spans in pages:
+    headings: dict[SpanPlace, set[frozenset[SpanPlace]]] = {}
+    for label, spans, height in pages:
+        band = frozenset(span_place(s) for s in spans if s.bbox[1] < TITLE_BAND * height and s.text.strip() and s.level)
         for s in spans:
             if s.text.strip():
-                labels.setdefault(span_place(s), set()).add(label)
-    count = len({label for label, _ in pages})
-    places = frozenset(place for place, on in labels.items() if len(on) >= FURNITURE_LABELS)
+                place = span_place(s)
+                labels.setdefault(place, set()).add(label)
+                headings.setdefault(place, set()).add(band - {place})
+    count = len({label for label, _, _ in pages})
+    places = frozenset(place for place, on in labels.items()
+                       if len(on) >= FURNITURE_LABELS and len(headings[place]) > 1)
     return Furniture(places=places, common=frozenset(place for place in places if 2 * len(labels[place]) >= count))
 
 
@@ -2270,6 +2281,7 @@ class StepView:
     (`Pictures.keys`) and the words set on them, title and furniture left out (None where its
     pictures were not looked at: `pictures_recur` then has no say)."""
     title: str
+    shown_title: str
     heading: tuple[ViewSpan, ...]
     spans: tuple[ViewSpan, ...]
     furniture: tuple[ViewSpan, ...]
@@ -2294,8 +2306,23 @@ def step_view(spans: Sequence[ViewSpan], hidden: Sequence[str], height: float,
     it was looked for in; with one title on every page, every [noframenumbering] frame after
     another was taken for a step of it. Nor is turned text a title: a side panel's words turned
     90° (\\large, one span per glyph) were every page's title "L A I T"."""
-    band = [s for s in spans if s.bbox[1] < TITLE_BAND * height and s.text.strip() and s.level
-            and span_place(s) not in furniture.common]
+    band = [s for s in spans if s.bbox[1] < TITLE_BAND * height and s.text.strip() and s.level]
+    heading = _heading([s for s in band if span_place(s) not in furniture.common])
+    furnished = tuple(s for s in spans if span_place(s) in furniture.places)
+    words: set[str] = set()
+    if pictures is not None:
+        for s in spans:
+            x, y = (s.bbox[0] + s.bbox[2]) / 2, (s.bbox[1] + s.bbox[3]) / 2
+            if s not in heading and s not in furnished and any(_in(box, x, y) for box in pictures.boxes):
+                words.update(s.text.split())
+    return StepView(title=_title(heading), shown_title=_title(_heading(band)), heading=tuple(heading), spans=tuple(spans),
+                    furniture=furnished, hidden=tuple(hidden), height=height, frame=frame,
+                    pictures=None if pictures is None else pictures.keys, picture_words=frozenset(words))
+
+
+def _heading(band: Sequence[ViewSpan]) -> list[ViewSpan]:
+    """The largest of `band`'s spans and those of its size set right under it, in reading order:
+    `step_view`'s title."""
     heading: list[ViewSpan] = []
     if band:
         big = max(s.size for s in band)
@@ -2306,16 +2333,23 @@ def step_view(spans: Sequence[ViewSpan], hidden: Sequence[str], height: float,
                 heading.append(s)
                 reach = max(reach, s.bbox[3] + 0.5 * big)
         heading.sort(key=lambda s: (round(s.baseline), s.bbox[0]))
-    furnished = tuple(s for s in spans if span_place(s) in furniture.places)
-    words: set[str] = set()
-    if pictures is not None:
-        for s in spans:
-            x, y = (s.bbox[0] + s.bbox[2]) / 2, (s.bbox[1] + s.bbox[3]) / 2
-            if s not in heading and s not in furnished and any(_in(box, x, y) for box in pictures.boxes):
-                words.update(s.text.split())
-    return StepView(title=" ".join(s.text.strip() for s in heading), heading=tuple(heading), spans=tuple(spans),
-                    furniture=furnished, hidden=tuple(hidden), height=height, frame=frame,
-                    pictures=None if pictures is None else pictures.keys, picture_words=frozenset(words))
+    return heading
+
+
+def _title(heading: Sequence[ViewSpan]) -> str:
+    return " ".join(s.text.strip() for s in heading)
+
+
+def same_title(a: StepView, b: StepView) -> bool:
+    """Whether pages `a` and `b` bear one frame title: their titles, the document's furniture left
+    out (`step_view`), and the titles they show, furniture and all. A title the document draws on
+    half its frames is no title (a DRAFT stamp, a headline), but neither is it nothing
+    (codereview12-1): an AtBeginSection outline in [noframenumbering] frames on 3 of 6 labels
+    made "Outline" furniture, so the outline's title was "", the title of the untitled frame
+    before it (a picture, a centred "Move the work, not the data.") whose number it shares, and
+    that frame was dropped as its step (outline2 under Madrid with symbols off: 2 of 10 pages
+    lost). Steps of one frame show the same furniture."""
+    return a.title == b.title and a.shown_title == b.shown_title
 
 
 def page_view_spans(page: RawPage) -> list[ViewSpan]:
@@ -2411,33 +2445,32 @@ def same_frame(a: StepView, b: StepView, alone: bool) -> bool:
         return False
     wa = _step_words(a)
     if not wa:
-        return a.title == b.title
-    if a.title == b.title and a.frame is not None and a.frame == b.frame:
+        return same_title(a, b)
+    if same_title(a, b) and a.frame is not None and a.frame == b.frame:
         return True
-    if a.title == b.title and alone:
+    if same_title(a, b) and alone:
         wb = set(_step_words(b))
         return sum(w in wb for w in wa) / len(wa) >= 0.3
     own = [w for s in a.spans if s not in a.heading and s not in a.furniture and not _repeated_furniture(s, a, b)
            for w in s.text.split()] \
         + [w for t in a.hidden for w in t.split()]
     body = _body_words(b)
-    if a.title == b.title:
+    if same_title(a, b):
         return pictures_recur(a, b) and (not own or sum(w in body for w in own) / len(own) >= 0.3)
     if a.frame is not None and a.frame == b.frame and a.title.split()[:1] != b.title.split()[:1]:
         return True
     return bool(own) and sum(w in body for w in own) / len(own) >= 0.8 and pictures_recur(a, b)
 
 
-def alone_in_number(labels: Sequence[str], titles: Sequence[str | None]) -> list[bool]:
+def alone_in_number(labels: Sequence[str], views: Sequence[StepView]) -> list[bool]:
     """Per page, whether every page from the first of its label's run to it bears its title
-    (`titles`: None for a page not looked at): beamer numbers a frame's steps alike, and a frame
+    (`views`, `same_title`): beamer numbers a frame's steps alike, and a frame
     of another title before them in the run is an uncounted one ([noframenumbering] backups after
     the frame they share their number with), so the number no longer says the pages are one frame
     (`same_frame`'s `alone`)."""
     out: list[bool] = []
-    for k, (label, title) in enumerate(zip(labels, titles)):
-        out.append(title is not None and (k == 0 or labels[k - 1] != label
-                                          or (out[-1] and titles[k - 1] == title)))
+    for k, label in enumerate(labels):
+        out.append(k == 0 or labels[k - 1] != label or (out[-1] and same_title(views[k - 1], views[k])))
     return out
 
 
@@ -2457,13 +2490,81 @@ def surely_a_step(a: StepView, b: StepView) -> bool:
     of 16 but for the watermark's glyphs, which the next page draws at their place (and whose
     D E N an image hid on the page before). Nor is a page that keeps every word but not its
     pictures (`pictures_recur`): example-image-a's PNG then -b's under one caption."""
-    own = {w for s in a.spans if s not in a.heading and not _in_band(s, a.height) and s not in a.furniture
-           and not _repeated_furniture(s, a, b) for w in s.text.split()}
+    own = set(_own_words(a, b))
     if own and len(own & _body_words(b)) >= STEP_KEPT * len(own) and pictures_recur(a, b):
         return True
     shown = {w for t in a.hidden for w in t.split()} - {w for t in b.hidden for w in t.split()}
     drawn = {w for s in b.spans if s.level and s not in b.furniture for w in s.text.split()}
     return bool(shown) and 2 * len(shown & drawn) >= len(shown)
+
+
+def _own_words(a: StepView, b: StepView) -> list[str]:
+    """The words page `a` draws outside its title, its bands and the document's furniture, and that
+    are no furniture `b` repeats (`_repeated_furniture`), in the order drawn."""
+    return [w for s in a.spans if s not in a.heading and not _in_band(s, a.height) and s not in a.furniture
+            and not _repeated_furniture(s, a, b) for w in s.text.split()]
+
+
+SWAPPED_WORDS = 2  # words an \only or \alt swaps in place on a step that keeps the rest
+SWAP_KEPT = 3  # words such a step keeps around the swap
+
+
+def shows_a_step(a: StepView, b: StepView, alone: bool) -> bool:
+    """Whether page `b` after page `a` of its number says the document has overlay steps
+    (`select_overlays`; `alone`: no page of another title shares the number before them,
+    `alone_in_number`): `b` is `surely_a_step` after `a`, or, under one title (`same_title`),
+    shows again every picture of `a` and more, keeping `a`'s words (a \\pause between two
+    pictures), or, holding their number alone, swaps at most `SWAPPED_WORDS` of `a`'s words in
+    one place and keeps at least `SWAP_KEPT` around it, its pictures recurring ("The cache hit
+    rate is \\alt<2>{high}{low} under load.", 6 of 7 words kept; "Median latency:
+    \\only<1>{120}\\only<2>{40} ms.", 3 of 4). Without symbols, a talk whose only steps were
+    such kept every page (codereview12-2: metropolis, or navigation symbols off; 3 pages too
+    many in animpng.tex, 2 in oneword.tex). An \\only swapping a whole picture under one
+    caption says nothing: so do two backups over two figures (overlays2-5)."""
+    if surely_a_step(a, b):
+        return True
+    if not same_title(a, b) or a.pictures is None or b.pictures is None:
+        return False
+    own, body = _own_words(a, b), _body_words(b)
+    if a.pictures < b.pictures and a.picture_words <= b.picture_words \
+            and len([w for w in own if w in body]) >= STEP_KEPT * len(own):
+        return True
+    if not alone or not pictures_recur(a, b):
+        return False
+    changes = [op for op in difflib.SequenceMatcher(None, own, _own_words(b, a), autojunk=False).get_opcodes()
+               if op[0] != "equal"]
+    if len(changes) != 1:
+        return False
+    _, i0, i1, j0, j1 = changes[0]
+    return i1 - i0 <= SWAPPED_WORDS and j1 - j0 <= SWAPPED_WORDS and len(own) - (i1 - i0) >= SWAP_KEPT
+
+
+def _drawn(page: RawPage) -> list[str]:
+    """What `page` draws, each span, image and drawing with its place and its ink, in a stable
+    order: its pictures off its header and footer bands (`FURNITURE_BAND`)."""
+    height = page["size"][1]
+
+    def at(box: Sequence[float]) -> str:
+        return " ".join(str(round(2 * v)) for v in box)
+
+    def place(box: Sequence[float]) -> str | None:
+        return None if box[3] <= FURNITURE_BAND * height or box[1] >= (1 - FURNITURE_BAND) * height else at(box)
+    spans = [f"span {s['text']} {at(s['bbox'])} {s['color']} {s['alpha']}" for s in page["spans"]]
+    images = [f"image {im.get('digest')} {where}" for im in page["images"] if (where := place(im["bbox"])) is not None]
+    drawings = [f"drawing {drawing_shape(d)} {where} {d['fill']} {d['stroke']} {d['fill_opacity']} {d['stroke_opacity']}"
+                for d in page["drawings"] if (where := place(d["bbox"])) is not None]
+    return sorted(spans + images + drawings + [f"hidden {h}" for h in page.get("hidden_text", [])])
+
+
+def repeats(a: RawPage, b: RawPage) -> bool:
+    """Page `b` draws exactly what page `a` draws, at its places and in its colours, off the bands:
+    no overlay step (a covered item is drawn see-through or in another colour,
+    \\setbeamercovered), but a frame shown twice, which says nothing of steps (codereview12,
+    questions.tex: a handout's "Questions?" frame and its [noframenumbering] copy, of one number;
+    their big "Questions?" on 3 labels had been furniture, and once it was no more the copy opened
+    `select_overlays`' gate and the first was dropped). The bands' pictures may differ: Berlin's
+    headline marks the frame shown among its mini frames, the copy's dot and not the frame's."""
+    return _drawn(a) == _drawn(b)
 
 
 def select_overlays(raw: RawDoc, mode: str) -> RawDoc:
@@ -2473,32 +2574,65 @@ def select_overlays(raw: RawDoc, mode: str) -> RawDoc:
     (backups, an outline, a closing slide) share the number of the frame before them, and beamer
     draws no navigation symbols there to tell them apart: the word tests dropped them as steps
     (overlays2-4: h_PaloAlto 17 frames -> 15 slides, r8h 8 -> 7). Where no page links its frame
-    and no two pages sharing a number are `surely_a_step`, the PDF shows no steps, and every
-    page is kept: a slide too many is a nuisance, one lost is the talk's."""
+    and no two pages sharing a number show a step (`shows_a_step`), the PDF shows no steps, and
+    every page is kept: a slide too many is a nuisance, one lost is the talk's. A kept page
+    carries the speaker notes of the steps dropped for it (`carry_notes`)."""
     if mode == "all":
         return raw
     pages = raw["pages"]
-    furniture = document_furniture([(p["label"], page_view_spans(p)) for p in pages])
+    furniture = document_furniture([(p["label"], page_view_spans(p), p["size"][1]) for p in pages])
     views = [raw_step_view(p, len(pages) - 1, furniture) for p in pages]
+    alone = alone_in_number([p["label"] for p in pages], views)
     shared = [i for i in range(len(pages) - 1) if pages[i]["label"] == pages[i + 1]["label"]]
-    if all(v.frame is None for v in views) and not any(surely_a_step(views[i], views[i + 1]) for i in shared):
+    if all(v.frame is None for v in views) and not any(
+            shows_a_step(views[i], views[i + 1], alone[i]) and not repeats(pages[i], pages[i + 1]) for i in shared):
         return {**raw, "overlays": {"mode": mode, "dropped": 0}}
-    alone = alone_in_number([p["label"] for p in pages], [v.title for v in views])
-    kept = [p for i, p in enumerate(pages) if i + 1 == len(pages)
-            or p["label"] != pages[i + 1]["label"] or not same_frame(views[i], views[i + 1], alone[i])]
+    keep = [i + 1 == len(pages) or p["label"] != pages[i + 1]["label"] or not same_frame(views[i], views[i + 1], alone[i])
+            for i, p in enumerate(pages)]
+    kept = carry_notes(pages, keep)
     return {**raw, "pages": kept, "overlays": {"mode": mode, "dropped": len(pages) - len(kept)}}
 
 
-def overlay_steps(raw: RawDoc) -> str:
-    """Which pages `select_overlays` took for earlier steps of which kept page, in the PDF's page
-    numbers ("3-4 -> 5, 9 -> 10"): "skipped 2 pages" alone did not say which, and a frame dropped
-    as a step of another went unnoticed."""
+def union_notes(a: str, b: str) -> str:
+    """Two steps' notes as the frame's: a step's note that holds the other's is both."""
+    if a in b:
+        return b
+    if b in a:
+        return a
+    return a + "\n" + b
+
+
+def carry_notes(pages: Sequence[RawPage], keep: Sequence[bool]) -> list[RawPage]:
+    """The `pages` `keep` keeps, each carrying the speaker notes of the pages dropped before it as
+    its earlier steps (`\\note<2>{...}` is on the second step's note page only, and the last step
+    is kept). Notes followed their own step rules (`notes.carried`, no furniture, no pictures, no
+    document gate) and disagreed with the pages kept (codereview12-4): two "Results" frames of one
+    number, a handout with show notes, kept both slides, the second with the first's note too."""
+    out: list[RawPage] = []
+    held: str | None = None
+    for page, kept in zip(pages, keep):
+        note = page.get("notes")
+        if note:
+            held = note if held is None else union_notes(held, note)
+        if kept:
+            out.append(page if held is None or held == note else {**page, "notes": held})
+            held = None
+    return out
+
+
+def overlay_steps(raw: RawDoc, given: Sequence[int]) -> str:
+    """Which pages `select_overlays` took for earlier steps of which kept page, in the page numbers
+    of the PDF as given ("3-4 -> 5, 9 -> 10"; `given`: the page of the given PDF each page of the
+    one read is, `notes.Prepared.kept`): "skipped 2 pages" alone did not say which, and a frame
+    dropped as a step of another went unnoticed. A PDF with note pages is read without them, and
+    its numbers named the wrong pages (codereview12-5: "1 -> 2, 3 -> 4" for pages 1 -> 3 and 5 -> 6;
+    a run of steps with their note pages between them is one range)."""
     out: list[str] = []
     before = -1
     for index in (p["index"] for p in raw["pages"]):
         if index > before + 1:
-            first, last = before + 2, index
-            out.append(f"{first} -> {index + 1}" if first == last else f"{first}-{last} -> {index + 1}")
+            first, last = given[before + 1] + 1, given[index - 1] + 1
+            out.append(f"{first} -> {given[index] + 1}" if first == last else f"{first}-{last} -> {given[index] + 1}")
         before = index
     return ", ".join(out)
 

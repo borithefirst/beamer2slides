@@ -274,7 +274,10 @@ def test_the_overlay_log_says_which_pages_were_steps_of_which():
                   ("3", "Plan", "Ship"), ("3", "Plan", "Ship|it")], Bare())
     raw: RawDoc = {"version": 1, "source": {"pdf": "", "producer": "", "pages": len(pages), "title": ""},
                    "pages": [p.raw() for p in pages]}
-    assert overlay_steps(select_overlays(raw, "last")) == "1-2 -> 3, 5 -> 6"
+    assert overlay_steps(select_overlays(raw, "last"), list(range(6))) == "1-2 -> 3, 5 -> 6"
+    # codereview12-5: read without its note pages (after pages 2, 4, 5 and 8 of the PDF given), the
+    # pages are named as that PDF numbers them, a run of steps with its note pages between one range
+    assert overlay_steps(select_overlays(raw, "last"), [0, 2, 3, 5, 6, 8]) == "1-3 -> 4, 7 -> 9"
 
 
 FIGURE = (120.19, 78.52, 242.65, 170.36)  # \includegraphics[width=0.4\textwidth] centred (r10)
@@ -337,3 +340,154 @@ def test_a_step_that_keeps_its_picture_is_still_a_step():
     alone = [figure_page(5, "5", "7e82fe9a87e7762b", "Accuracy over time."),
              figure_page(6, "5", "be71c03a8881967f", "Accuracy over time.")]
     assert kept(stepped + alone) == [0, 2, 3, 4, 6]
+
+
+def outline_deck(headline: bool) -> list[Slide]:
+    """codereview12's outline2.tex: six counted frames in three sections, each section opening on
+    an AtBeginSection outline in a [noframenumbering] frame (3 of the 6 labels), Madrid's
+    footline and, with `headline`, its headline naming the section; no navigation symbols. Two
+    untitled frames stand before an outline: a picture and a centred one-liner."""
+    pages: list[Slide] = []
+
+    def page(label: str, section: str) -> Slide:
+        out = Slide(len(pages), label)
+        if headline and section:
+            out.words(section, 90.0, 6.5, SMALL)
+        out.words("Alice Author", 44.0, 270.0, SMALL)
+        out.words("Scheduling at the Edge", 151.0, 270.0, SMALL)
+        out.words("March 2027", 281.0, 270.0, SMALL)
+        out.words(f"{label} / 6", 346.0, 270.0, SMALL)
+        pages.append(out)
+        return out
+
+    def outline(label: str, section: str) -> None:
+        out = page(label, section)
+        out.words("Outline", 8.5, 20.0, TITLE)
+        for k, line in enumerate(("1 Problem", "2 Method", "3 Results")):
+            out.words(line, 40.0, 110.0 + 28.0 * k, BODY)
+
+    def frame(label: str, section: str, title: str, words: str) -> None:
+        out = page(label, section)
+        out.words(title, 8.5, 20.0, TITLE)
+        for k, line in enumerate(words.split("|")):
+            out.words(line, 20.0, 120.0 + 14.0 * k, BODY)
+
+    frame("1", "", "Overview", "This talk places work near the data.")
+    outline("1", "Problem")
+    frame("2", "Problem", "Motivation", "Latency matters for users")
+    frame("2", "Problem", "Motivation", "Latency matters for users|Clouds are far away")
+    page("3", "Problem").image((108.85, 64.0, 253.98, 172.85), "7e82fe9a87e7762b")
+    outline("3", "Method")
+    frame("4", "Method", "Model", "We fit a queueing model to the traces.")
+    page("5", "Method").words("Move the work, not the data.", 95.0, 114.0, TITLE)
+    outline("5", "Results")
+    frame("6", "Results", "Results", "Latency halves on every workload.")
+    return pages
+
+
+def test_an_untitled_frame_before_an_outline_on_half_the_labels_is_kept():
+    """codereview12-1 (outline2.tex, Madrid, Berlin, Warsaw with symbols off; the default theme and
+    metropolis too): the outline's title is drawn on 3 of 6 labels, half of them, so it was
+    furniture and no title, the outline's title "" was the untitled picture's and one-liner's
+    before it, whose number it shares, and both were dropped as its steps (2 of 10 pages
+    lost). Only the \\pause of 'Motivation' is a step."""
+    for headline in (False, True):
+        assert kept(outline_deck(headline)) == [0, 1, 3, 4, 5, 6, 7, 8, 9]
+
+
+def test_a_picture_added_on_a_step_shows_steps():
+    """codereview12-2a (animpng.tex, symbols off): a \\pause between two pictures, the second step
+    showing the first's picture and another under one title, is a step, so the PDF shows steps;
+    a document showing none kept every page."""
+    pages = [Slide(0, "1"), Slide(1, "2"), Slide(2, "2"), Slide(3, "3")]
+    pages[0].words("Scheduling at the Edge", 80.0, 120.0, TITLE)
+    for page in pages[1:3]:
+        page.words("Two pictures", 53.3, 26.8, TITLE)
+        page.image((40.0, 90.0, 160.0, 180.0), "7e82fe9a87e7762b")
+    pages[2].image((180.0, 90.0, 300.0, 180.0), "be71c03a8881967f")
+    pages[3].words("Conclusion", 53.3, 26.8, TITLE)
+    assert kept(pages) == [0, 2, 3]
+    # swapping the picture says nothing: two uncounted backups over two figures do too
+    pages[1].images[0]["digest"] = "0123456789abcdef"
+    pages[2].images.pop(0)
+    assert kept(pages) == [0, 1, 2, 3]
+
+
+def test_a_word_swapped_in_place_shows_steps():
+    """codereview12-2b (oneword.tex, symbols off): "The cache hit rate is \\alt<2>{high}{low} under
+    load." keeps 6 of 7 words, under `STEP_KEPT`, and "Median latency: \\only<1>{120}\\only<2>{40}
+    ms." 3 of 4: a frame holding its number alone that swaps a word in place is stepping."""
+    for before, after in (("The cache hit rate is low under load.", "The cache hit rate is high under load."),
+                          ("Median latency: 120 ms.", "Median latency: 40 ms.")):
+        frames = [("1", "", "Scheduling at the Edge"), ("2", "Hit rate", before), ("2", "Hit rate", after),
+                  ("3", "Conclusion", "Edge placement halves the latency.")]
+        assert kept(deck(frames, Bare())) == [0, 2, 3]
+    # uncounted backups after a frame of another title are no such evidence
+    frames = [("1", "Latency", "Our scheduler cuts the median latency"), ("1", "Backup", "Median latency: 120 ms."),
+              ("1", "Backup", "Median latency: 40 ms.")]
+    assert kept(deck(frames, Bare())) == [0, 1, 2]
+
+
+def test_a_frame_shown_again_is_no_furniture():
+    """codereview12-2c (again.tex, symbols off): \\againframe<2>{main} and \\againframe<3>{main} get
+    labels of their own (3 and 5), so "Main result"'s items stood at one place on pages of 3
+    labels, were furniture, and its \\item<2-> steps showed no step: 2 pages too many."""
+    items = ["Latency drops by half", "Energy drops by a third", "Cost stays the same"]
+    frames = [("1", "", "Scheduling at the Edge")] + [("2", "Main result", "|".join(items[:k])) for k in (1, 2, 3)] \
+        + [("3", "Main result", "|".join(items[:2])), ("4", "Details", "The details are in the paper."),
+           ("5", "Main result", "|".join(items)), ("6", "Summary", "We placed tasks at the edge.")]
+    assert kept(deck(frames, Bare())) == [0, 3, 4, 5, 6, 7]
+    # a sidebar drawn under every title is still furniture
+    assert kept(deck(STEPPED + [("4", "Backup", "A 1|B 2"), ("4", "Backup", "C 3|D 4")], Sidebar())) == \
+        [0, 2, 3, 4, 5, 6]
+
+
+def noted(pages: list[Slide], notes: dict[int, str]) -> list[str | None]:
+    """The speaker notes of the pages `select_overlays` keeps, `notes` on the pages."""
+    raws = [p.raw() for p in pages]
+    for page in raws:
+        page["notes"] = notes.get(page["index"])
+    raw: RawDoc = {"version": 1, "source": {"pdf": "", "producer": "", "pages": len(pages), "title": ""},
+                   "pages": raws}
+    return [p.get("notes") for p in select_overlays(raw, "last")["pages"]]
+
+
+def test_a_kept_page_carries_the_notes_of_its_dropped_steps():
+    """codereview12-4 (two1n.tex, a handout with show notes): notes were carried to the next page
+    by rules of their own, which took the uncounted second "Results" for a step of the first
+    while select_overlays kept both: its slide said both notes. Notes go where the pages go."""
+    handout = deck([("1", "Results", "Latency drops by half on all workloads."),
+                    ("1", "Results", "Energy drops by a third on all workloads."), ("2", "Model", "One|Two")], Bare())
+    assert noted(handout, {0: "Say the latency number.", 1: "Say the energy number."}) == \
+        ["Say the latency number.", "Say the energy number.", None]
+    # a frame's last step carries every step's note, once
+    stepped = deck([("1", "Overlays", "First step"), ("1", "Overlays", "First step|Second step"),
+                    ("1", "Overlays", "First step|Second step|Third"), ("2", "Elsewhere", "Something else")], Bare())
+    assert noted(stepped, {0: "Every step.", 1: "Every step.\nOnly the second.", 2: "Every step.", 3: "Mine."}) == \
+        ["Every step.\nOnly the second.", "Mine."]
+    assert noted(stepped, {1: "Only the second."}) == ["Only the second.", None]
+    # the uncounted outline after a figure-only frame takes none of its note
+    pages = deck(STEPPED + [("4", "Architecture", ""), ("4", "Outline", "Introduction|Results")], Sidebar())
+    assert noted(pages, {5: "Explain the three tiers."})[4:] == ["Explain the three tiers.", None]
+
+
+def test_a_frame_shown_twice_shows_no_step():
+    """codereview12 (questions.tex, a handout): "Questions?" after every part, the last one again
+    in a [noframenumbering] copy of its number. The big "Questions?" stood under one title on 3
+    labels, no furniture, so the copy kept every word of the page before: `surely_a_step`, and
+    the gate dropped a page. A page drawing just what the one before drew shows no step; one
+    drawing a covered item see-through does (\\setbeamercovered{transparent})."""
+    frames = [("1", "", "Scheduling at the Edge"), ("2", "Problem", "Latency matters"), ("3", "Questions?", ""),
+              ("4", "Method", "We fit a queueing model."), ("5", "Questions?", ""), ("6", "Results", "Latency halves."),
+              ("7", "Questions?", ""), ("7", "Questions?", "")]
+    pages = deck(frames, Bare())
+    for page in pages:
+        if page.spans[0]["text"] == "Questions?":
+            page.words("Questions?", 110.0, 145.0, 24.88)
+    assert kept(pages) == [0, 1, 2, 3, 4, 5, 6, 7]
+    covered = deck([("7", "Summary", "Latency halves.|Energy too."), ("7", "Summary", "Latency halves.|Energy too.")],
+                   Bare())
+    covered[0].spans[-1]["alpha"] = covered[0].spans[-2]["alpha"] = 38
+    for k, page in enumerate(covered):
+        page.index = 6 + k
+    assert kept(pages[:6] + covered) == [0, 1, 2, 3, 4, 5, 7]

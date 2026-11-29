@@ -117,7 +117,7 @@ def classify_pdf(pdf: Path, out: Path, overlays: str, check: str,
     raw = select_overlays(raw, overlays)
     dropped = raw["overlays"]["dropped"] if "overlays" in raw else 0
     if dropped:
-        print(f"overlays: kept the last step of each frame, skipped {dropped} pages ({overlay_steps(raw)})")
+        print(f"overlays: kept the last step of each frame, skipped {dropped} pages ({overlay_steps(raw, prepared.kept)})")
     (out / "raw.json").write_text(json.dumps(raw, indent=1, ensure_ascii=False), encoding="utf-8")
     classified = classify(raw)
     deck = deck_json(classified)

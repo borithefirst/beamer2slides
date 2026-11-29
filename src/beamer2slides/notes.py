@@ -41,8 +41,8 @@ from typing import Literal
 
 from .classify_text import BULLET_GLYPHS, ENUM_RE, RAISED_MARKS, compose_accents, math_text
 from .extract import (JOIN_GAP, NO_FURNITURE, PageSpan, Reading, StepView, ViewSpan, _label, extract, extract_read,
-                      alone_in_number, navigation_frame, page_chars, page_marks, readable, same_frame, shown_spans,
-                      is_level, step_view)
+                      navigation_frame, page_chars, page_marks, readable, same_frame, shown_spans, is_level,
+                      step_view, union_notes)
 from .fonts import font_info
 from .pdf import Char, Document, Drawing, Page, PdfDocument
 from .raw_types import RawDoc
@@ -527,7 +527,8 @@ def write_package(folder: Path) -> Path:
 
 @dataclass(frozen=True, kw_only=True)
 class Prepared:
-    """What `prepare` found: the slides alone, the note text by page of that PDF, how beamer
+    """What `prepare` found: the slides alone, the note text by page of that PDF (each page its
+    own: `extract.select_overlays` carries a step's note to the page it keeps), how beamer
     showed the notes, the page labels of the slides when the PDF's own no longer say them, and the
     page of the given PDF each page of `pdf` is (`kept`)."""
     pdf: Path                    # the slides without note pages (the given PDF when it had none)
@@ -576,43 +577,6 @@ def _frame_view(shown: list[PageSpan], page: Page, area: Box, last: int) -> Step
                       level=is_level(s.dir)) for s in shown if inside(s.bbox)]
     links = [(link["bbox"], target) for link in page.links() if isinstance(target := link.get("page"), int)]
     return step_view(spans, [], y1 - y0, navigation_frame(links, page.index, last, y1 - y0), NO_FURNITURE, None)
-
-
-def union(a: str, b: str) -> str:
-    """Two steps' notes as the frame's: a step's note that holds the other's is both."""
-    if a in b:
-        return b
-    if b in a:
-        return a
-    return a + "\n" + b
-
-
-def carried(notes: dict[int, str], labels: list[str], views: dict[int, StepView]) -> dict[int, str]:
-    """Each frame's last overlay step carries the notes of all its steps (`\\note<2>{...}` is on
-    the second step's note page only, and `convert` keeps the last step). Steps are pages next to
-    each other with one label that `same_frame` takes for one frame (`views`: the pages in
-    question), as `select_overlays` does: a noframenumbering outline after a frame took that
-    frame's note."""
-    out = dict(notes)
-    alone = alone_in_number(labels, [view.title if (view := views.get(k)) is not None else None
-                                     for k in range(len(labels))])
-    for k in range(len(labels) - 1):
-        if k in out and labels[k] == labels[k + 1] and k in views and k + 1 in views \
-                and same_frame(views[k], views[k + 1], alone[k]):
-            out[k + 1] = union(out[k], out[k + 1]) if k + 1 in out else out[k]
-    return out
-
-
-def _steps_in_question(notes: dict[int, str], labels: list[str]) -> set[int]:
-    """Pages a note may have to be carried along: in a run of one label holding a note."""
-    out: set[int] = set()
-    start = 0
-    for k in range(1, len(labels) + 1):
-        if k == len(labels) or labels[k] != labels[start]:
-            if k - start > 1 and any(j in notes for j in range(start, k)):
-                out.update(range(start, k))
-            start = k
-    return out
 
 
 def plain_notes(candidates: list[int], labels: list[str]) -> list[int]:
@@ -755,7 +719,7 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
             labels.append(labels[-1] if same else str(len(set(labels)) + 1))
         # keep the slide's half
         write_slides(path, doc.save(pages=None, boxes={k: s.slide for k, s in screens.items()}))
-        return Prepared(pdf=path, notes=carried(notes, labels, views), mode="second screen", labels=labels,
+        return Prepared(pdf=path, notes=notes, mode="second screen", labels=labels,
                         kept=everything)
 
     given = [_label(doc.label(k), k) for k in everything]
@@ -777,7 +741,7 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
         headers = {k: 0.0 for k in plain_notes(bare, [_label(doc.label(k), k) if doc.label(k) else ""
                                                       for k in everything])}
     if not headers:
-        return _carried(reading, pdf, given)
+        return _carried(reading, pdf)
     keep = [k for k in everything if k not in headers]
     for k, header in headers.items():
         page = doc[k]
@@ -789,12 +753,10 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
     # The saved page label tree still counts the deleted pages.
     labels = [given[k] for k in keep]
     found = {keep.index(k): v for k, v in notes.items()}
-    asked = _steps_in_question(found, labels)
-    views = {i: _frame_view(shown_spans(doc[keep[i]]), doc[keep[i]], doc[keep[i]].rect, len(doc) - 1) for i in sorted(asked)}
-    return Prepared(pdf=path, notes=carried(found, labels, views), mode="note pages", labels=labels, kept=keep)
+    return Prepared(pdf=path, notes=found, mode="note pages", labels=labels, kept=keep)
 
 
-def _carried(reading: Reading, pdf: Path, labels: list[str]) -> Prepared:
+def _carried(reading: Reading, pdf: Path) -> Prepared:
     """The notes b2snotes.sty carries beside the pages, or none: the PDF is the slides as it is
     (extract never reads beyond a page's edges)."""
     doc = reading.doc
@@ -809,9 +771,7 @@ def _carried(reading: Reading, pdf: Path, labels: list[str]) -> Prepared:
     everything = list(range(len(doc)))
     if not found:
         return Prepared(pdf=pdf, notes={}, mode=None, labels=None, kept=everything)
-    asked = _steps_in_question(found, labels)
-    views = {k: _frame_view(shown_spans(doc[k]), doc[k], doc[k].rect, len(doc) - 1) for k in sorted(asked)}
-    return Prepared(pdf=pdf, notes=carried(found, labels, views), mode="carried", labels=None, kept=everything)
+    return Prepared(pdf=pdf, notes=found, mode="carried", labels=None, kept=everything)
 
 
 # --- notes from the source ---------------------------------------------------------------------------
@@ -896,7 +856,13 @@ def match_notes(pdf: Path, prepared: Prepared, tex: Path) -> SourceNotes:
             return SourceNotes(outcome="mismatch", notes={}, message=(
                 f"page {k + 1} of {pdf.name} is not page {j + 1} of {tex.name} compiled (their words differ): "
                 f"is {pdf.name} made from this source? Compile it again, or convert without --tex"))
-    notes = {k: prepared.notes[j] for k, j in enumerate(pairs) if j in prepared.notes}
+    # a page paired frame by frame (a handout) is its frame's last step: the steps before it are
+    # the compiled pages since the last pair, and their notes are its own
+    notes: dict[int, str] = {}
+    for k, j in enumerate(pairs):
+        for step in range(pairs[k - 1] + 1 if k else 0, j + 1):
+            if step in prepared.notes:
+                notes[k] = union_notes(notes[k], prepared.notes[step]) if k in notes else prepared.notes[step]
     return SourceNotes(outcome="found", notes=notes, message=(
         f"speaker notes from {tex.name}: {len(notes)} of {len(pairs)} slides have one"))
 

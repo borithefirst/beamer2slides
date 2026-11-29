@@ -26,7 +26,8 @@ measured by `tools/notes_score.py`; pinned in `tests/test_speaker_notes.py`.
      whole.
    - Every note page goes to the slide page in front of it. Steps of one frame share their notes:
      a `\note<2>` that shows on step 2 only is joined to the note of the step overlays keep
-     (`carried`, `union`; steps are matched as `select_overlays` matches them).
+     (`extract.carry_notes`, `union_notes`: `select_overlays` carries the notes of the pages it
+     drops to the page it keeps, so notes go where the pages go).
 
 2. **Notes carried beside the pages, by b2snotes.sty** (`notes._carried`, mode `carried`). This
    needs nothing but the PDF the person presents from: no TeX and no network on our side, and it
@@ -53,7 +54,7 @@ measured by `tools/notes_score.py`; pinned in `tests/test_speaker_notes.py`.
      - the lines in the column of a block's first line, one page wide. Beamer draws a hidden
        overlay step's words far off the page too, about 5.6 widths right and above the page.
      - Each block is read as a note page's note is, links included (`links_in`, unshifted).
-   - Overlay steps are joined as in (1) (`carried`).
+   - Overlay steps are joined as in (1) (`carry_notes`).
 
 3. **The source, when the PDF has none and the person names it**:
    `convert deck.pdf --tex main.tex` (also on `classify`).

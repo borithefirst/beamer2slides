@@ -111,13 +111,16 @@ decorations) is a picture, or baked into a per-slide background picture.
   outline no longer swallows the frame before it; same title after a page of another title with
   that number, `alone_in_number`: uncounted backups, judged by their body words alone, an \only
   swap of the whole body two slides; the symbols are footer links, never a headline's mini frames,
-  a row of more than four never going back; spans at one place on pages of 3 labels are furniture,
-  no frame's words, nor turned ones the next page repeats, `document_furniture`; a title is level
-  text off half the labels' furniture, `step_view`; uncounted pages whose pictures - images by
+  a row of more than four never going back; spans at one place on pages of 3 labels under more than
+  one heading are furniture (\againframe's items are not), no frame's words, nor turned ones the
+  next page repeats, `document_furniture`; a title is level text off half the labels' furniture,
+  `step_view`, and two pages bear one only if they show the same with it too, `same_title`
+  (an outline titled on half the labels is not the untitled frame before it); uncounted pages whose pictures - images by
   their stream's digest, raw `digest`, drawings by shape, the words on them - do not recur on the
   next are two, `pictures_recur`); a PDF where no page links its frame and no
-  pair is `surely_a_step` (a handout) keeps every page; the log names what it merged
-  (`overlay_steps`); `--overlays all` keeps every page.
+  pair `shows_a_step` (`surely_a_step`, a picture added, a word swapped in place; a handout)
+  keeps every page; a kept page carries its dropped steps' notes (`carry_notes`); the log names
+  what it merged in the given PDF's page numbers (`overlay_steps`); `--overlays all` keeps every page.
 - **Speaker notes** (`notes.py`, docs/speaker-notes.md): note pages of the default, compressed
   and plain templates and a second screen (the note on any side, `notes.screen`) are read as text (paragraphs, `• `/`1. ` items, math as
   Unicode, links as `words (uri)`, a `\note<2>` carried to the kept step). Our
