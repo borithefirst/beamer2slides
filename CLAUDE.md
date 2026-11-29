@@ -134,7 +134,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   lines, `bidi.page_direction`), after PDFium's reversal and mirroring are undone
   (`bidi.visual_chars`); an RTL item's bullet hangs right of its words (`detect_rtl_bullet`; lists
   join, nest and wrap by the right edge); bidi marks take no room (`bidi.MARKS`). Type 3 EC/LH/TC bitmap fonts are named by their TFM widths (`type3.py`,
-  `calibration/tex_fonts.json` from `tools/tex_fonts.py`): ligatures, dashes, weights, TS1, T2A. OT1's `\_` is a rule, read back as `_` (`classify.underscores`, span
+  `calibration/tex_fonts.json` from `tools/tex_fonts.py`): ligatures, dashes, weights, TS1, T2A; a Type 3
+  font advancing over 8 of its size (Ghostscript's CMMI at 0.12 Tf) is scaled to its line's em (`extract._em_sizes`). OT1's `\_` is a rule, read back as `_` (`classify.underscores`, span
   `drawn`: no page object; a bar only with a baseline under it within `UNDER_RULE_EM`, never the
   next line's); an inline icon a line took as its bullet, or the box or ball its number is drawn on
   (`drawn_mark`), is no figure region, and a line wrapped

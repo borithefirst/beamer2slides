@@ -3,6 +3,7 @@
 import dataclasses
 import math
 import re
+import statistics
 import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -13,7 +14,7 @@ from . import bidi, type3
 from .cjk_glue import CJK_GLUE, boundary, chinese_or_japanese, in_glue
 from .fonts import font_info
 from .pdf import NO_OBJECT, OBJ_IMAGE, Char, Document, Page, PdfDocument, char_box
-from .pdf.api import Drawing, Link, stretch_across
+from .pdf.api import Drawing, Link, font_metrics, stretch_across
 from .raw_types import (
     DrawingType, PathItem, RawColor, RawDoc, RawDrawing, RawImage, RawLink, RawMark, RawPage, RawSpan,
 )
@@ -1301,13 +1302,65 @@ def _shadow_pieces(drawings: list[Drawing]) -> list[tuple[int, int, int, int]]:
     return pieces
 
 
+# A character's size is Tf times its text matrix, which is its em only when its font maps one em
+# to one unit of text space: a Type 3 font's own FontMatrix need not. Ghostscript (ps2pdf of
+# dvips' bitmap fonts) gives every font glyph units of one 600 dpi pixel, 0.12 pt: Tf 10.95 with
+# FontMatrix 0.0109589, Tf 8 with 0.015, but CMMI's at Tf 0.12 with [1 0 0 -1], so its x, y, a
+# came out 0.12 pt spans 0.1 pt tall (codereview t10/t3.pdf) that classify left in the background
+# and Slides would draw invisible. Such a glyph advances 23-46 of those "ems"; over the 433 built
+# and hunt PDFs no other character advanced more than 1.8 em of its size (CMEX's operators 1.44).
+EM_ADVANCE = 8.0
+
+
+def _em_sizes(chars: list[Char]) -> list[Char]:
+    """The characters with each Type 3 font whose glyphs advance more than EM_ADVANCE of their
+    size scaled to its em. A bitmap font is drawn at one size, so the scale is the font's: the
+    median over its characters of the size of the nearest character on the same baseline in a
+    font that is no such (the + beside a math x, the = beside a subscript i), else the page's most
+    common size over the size drawn. The font's ascent and descent are in the same false em
+    (CMMI's FontBBox [0 0 1 -1], one pixel): they take those of a font that says nothing
+    (`pdf.api.font_metrics`)."""
+    odd = {ch.font_id for ch in chars if ch.font == "Type3" and not ch.synthetic and 0 < ch.size
+           and ch.advance > EM_ADVANCE * ch.size}
+    if not odd:
+        return chars
+    sized = [ch for ch in chars if ch.font_id not in odd and not ch.synthetic and ch.size > 0]
+    if not sized:
+        return chars
+    scales: dict[int, list[float]] = {}
+    for ch in chars:
+        if ch.font_id not in odd or ch.synthetic or ch.size <= 0:
+            continue
+        (cx, cy), (ux, uy) = ch.origin, ch.dir
+        level = [(abs((o.origin[0] - cx) * ux + (o.origin[1] - cy) * uy), o.size) for o in sized
+                 if o.dir == ch.dir and abs((o.origin[0] - cx) * uy - (o.origin[1] - cy) * ux) <= SAME_BASELINE * o.size]
+        if level:
+            scales.setdefault(ch.font_id, []).append(min(level)[1] / ch.size)
+    counts: dict[float, int] = {}
+    for ch in sized:
+        counts[ch.size] = counts.get(ch.size, 0) + 1
+    common = max(counts, key=lambda s: (counts[s], s))
+    ascent, descent = font_metrics(0.0, 0.0, b"")
+    out: list[Char] = []
+    for ch in chars:
+        if ch.font_id not in odd or ch.synthetic or ch.size <= 0:
+            out.append(ch)
+            continue
+        found = scales.get(ch.font_id)
+        size = ch.size * statistics.median(found) if found else common
+        out.append(dataclasses.replace(ch, size=size, ascent=ascent, descent=descent, box=char_box(
+            ch.origin[0], ch.origin[1], ch.dir[0], ch.dir[1], ch.advance, size, ascent, descent)))
+    return out
+
+
 def page_chars(page: Page) -> tuple[list[Char], set[int]]:
     """The page's characters, those in bitmap TeX fonts (Type 3: pdflatex without cm-super) read
     as their encoding says and named for their TeX font (`type3`), right-to-left lines as the page
-    draws them (`bidi.visual_chars`), and the font ids read as TeX fonts."""
+    draws them (`bidi.visual_chars`), and the font ids read as TeX fonts; a character whose size
+    is no em of its font at its em (`_em_sizes`)."""
     chars = page.chars()
     found = type3.page_fonts(chars)
-    return bidi.visual_chars(type3.decode(chars, found) if found else chars), set(found)
+    return bidi.visual_chars(_em_sizes(type3.decode(chars, found) if found else chars)), set(found)
 
 
 class Reading:
