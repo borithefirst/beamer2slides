@@ -86,8 +86,10 @@ decorations) is a picture, or baked into a per-slide background picture.
 - **A conversion or a sync is round trips, not work.** Speed comes from having independent calls
   in the air at once (threads only; each falls back to serial when a caller lends its own client).
   Measure A/B **interleaved** in one sitting: Google's latency drifts 2x with the day.
-- Overlays: non-handout PDFs keep the last step of each frame (steps matched by title);
-  `--overlays all` keeps every page.
+- Overlays: non-handout PDFs keep the last step of each frame (steps matched by title and words,
+  `extract.same_frame`; pages whose navigation symbols link other frames are two,
+  `navigation_frame`; with another title the shared header/footer words don't count, so a
+  noframenumbering outline no longer swallows the frame before it); `--overlays all` keeps every page.
 - **Speaker notes** (`notes.py`, docs/speaker-notes.md): note pages of the default, compressed
   and plain templates and a second screen are read as text (paragraphs, `• `/`1. ` items, math as
   Unicode, links as `words (uri)`, a `\note<2>` carried to the kept step). Our

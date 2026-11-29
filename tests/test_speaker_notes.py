@@ -16,7 +16,7 @@ import pytest
 
 from beamer2slides import notes
 from beamer2slides.devtools import notes_score
-from beamer2slides.extract import extract
+from beamer2slides.extract import StepView, ViewSpan, extract, step_view
 from beamer2slides.inverse import Workspace, tex_env
 from beamer2slides.notes import NoteLine, NotesMode, Prepared, SourceNotes
 from beamer2slides.pdf import Char, char_box
@@ -258,14 +258,33 @@ def test_plain_note_pages_are_told_by_their_labels() -> None:
     assert notes.plain_notes([1, 3], ["", "", "", ""]) == []
 
 
+def frame_view(title: str, words: str, frame: tuple[int, int] | None) -> StepView:
+    """A 4:3 slide as `same_frame` sees it: its title, its words on one line, Madrid's footline."""
+    spans = [ViewSpan(text=title, bbox=(8.5, 8.8, 60.0, 23.2), baseline=20.0, size=14.35)]
+    x = 11.0
+    for line, y, size in ((words, 120.0, 10.91), ("Alice Author Edge Scheduling March 2027 1 / 2", 269.0, 5.98)):
+        for w in line.split():
+            spans.append(ViewSpan(text=w, bbox=(x, y - 0.75 * size, x + 0.5 * size * len(w), y + 0.25 * size),
+                                  baseline=y, size=size))
+            x += 0.5 * size * (len(w) + 1)
+        x = 11.0
+    return step_view(spans, [], 272.13, frame)
+
+
 def test_a_frames_last_step_carries_every_steps_note() -> None:
-    view = ("Overlays", ["First", "step", "Second", "step"])
-    other = ("Elsewhere", ["Something", "else"])
+    view = frame_view("Overlays", "First step Second step", None)
+    other = frame_view("Elsewhere", "Something else", None)
     got = notes.carried({0: "Every step.", 1: "Every step. Only the second.", 2: "Every step.", 3: "Mine."},
                         ["9", "9", "9", "9"], {0: view, 1: view, 2: view, 3: other})
     assert got == {0: "Every step.", 1: "Every step. Only the second.", 2: "Every step. Only the second.",
                    3: "Mine."}
     assert notes.union("A.", "B.") == "A.\nB."
+    # r_toc_notes: a figure-only frame's note stays off the uncounted outline after it, by the
+    # navigation symbols and, without them, by its words beside the footline
+    for first, then in ((None, None), ((1, 1), (2, 2))):
+        figure, outline = frame_view("Architecture", "", first), frame_view("Outline", "1 Introduction", then)
+        assert notes.carried({0: "Explain the three tiers."}, ["1", "1"], {0: figure, 1: outline}) == \
+            {0: "Explain the three tiers."}
 
 
 def test_pages_pair_in_order_or_frame_by_frame() -> None:

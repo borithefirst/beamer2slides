@@ -1484,46 +1484,129 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
     return out
 
 
+def navigation_frame(links: Sequence[tuple[Box, int]], index: int, last: int) -> tuple[int, int] | None:
+    """The first and last page of the frame page `index` belongs to, as beamer's navigation
+    symbols link them (`links`: the page's links to pages, `last` the document's last page index),
+    or None where the page shows none. The frame symbol is four abutting links on one row: the
+    page before the frame, its first page, its last page, the page after it (the section and
+    subsection symbols the same of theirs, never narrower than the frame's, which is taken). A
+    noframenumbering frame shares the frame number of the one before it, and that was all
+    `select_overlays` knew of frames: an AtBeginSection outline dropped the figure-only frame
+    before it as an overlay step (Madrid, r_toc_nonum: pages 1 and 2 link to frames [1, 1] and
+    [2, 2])."""
+    rows: list[list[tuple[Box, int]]] = []
+    for box, target in sorted(links, key=lambda link: (round((link[0][1] + link[0][3]) / 2), link[0][0])):
+        row = rows[-1] if rows else None
+        if row is not None and abs((row[-1][0][1] + row[-1][0][3]) / 2 - (box[1] + box[3]) / 2) <= 1.0 \
+                and box[0] - row[-1][0][2] <= 2.0:
+            row.append((box, target))
+        else:
+            rows.append([(box, target)])
+    found: list[tuple[int, int]] = []
+    for row in rows:
+        targets = [target for _, target in row]
+        for a, b, c, d in zip(targets, targets[1:], targets[2:], targets[3:]):
+            if b <= index <= c and a == max(b - 1, 0) and d == min(c + 1, last):
+                found.append((b, c))
+    return min(found, key=lambda frame: frame[1] - frame[0]) if found else None
+
+
+FURNITURE_BAND = 0.13  # of the page's height: the header or footer band furniture is drawn in
+
+
+@dataclass(frozen=True, kw_only=True)
+class ViewSpan:
+    """A span as `same_frame` compares it: its text, its box and baseline in the slide's own
+    space (a second screen's slide is half its page), its size."""
+    text: str
+    bbox: Box
+    baseline: float
+    size: float
+
+
+@dataclass(frozen=True, kw_only=True)
+class StepView:
+    """A page as `same_frame` compares it: its frame title (`step_view`), its spans, the words it
+    draws and does not show (`hidden_text`), the slide's height, and its frame by the navigation
+    symbols (`navigation_frame`; None without them)."""
+    title: str
+    spans: tuple[ViewSpan, ...]
+    hidden: tuple[str, ...]
+    height: float
+    frame: tuple[int, int] | None
+
+
+def step_view(spans: Sequence[ViewSpan], hidden: Sequence[str], height: float,
+              frame: tuple[int, int] | None) -> StepView:
+    """The page's `StepView`. Its title is the largest text in the top fifth, not all of that
+    band: a subtitle set with \\framesubtitle<n>, or a TikZ label drawn up there on one step,
+    changed the band's text from step to step and split one frame into several."""
+    band = [s for s in spans if s.bbox[3] < 0.2 * height and s.text.strip()]
+    title = ""
+    if band:
+        big = max(s.size for s in band)
+        title = " ".join(s.text.strip() for s in sorted(band, key=lambda s: (round(s.baseline), s.bbox[0]))
+                         if s.size >= 0.9 * big)
+    return StepView(title=title, spans=tuple(spans), hidden=tuple(hidden), height=height, frame=frame)
+
+
+def raw_step_view(page: RawPage, last: int) -> StepView:
+    """`step_view` of a raw page, what it draws seen or not (`last`: the document's last page)."""
+    spans = [ViewSpan(text=s["text"], bbox=_box4(s["bbox"]), baseline=s["origin"][1], size=s["size"])
+             for s in page["spans"]]
+    links = [(_box4(link["bbox"]), target) for link in page["links"] if (target := link.get("page")) is not None]
+    return step_view(spans, page.get("hidden_text", []), page["size"][1], navigation_frame(links, page["index"], last))
+
+
+def _step_words(view: StepView) -> list[str]:
+    return [w for s in view.spans for w in s.text.split()] + [w for t in view.hidden for w in t.split()]
+
+
+def _repeated_furniture(s: ViewSpan, a: StepView, b: StepView) -> bool:
+    """`s`, a span of `a`, lies in the header or footer band and `b` draws its words at the same
+    place: a footline's author, title, date and frame counter, a headline's sections."""
+    def in_band(t: ViewSpan, height: float) -> bool:
+        return t.bbox[3] <= FURNITURE_BAND * height or t.bbox[1] >= (1 - FURNITURE_BAND) * height
+    return in_band(s, a.height) and any(
+        t.text.strip() == s.text.strip() and in_band(t, b.height) and abs(t.bbox[0] - s.bbox[0]) <= 0.5 * s.size
+        and abs(t.bbox[1] - s.bbox[1]) <= 0.5 * s.size for t in b.spans)
+
+
+def same_frame(a: StepView, b: StepView) -> bool:
+    """Whether page `b` is the overlay step after `a` of one frame (the caller sees that they share
+    the frame number). Where the navigation symbols say each page's frame, two frames are two
+    (`navigation_frame`). Otherwise steps share the title or nearly all of their text (a later
+    step shows what the earlier one did). Themes that don't count some frames (title and section
+    pages, noframenumbering ones) share numbers too, but neither their title nor their text. With
+    another title, only a step that keeps nearly all of its own words ("Quiz" -> "Quiz: answer"),
+    the header and footer it shares with every frame left out: a figure-only frame under Madrid's
+    footline shared 10 of its 11 words with the outline after it, all but its title. With the
+    title the same, \\only<n> may swap most of the words (a block's title and body, an image's
+    caption): a third is enough, title and footline included. (The pages of a frame with
+    allowframebreaks share their number too, but beamer's continuation text gives them another
+    title from the second on; one set to nothing makes them one frame.)"""
+    if a.frame is not None and b.frame is not None and a.frame != b.frame:
+        return False
+    wa, wb = _step_words(a), set(_step_words(b))
+    if not wa:
+        return a.title == b.title
+    if a.title == b.title:
+        return sum(w in wb for w in wa) / len(wa) >= 0.3
+    own = [w for s in a.spans if not _repeated_furniture(s, a, b) for w in s.text.split()] \
+        + [w for t in a.hidden for w in t.split()]
+    return bool(own) and sum(w in wb for w in own) / len(own) >= 0.8
+
+
 def select_overlays(raw: RawDoc, mode: str) -> RawDoc:
     """Beamer gives every overlay step of a frame its own page, all with the frame number
-    as page label. mode 'last' keeps only the final (complete) step of each frame; 'all'
-    keeps every page. Handout PDFs have one page per label, so both are the same there."""
+    as page label. mode 'last' keeps only the final (complete) step of each frame (`same_frame`);
+    'all' keeps every page. Handout PDFs have one page per label, so both are the same there."""
     if mode == "all":
         return raw
     pages = raw["pages"]
-
-    def title(p: RawPage) -> str:
-        """The frame title: the largest text in the top fifth of the page. (Not all of that
-        band: a subtitle set with \\framesubtitle<n>, or a TikZ label drawn up there on one
-        step, changed the band's text from step to step and split one frame into several.)"""
-        band = [s for s in p["spans"] if s["bbox"][3] < 0.2 * p["size"][1] and s["text"].strip()]
-        if not band:
-            return ""
-        big = max(s["size"] for s in band)
-        return " ".join(s["text"].strip() for s in sorted(band, key=lambda s: (round(s["origin"][1]), s["bbox"][0]))
-                        if s["size"] >= 0.9 * big)
-
-    def words(p: RawPage) -> list[str]:  # what is drawn, seen or not (`hidden_text`)
-        return [w for t in [s["text"] for s in p["spans"]] + p.get("hidden_text", []) for w in t.split()]
-
-    def same_frame(a: RawPage, b: RawPage) -> bool:
-        """Overlay steps share the frame number, and the title or nearly all of their text (a
-        later step shows what the earlier one did). Themes that don't count some frames (title
-        and section pages) share numbers too, but neither their title nor their text. With
-        another title, only a step that keeps nearly everything ("Quiz" -> "Quiz: answer").
-        With the title the same, \\only<n> may swap most of the words (a block's title and body,
-        an image's caption): a third is enough, title and footline included. (The pages of a
-        frame with allowframebreaks share their number too, but beamer's continuation text
-        gives them another title from the second on; one set to nothing makes them one frame.)"""
-        if a["label"] != b["label"]:
-            return False
-        wa, wb = words(a), set(words(b))
-        if not wa:
-            return title(a) == title(b)
-        share = sum(w in wb for w in wa) / len(wa)
-        return share >= 0.8 or (title(a) == title(b) and share >= 0.3)
-
-    kept = [p for i, p in enumerate(pages) if i + 1 == len(pages) or not same_frame(p, pages[i + 1])]
+    views = [raw_step_view(p, len(pages) - 1) for p in pages]
+    kept = [p for i, p in enumerate(pages) if i + 1 == len(pages)
+            or p["label"] != pages[i + 1]["label"] or not same_frame(views[i], views[i + 1])]
     return {**raw, "pages": kept, "overlays": {"mode": mode, "dropped": len(pages) - len(kept)}}
 
 

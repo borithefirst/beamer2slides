@@ -10,7 +10,7 @@ import numpy.typing as npt
 from beamer2slides import pdf
 from beamer2slides.classify import classify
 from beamer2slides.emit_model import JsonMap, TemplateKey
-from beamer2slides.extract import extract_page, select_overlays
+from beamer2slides.extract import extract_page, navigation_frame, select_overlays
 from beamer2slides.ir import DiagramElement, Element, Slide, deck_json, element_json
 from beamer2slides.raw_types import PathItem, RawDoc, RawPage
 from beamer2slides.render import load_png, render_backgrounds
@@ -76,6 +76,69 @@ def test_uncounted_frames_sharing_a_number_stay_apart():
     a = step(0, "9", "References", "Smith 2019 Deep sets Jones 2020 Graph networks Brown 2021", "")
     b = step(1, "9", "References (cont.)", "Kipf 2017 Semi supervised Velickovic 2018 attention Xu 2019", "")
     assert kept(a, b) == [0, 1]
+
+
+def madrid_footline(page: Page, counter: str) -> None:
+    """Madrid's footline as r_toc_nonum draws it: author, short title, date, frame counter."""
+    for words, x0 in (("Alice Author (UoX)", 33.4), ("Edge Scheduling", 159.6), ("March 2027", 280.8)):
+        page.words(words, x0, H - 1.5, size=5.98)
+    page.text(counter, 345.9, H - 1.5, size=5.98)
+
+
+def test_a_figure_frame_before_an_uncounted_outline_is_no_step_of_it():
+    """r_toc_nonum (Madrid, an AtBeginSection outline [noframenumbering]): the outline after the
+    figure-only "Architecture" frame shares its number and 10 of its 11 words, all footline;
+    the frame was dropped as a step of the outline, and its note went there."""
+    figure = Page(0, "1")
+    figure.text("Architecture", 8.5, 20.0, size=TITLE_SIZE)
+    figure.draw(rect(60, 60, 300, 200))
+    madrid_footline(figure, "1 / 2")
+    outline = Page(1, "1")
+    outline.text("Outline", 8.5, 20.0, size=TITLE_SIZE)
+    outline.words("1 Introduction", 11.2, 114.0)
+    outline.words("2 Results", 11.2, 165.0)
+    madrid_footline(outline, "1 / 2")
+    assert kept(figure.raw(), outline.raw()) == [0, 1]
+    # a step that changes its title keeps its frame, the footline left out of what it keeps
+    quiz, answer = Page(0, "4"), Page(1, "4")
+    for page, title in ((quiz, "Quiz"), (answer, "Quiz: answer")):
+        page.text(title, 8.5, 20.0, size=TITLE_SIZE)
+        page.words("Which of these sorts is stable merge quick heap", 11.2, 114.0)
+        madrid_footline(page, "4 / 9")
+    assert kept(quiz.raw(), answer.raw()) == [1]
+
+
+# r_toc_nonum's navigation symbols on its page 1 (of 0-3): the slide, frame, subsection, section
+# and document symbols' links, each (x0, target page)
+NAVIGATION = ((232.4, 0), (246.4, 2), (254.4, 0), (259.4, 1), (264.4, 1), (269.4, 2), (275.4, 0), (280.4, 0),
+              (285.4, 1), (290.4, 2), (296.4, 0), (301.4, 0), (306.4, 1), (311.4, 2), (318.4, 0), (327.4, 3))
+
+
+def navigated(page: RawPage, frame: tuple[int, int], last: int) -> RawPage:
+    """`page` with beamer's navigation symbols linking its frame's pages (`frame`: first and last
+    page; the slide symbol the pages around this one, a section around the whole document)."""
+    i, (first, end) = page["index"], frame
+    targets = [max(i - 1, 0), min(i + 1, last), max(first - 1, 0), first, end, min(end + 1, last),
+               0, 0, last, last, 0, 0, last, last, 0, last]
+    page["links"] = [{"bbox": [x0, 253.0, x0 + 7.0, 262.5], "page": t} for (x0, _), t in zip(NAVIGATION, targets)]
+    return page
+
+
+def test_the_navigation_symbols_say_which_pages_are_one_frame():
+    links = [((x0, 253.0, x0 + 7.0, 262.5), target) for x0, target in NAVIGATION]
+    assert navigation_frame(links, 1, 3) == (1, 1)  # not the section's (0, 3) nor the slide's
+    assert navigation_frame(links[:2], 1, 3) is None
+    # two noframenumbering backups titled alike (r_backup2): their tables share a third of the words
+    a, b = Page(1, "2"), Page(2, "2")
+    for page, rows in ((a, "Run Error 1 0.12 2 0.15"), (b, "Run Size 1 100 2 200")):
+        page.text("Extra results", 8.5, 20.0, size=TITLE_SIZE)
+        page.words(rows, 60.0, 120.0)
+    results = navigated(step(0, "2", "Results", "Latency drops by 30%", ""), (0, 0), 2)
+    assert kept(results, navigated(a.raw(), (1, 1), 2), navigated(b.raw(), (2, 2), 2)) == [0, 1, 2]
+    # steps of one frame link to the same frame, whatever \only swapped
+    c = step(1, "4", "Three noise regimes", "Read noise dominated at low flux the variance is constant", "")
+    d = step(2, "4", "Three noise regimes", "Shot noise grows with the signal at low flux Poisson applies", "")
+    assert kept(results, navigated(c, (1, 2), 2), navigated(d, (1, 2), 2)) == [0, 2]
 
 
 # ---------------------------------------------------------------- diagrams

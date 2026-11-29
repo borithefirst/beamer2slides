@@ -36,8 +36,8 @@ from pathlib import Path
 from typing import Literal
 
 from .classify_text import BULLET_GLYPHS, ENUM_RE, RAISED_MARKS, compose_accents, math_text
-from .extract import (JOIN_GAP, PageSpan, Reading, _label, extract, extract_read, page_chars, page_marks, readable,
-                      shown_spans)
+from .extract import (JOIN_GAP, PageSpan, Reading, StepView, ViewSpan, _label, extract, extract_read,
+                      navigation_frame, page_chars, page_marks, readable, same_frame, shown_spans, step_view)
 from .fonts import font_info
 from .pdf import Char, Document, Drawing, Page, PdfDocument
 from .raw_types import RawDoc
@@ -518,27 +518,21 @@ def read_with_notes(pdf: Path, out: Path) -> tuple[Prepared, RawDoc]:
     return prepared, raw
 
 
-def _frame_view(shown: list[PageSpan], page: Page, area: Box) -> tuple[str, list[str]]:
-    """A slide's title (its largest words in the top fifth) and its words in `area`, as
-    `extract.select_overlays` compares overlay steps (`shown`: the page's `shown_spans`)."""
-    spans = [s for s in shown if area[0] - 1 <= s.bbox[0] and s.bbox[2] <= area[2] + 1]
-    band = [s for s in spans if s.bbox[3] < 0.2 * page.height and s.text.strip()]
-    title = ""
-    if band:
-        big = max(s.size for s in band)
-        title = " ".join(s.text.strip() for s in sorted(band, key=lambda s: (round(s.origin[1]), s.bbox[0]))
-                         if s.size >= 0.9 * big)
-    return title, [w for s in spans for w in s.text.split()]
+def _frame_view(shown: list[PageSpan], page: Page, area: Box, last: int) -> StepView:
+    """The slide in `area` of `page` as `extract.same_frame` compares overlay steps (`shown`: the
+    page's `shown_spans`, `last` the document's last page index), in the slide's own space."""
+    x0, y0, x1, y1 = area
 
+    def inside(box: Box) -> bool:
+        return x0 - 1 <= box[0] and box[2] <= x1 + 1 and y0 - 1 <= box[1] and box[3] <= y1 + 1
 
-def same_frame(a: tuple[str, list[str]], b: tuple[str, list[str]]) -> bool:
-    """`extract.select_overlays`' test for two steps of one frame, on their (title, words)."""
-    (ta, wa), (tb, wb) = a, b
-    if not wa:
-        return ta == tb
-    have = set(wb)
-    share = sum(w in have for w in wa) / len(wa)
-    return share >= 0.8 or (ta == tb and share >= 0.3)
+    def moved(box: Box) -> Box:
+        return box[0] - x0, box[1] - y0, box[2] - x0, box[3] - y0
+    spans = [ViewSpan(text=s.text, bbox=moved(s.bbox), baseline=s.origin[1] - y0, size=s.size)
+             for s in shown if inside(s.bbox)]
+    links = [(moved(link["bbox"]), target) for link in page.links()
+             if isinstance(target := link.get("page"), int) and inside(link["bbox"])]
+    return step_view(spans, [], y1 - y0, navigation_frame(links, page.index, last))
 
 
 def union(a: str, b: str) -> str:
@@ -550,11 +544,12 @@ def union(a: str, b: str) -> str:
     return a + "\n" + b
 
 
-def carried(notes: dict[int, str], labels: list[str], views: dict[int, tuple[str, list[str]]]) -> dict[int, str]:
+def carried(notes: dict[int, str], labels: list[str], views: dict[int, StepView]) -> dict[int, str]:
     """Each frame's last overlay step carries the notes of all its steps (`\\note<2>{...}` is on
     the second step's note page only, and `convert` keeps the last step). Steps are pages next to
-    each other with one label and the words `same_frame` asks for (`views`: page -> title and
-    words, for the pages in question)."""
+    each other with one label that `same_frame` takes for one frame (`views`: the pages in
+    question), as `select_overlays` does: a noframenumbering outline after a frame took that
+    frame's note."""
     out = dict(notes)
     for k in range(len(labels) - 1):
         if k in out and labels[k] == labels[k + 1] and k in views and k + 1 in views \
@@ -627,7 +622,7 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
     wide = {page.index: shown_spans(page) for page in doc} if first.width / first.height >= 2.2 else None
     screen = _second_screen(doc, wide) if wide is not None else None
     if wide is not None and screen is not None:
-        views = {page.index: _frame_view(wide[page.index], page, (0.0, 0.0, page.width / 2, page.height))
+        views = {page.index: _frame_view(wide[page.index], page, (0.0, 0.0, page.width / 2, page.height), len(doc) - 1)
                  for page in doc}
         for page in doc:
             header = screen.get(page.index)
@@ -677,7 +672,7 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
     labels = [given[k] for k in keep]
     found = {keep.index(k): v for k, v in notes.items()}
     asked = _steps_in_question(found, labels)
-    views = {i: _frame_view(shown_spans(doc[keep[i]]), doc[keep[i]], doc[keep[i]].rect) for i in sorted(asked)}
+    views = {i: _frame_view(shown_spans(doc[keep[i]]), doc[keep[i]], doc[keep[i]].rect, len(doc) - 1) for i in sorted(asked)}
     return Prepared(pdf=path, notes=carried(found, labels, views), mode="note pages", labels=labels, kept=keep)
 
 
@@ -697,7 +692,7 @@ def _carried(reading: Reading, pdf: Path, labels: list[str]) -> Prepared:
     if not found:
         return Prepared(pdf=pdf, notes={}, mode=None, labels=None, kept=everything)
     asked = _steps_in_question(found, labels)
-    views = {k: _frame_view(shown_spans(doc[k]), doc[k], doc[k].rect) for k in sorted(asked)}
+    views = {k: _frame_view(shown_spans(doc[k]), doc[k], doc[k].rect, len(doc) - 1) for k in sorted(asked)}
     return Prepared(pdf=pdf, notes=carried(found, labels, views), mode="carried", labels=None, kept=everything)
 
 

@@ -22,6 +22,7 @@ from .classify_text import (
 from .classify_lines import LinesMixin, ends_in_leader, leader_line, leader_pitch, overprint_word, prints_over
 from .cjk_glue import CJK_GLUE, boundary, in_glue, line_glue
 from .emit_metrics import FontMapper
+from .extract import FURNITURE_BAND
 from .emit_model import SetRun
 from .emit_widths import SCRIPT_SIZE, slides_width_of
 from .fonts import google_font, serif_math_letters
@@ -33,7 +34,6 @@ from .script_space import script_fill
 
 
 EM_SPACE = chr(0x2003)
-FURNITURE_BAND = 0.13  # of the page's height: the header or footer band furniture is drawn in
 QUAD_EM = 0.9  # a word gap this wide or wider is a \quad's, written as em spaces (`runs_reaching`)
 TRAILING_PUNCT = re.compile(r"(?<=\w)[,.;:!?)\]]+\s*$")
 # An item whose baseline is this many of its sizes or fewer from another item's is next to it in
