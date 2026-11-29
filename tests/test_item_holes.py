@@ -4,6 +4,10 @@ geometry of review reproducers, trimmed to what matters):
 - an item opening on an inline icon in a ball theme (Madrid, `\\item \\faWind\\ Air jet`): the
   icon was taken for the item's bullet, its ball left in the background beside an item that had
   none (`detect_bullet`); the ball is the bullet, the icon a hole in the item's words;
+- an item opening on an inline picture (`\\item \\includegraphics[height=1.1em]{logo} Launch`, a
+  colour emoji): the ▶ was a paragraph of literal "▶", the words a bulletless second box and
+  the pictures baked into the background; in a ball theme the balls too (`item_marker`). The
+  picture is a hole opening the item's words, after its bullet;
 - an item that is all formula with a text-style big operator (`\\item $\\operatorname{tr} A =
   \\sum \\lambda_i$`, enumerate's "1. tr(A) = ∑ⁿᵢ₌₁ λᵢ"): Slides' runs cannot carry the ∑, so
   the item went into a display picture with its bullet, two numbered items with their numbers
@@ -15,6 +19,8 @@ And a sentence opening on, or running through, an inline matrix (`For $A = \\beg
 delimiters hang from origins 1.4 em above it and whose rows stand over and under it; "For A ="
 went complex, the sentence into a display picture with it, or the sentence into three boxes
 (`join_inline_matrices`). The matrix is a hole in the sentence."""
+
+import pytest
 
 from beamer2slides import ir
 from beamer2slides.classify import classify_page
@@ -298,3 +304,43 @@ def test_a_matrix_after_a_lead_with_no_words_is_still_a_display():
     slide = classify_page(matrix_sentence(False), BODY)
     assert paragraphs(slide) == []
     assert [e["role"] for e in slide["elements"] if e["kind"] == "image"] == ["math"]
+
+
+def picture_items(marker: str) -> RawPage:
+    # \item \includegraphics[height=1.1em]{logo.png} Launch the new ... / \item ... Watch the
+    # memory ... / \item Results look ...: beamer's ▶ (its baseline 1.24 pt above the words'), or
+    # Madrid's balls (the items set 17.4 pt further left), or neither (an icon legend's column)
+    shift = -17.44 if marker == "ball" else 0.0
+    rise = 1.05 if marker == "ball" else 0.0
+    triangles: list[Word] = [("▶", "MSAM10", BODY, 36.22, 44.7, top, top + BODY) for top in (102.8, 120.9, 137.44)]
+    words = spans((triangles if marker == "glyph" else []) + [
+        (text, "CMSS10", BODY, x0 + shift, x1 + shift, base - 8.53 + rise, base + rise)
+        for text, x0, x1, base in [("Launch", 83.8, 116.67, 114.95), ("the", 120.3, 134.71, 114.95),
+                                   ("new", 138.35, 156.28, 114.95), ("Watch", 83.8, 113.44, 133.06),
+                                   ("the", 117.08, 131.49, 133.06), ("memory", 135.13, 171.19, 133.06),
+                                   ("Results", 50.17, 82.57, 148.35), ("look", 86.2, 105.5, 148.35)]])
+    pictures: list[RawImage] = [{"id": f"p0i{k}", "bbox": [50.17 + shift, top + rise, 80.16 + shift, top + 12.0 + rise],
+                                 "px": [400, 160]} for k, top in enumerate([102.95, 121.06])]
+    balls: list[RawImage] = [{"id": f"p0i{k + 2}", "bbox": [22.0, y, 28.0, y + 6.0], "px": [6, 6]}
+                             for k, y in enumerate([110.0, 128.0, 145.0])] if marker == "ball" else []
+    return page(words, pictures + balls)
+
+
+@pytest.mark.parametrize("marker, kind", [("glyph", "glyph"), ("ball", "image")])
+def test_an_item_opening_on_a_picture_keeps_its_bullet_and_holds_the_picture(marker: str, kind: str):
+    slide = classify_page(picture_items(marker), BODY)
+    items = paragraphs(slide)
+    # (were "▶ | ▶ | Results look" and a bulletless box of the words, the balls in the background)
+    assert [words(p) for p in items] == ["Launch the new", "Watch the memory", "Results look"]
+    assert [b["kind"] for p in items if (b := p["bullet"]) is not None] == [kind] * 3
+    pictures = [e for e in slide["elements"] if e["kind"] == "image"]
+    assert [(e["role"], e.get("image")) for e in pictures] == [("math", "p0i0"), ("math", "p0i1")]
+    assert all(e["bbox"][0] >= 32 for e in pictures)  # after the bullet, not over it
+    assert slide["left_in_background"] == []
+
+
+def test_pictures_opening_lines_with_no_marker_are_no_holes():
+    # the guard: an icon legend's column of pictures, nothing before them - no hole, no bullet
+    slide = classify_page(picture_items("none"), BODY)
+    assert [e for e in slide["elements"] if e["kind"] == "image" and e["role"] == "math"] == []
+    assert all(p["bullet"] is None for p in paragraphs(slide))

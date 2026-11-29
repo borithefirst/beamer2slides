@@ -703,8 +703,10 @@ class LinesMixin(GraphicsMixin):
         ball): an item's icon or ball has no word before it, a picture in its own column no
         words a word space away. Two lines it splits join only where neither edge of the gap is
         a column's: no other line starting where the second does, nor another image at its x
-        (a column of icon bullets beside the left column's ragged ends). Not in the header or
-        footer band, whose logo between words is the theme's (`icons`' band)."""
+        (a column of icon bullets beside the left column's ragged ends). An item opening on the
+        picture has its list marker before it (`item_marker`): the line joins it, its words and
+        the picture's stand-in, the bullet's item. Not in the header or footer band, whose logo
+        between words is the theme's (`icons`' band)."""
         out = list(lines)
         for im in self.raw["images"]:
             r = Rect.of(im["bbox"])
@@ -715,10 +717,28 @@ class LinesMixin(GraphicsMixin):
                 continue
 
             before, after = inline_neighbours(r, words)
-            if not before or not after:
+            if not after:
+                continue
+            right, b = min(after, key=lambda w: w[0].rect.x0)
+            marker = self.item_marker(r, right, b, before, out)
+            if marker is not None:
+                stand = new_span(id=f"{im['id']}p", text=INLINE_PICTURE, font=right.font, size=right.size,
+                                 color=right.color, rect=Rect(r.x0, max(r.y0, right.rect.y0), r.x1, min(r.y1, right.rect.y1)),
+                                 baseline=right.baseline, horizontal=True, info=right.info, link=None, drawn=True, visual=None)
+                parts = marker + [b]
+                joined = new_line(sorted([s for p in parts for s in p.spans] + [stand], key=lambda s: s.rect.x0))
+                joined.tab = b.tab
+                joined.holes = [h for p in parts for h in p.holes] + [[stand]]
+                joined.hole_pads = [g for p in parts for g in p.hole_pads]
+                joined.limits = [lim for p in parts for lim in p.limits]
+                out[out.index(b)] = joined
+                for p in marker:
+                    out.remove(p)
+                self.inline_pictures[stand.id] = im["id"]
+                continue
+            if not before:
                 continue
             left, a = max(before, key=lambda w: w[0].rect.x1)
-            right, b = min(after, key=lambda w: w[0].rect.x0)
             if abs(left.baseline - right.baseline) > 0.1 * left.size or abs(left.size - right.size) > 0.5:
                 continue
             if a is not b:
@@ -743,6 +763,42 @@ class LinesMixin(GraphicsMixin):
                 out.remove(b)
             self.inline_pictures[stand.id] = im["id"]
         return out
+
+    def item_marker(self, r: Rect, right: Span, b: Line, before: list[tuple[Span, Line]], lines: list[Line]) -> list[Line] | None:
+        """The lines holding the list marker before an item's picture (`\\item
+        \\includegraphics[height=1.1em]{logo} Launch ...`), the picture set between the marker and
+        the item's words: [] when the marker is on the words' line, None when none stands there.
+        The marker is a bullet glyph or a list number opening its line (beamer's ▶, MSAM10, its
+        baseline 1.24 pt = 0.114 em above the words': no word of theirs) with nothing else on
+        it, or a ball image (`small_images`) and the lines its label wholly lies on; either
+        level with the words and at most `INLINE_PICTURE_GAP_EM` left of the picture (\\labelsep,
+        0.5 em). Refused as a gap in one sentence, the ▶ was a paragraph of its own, the words
+        a bulletless second box and the pictures baked into the background: the sibling item's
+        words starting at the same x were taken for a column's edge (ico.pdf), and in a ball
+        theme no word stood before the picture at all (Madrid)."""
+        size = right.size
+        def level(m: Rect) -> bool:
+            return -0.5 <= r.x0 - m.x1 <= INLINE_PICTURE_GAP_EM * size and \
+                right.baseline - 0.9 * size <= m.cy <= right.baseline + 0.1 * size
+        on_ball = [ir for _, ir in self.small_images
+                   if 0.8 <= ir.w / max(ir.h, 0.01) <= 1.25 and ir.h <= 1.2 * size and level(ir)]
+        def on_a_ball(s: Span) -> bool:
+            return any(ir.expand(0.5).contains(s.rect.cx, s.rect.cy) for ir in on_ball)
+        # (the words' line holding words left of the picture: it opens no item)
+        lead = [s for s in b.spans if s.text.strip() and s.rect.x0 < right.rect.x0 - 0.5 and not on_a_ball(s)]
+        if before and not all(on_a_ball(s) for s, _ in before):
+            left, a = max(before, key=lambda w: w[0].rect.x1)
+            token = left.text.strip()
+            first = min(a.spans, key=lambda s: s.rect.x0)
+            if left is first and (token in BULLET_GLYPHS or ENUM_RE.match(token)) and level(left.rect) and \
+                    abs(left.size - size) <= 0.5 and all(s is left for s in lead) and \
+                    (a is b or all(s is left or not s.text.strip() for s in a.spans)):
+                return [] if a is b else [a]
+            return None
+        if not on_ball or lead:
+            return None
+        return [l for l in lines if l is not b and l.spans
+                and all(on_ball[0].expand(0.5).contains(s.rect.cx, s.rect.cy) for s in l.spans)]
 
     @staticmethod
     def prose_word(w: Span) -> bool:
