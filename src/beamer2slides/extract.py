@@ -14,7 +14,7 @@ from . import bidi, type3
 from .cjk_glue import CJK_GLUE, boundary, chinese_or_japanese, in_glue
 from .fonts import font_info
 from .pdf import NO_OBJECT, OBJ_IMAGE, Char, Document, Page, PdfDocument, char_box
-from .pdf.api import Drawing, Link, font_metrics, stretch_across
+from .pdf.api import Drawing, Link, fill_drawing, font_metrics, stretch_across
 from .raw_types import (
     DrawingType, PathItem, RawColor, RawDoc, RawDrawing, RawImage, RawLink, RawMark, RawPage, RawSpan,
 )
@@ -1280,6 +1280,35 @@ def _visible(d: Drawing) -> tuple[Drawing, DrawingType] | None:
     return part, shown
 
 
+# xdvipdfmx draws a rule (\vrule, \rule) as one stroked line along it, as wide as the rule is
+# thick, where pdfTeX fills its rectangle: beamer's square item bullet came out a line 0 pt wide
+# ([42.29, 103.22, 42.29, 108.06], width 4.84; ML m_sqd_xelatex.pdf), no mark the vector-bullet
+# test could take (0.25 em <= w), and the list lost its bullets. A straight, solid, axis-aligned
+# stroke at least half as wide as it is long draws a box (butt caps, the PDF's default): it is
+# read as the filled rectangle it inks. Rules of a table are hairlines along their length (0.4 pt
+# over 20 pt and more) and stay lines; half is the aspect the vector-bullet test takes (2:1).
+RULE_BOX = 0.5
+
+
+def _rule_box(d: Drawing) -> Drawing:
+    """A stroke that is a rule drawn as a line (xdvipdfmx), as the filled rectangle it inks, or `d`."""
+    items, width = d["items"], d.get("width") or 0.0
+    if d["type"] != "s" or len(items) != 1 or any(v > 0 for v in d.get("dash", ())):
+        return d
+    item = items[0]
+    if item[0] != "l":
+        return d
+    (ax, ay), (bx, by) = item[1], item[2]
+    length = math.hypot(bx - ax, by - ay)
+    if length < 0.01 or width < RULE_BOX * length or min(abs(bx - ax), abs(by - ay)) > 0.01:
+        return d
+    half_x, half_y = (width / 2, 0.0) if abs(bx - ax) <= 0.01 else (0.0, width / 2)
+    rect = (min(ax, bx) - half_x, min(ay, by) - half_y, max(ax, bx) + half_x, max(ay, by) + half_y)
+    return fill_drawing(items=[("re", rect)], rect=rect, even_odd=False, fill=d.get("color"),
+                        fill_opacity=_opacity(d.get("stroke_opacity")), obj=d["object"],
+                        soft_mask=bool(d.get("soft_mask")))
+
+
 def _shadow_pieces(drawings: list[Drawing]) -> list[tuple[int, int, int, int]]:
     """Beamer's block shadows: a black rectangle under a soft mask whose shadings fade its
     edges, offset right and down from the panel painted over it. The mask contents are not
@@ -1504,8 +1533,9 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
 
     # ids are indices into page.drawings() (render.crop_overlay finds the objects by them), so a
     # drawing that does not show leaves a gap
-    drawings = [_drawing(f"p{n}d{i}", shown[0], shown[1], marks.get(d["object"]))
-                for i, d in enumerate(page_drawings) if (shown := _visible(d)) is not None]
+    drawings = [_drawing(f"p{n}d{i}", ruled, ruled["type"], marks.get(d["object"]))
+                for i, d in enumerate(page_drawings) if (shown := _visible(d)) is not None
+                for ruled in [_rule_box(shown[0])]]
 
     links = [_link(link) for link in page.links()]
 
