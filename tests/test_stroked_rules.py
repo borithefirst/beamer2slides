@@ -47,7 +47,7 @@ def test_square_item_bullets_drawn_as_strokes_are_square_bullets() -> None:
     bullets = [raw for k, d in enumerate(
         [extract._rule_box(stroke((42.29, 108.06), (42.29, 103.22), 4.84, "butt")),
          extract._rule_box(stroke((42.29, 124.6), (42.29, 119.75), 4.84, "butt"))])
-        if (raw := extract._drawing(f"p0d{k}", d, d["type"], None, None)) is not None]
+        if (raw := extract._drawing(f"p0d{k}", d, d["type"], None, None, 1)) is not None]
     spans = words([("First", 50.17, 70.83), ("point", 74.45, 98.03), ("of", 101.67, 110.46),
                    ("the", 114.09, 128.51), ("talk", 132.15, 149.27)], 108.06, 0) + \
         words([("Second", 50.17, 82.65), ("point", 86.27, 109.86), ("of", 113.49, 122.29),
@@ -82,7 +82,7 @@ def test_a_list_of_round_dots_stays_native_text() -> None:
     dots = [raw for k, d in enumerate(
         [extract._rule_box(stroke((41.3, 120.05), (42.72, 120.05), 3.99, "round")),
          extract._rule_box(stroke((41.3, 136.59), (42.72, 136.59), 3.99, "round"))])
-        if (raw := extract._drawing(f"p0d{k}", d, d["type"], None, None)) is not None]
+        if (raw := extract._drawing(f"p0d{k}", d, d["type"], None, None, 1)) is not None]
     spans = words([("First", 50.17, 70.83), ("item", 74.45, 94.5)], 122.96, 0) + \
         words([("Second", 50.17, 82.65), ("item", 86.27, 106.33)], 139.49, 2)
     raw: RawPage = {"index": 0, "label": "1", "size": [W, H], "spans": spans, "images": [], "drawings": dots,

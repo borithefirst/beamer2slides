@@ -2189,13 +2189,14 @@ def _image(image_id: str, bbox: Iterable[float], px: list[float], marks: Marks |
 
 
 def _drawing(drawing_id: str, d: Drawing, shown: DrawingType, marks: Marks | None,
-             clip: Box | None) -> RawDrawing | None:
+             clip: Box | None, words_before: int) -> RawDrawing | None:
     """A drawing as raw.json writes it, its box what its clip (`PageObject.clip`) lets show; None
     when the clip lets nothing of it show. A TikZ `\\clip`'s fill and the page of a PDF figure
     included with trim and clip reach past what shows: read at their paths' boxes, the fill of
     a 3 x 2 cm clip beside an itemize was a panel 0.25 W wide past the page's left edge
     ([-32.7, 46.8, 194.1, 188.5] for [24, 117, 109, 175] shown), over the list's bullets. A cut
-    drawing says so (`clipped`): its path's points still lie where the path goes."""
+    drawing says so (`clipped`): its path's points still lie where the path goes. It says how
+    many of the page's spans are drawn before it (`words_before`)."""
     rect, cut = d["rect"], False
     if clip is not None and clip_cuts(rect, clip):
         within = clipped_box(rect, clip)
@@ -2217,6 +2218,7 @@ def _drawing(drawing_id: str, d: Drawing, shown: DrawingType, marks: Marks | Non
         out["clipped"] = True
     if "f" in shown and d.get("even_odd", False):
         out["even_odd"] = True
+    out["words_before"] = words_before
     dash = d.get("dash", ())
     if "s" in shown and any(v > 0 for v in dash):
         out["dash"] = [round(v, 2) for v in dash]
@@ -2281,10 +2283,21 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
             span["variant"] = True
         return span
 
+    # Anything entirely outside the page (e.g. the cut-off half of a notes-on-second-screen page),
+    # or reaching onto it by a rounding error: the note page's thumbnail canvas under a slide cut
+    # from `show notes on second screen=bottom` began 0.003 pt above its edge, and was a panel.
+    x0, y0, x1, y1 = page.rect
+
+    def inside(b: Sequence[float]) -> bool:
+        return b[2] > x0 + ON_PAGE and b[0] < x1 - ON_PAGE and b[3] > y0 + ON_PAGE and b[1] < y1 - ON_PAGE
+
     heights = cap_heights(chars)
+    span_objects: list[int] = []  # the first object of each span kept, in the page's order
     for s, smallcaps in small_caps_spans(page, spans(page, visibility, False, chars, marks), heights, decoded):
         if s.text.strip():
-            out_spans.append(span_json(s, f"p{n}s{len(out_spans)}", smallcaps))
+            out_spans.append(span := span_json(s, f"p{n}s{len(out_spans)}", smallcaps))
+            if inside(span["bbox"]):
+                span_objects.append(min((ch.obj for ch in s.chars if not ch.synthetic), default=NO_OBJECT))
 
     # What a later opaque cover hides whole is no picture of the slide (`Visibility.buried`),
     # as a glyph under one is no text of it; render keeps it switched off.
@@ -2306,17 +2319,11 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
                 if (shown := _visible(d)) is not None and d["object"] not in buried
                 for ruled in [_rule_box(shown[0])]
                 if (raw := _drawing(f"p{n}d{i}", ruled, ruled["type"], marks.get(d["object"]),
-                                    visibility.clips.get(d["object"]))) is not None]
+                                    visibility.clips.get(d["object"]),
+                                    sum(obj < d["object"] for obj in span_objects))) is not None]
 
     links = [_link(link) for link in page.links()]
 
-    # Anything entirely outside the page (e.g. the cut-off half of a notes-on-second-screen page),
-    # or reaching onto it by a rounding error: the note page's thumbnail canvas under a slide cut
-    # from `show notes on second screen=bottom` began 0.003 pt above its edge, and was a panel.
-    x0, y0, x1, y1 = page.rect
-
-    def inside(b: Sequence[float]) -> bool:
-        return b[2] > x0 + ON_PAGE and b[0] < x1 - ON_PAGE and b[3] > y0 + ON_PAGE and b[1] < y1 - ON_PAGE
     out_spans = [s for s in out_spans if inside(s["bbox"])]
     images = [i for i in images if inside(i["bbox"])]
     drawings = [d for d in drawings if inside(d["bbox"])]

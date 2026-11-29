@@ -26,10 +26,10 @@ from dataclasses import replace
 
 from . import ir
 from .classify_model import (
-    HOLE_PAD, Line, Rect, Span, common_link, new_line, new_paragraph, picture_link, union_all,
+    HOLE_PAD, Line, Rect, Span, common_link, faint, new_line, new_paragraph, picture_link, union_all,
 )
 from .classify_model import Paragraph, box_outline, new_span, upright_ellipse  # noqa: F401 (callers take these from here)
-from .classify_graphics import without_page_frame
+from .classify_graphics import without_faint_art, without_page_frame
 from .classify_paragraphs import FURNITURE_BAND, TITLE_STEP
 from .classify_reasons import ReasonsMixin
 from .classify_text import FRAME_COUNTER_RE, TITLE_BAND, body_size, math_text, own_pitches, with_own_pitches
@@ -121,7 +121,7 @@ class PageClassifier(ReasonsMixin):
             and 0 < line.baseline - o.baseline <= 2 * o.size for o in lines)
 
     def classify(self) -> ir.Slide:
-        self.raw = without_page_frame(self.raw)  # (background, as the page's own fill is)
+        self.raw = without_faint_art(without_page_frame(self.raw))  # (background, as the page's own fill is)
         spans = self.spans()
         # (underscores first: the words of \uline{a\_b c} cover 66% of its rule without their
         # "_", under text_decorations' 80%, and its pieces made the item a formula picture)
@@ -558,8 +558,6 @@ WordRun = tuple[FurnitureKey, float, list[RawSpan]]
 SIDEBAR_HEIGHT = 0.5  # of the page's height: a sidebar runs down more of it
 SIDEBAR_WIDTH = 0.25  # of the page's width: a sidebar is no wider (the themes' are 12-18%)
 UNDERLAY_SIZE = 2.0  # of the body: a watermark in any colour is set larger (frame titles 1.32, \LARGE 1.58)
-FAINT_CONTRAST = 2.0  # WCAG ratio to its ground: a watermark set larger than the body is fainter (black!12 1.32,
-# gray!20 1.52, red!20 1.62; emit's own MIN_CONTRAST for readable text is the same 2.0)
 
 
 def side_artwork(page: RawPage) -> list[tuple[float, float, float, float]]:
@@ -738,37 +736,6 @@ def underlay(raw: RawDoc, body: float, found: dict[int, frozenset[str]],
 def _look(span: RawSpan) -> tuple[str, str, float]:
     """A span's font, colour and size: what a background texture's glyphs share."""
     return span["font"], span["color"], round(span["size"], 1)
-
-
-def faint(page: RawPage, span: RawSpan) -> bool:
-    """The span is set too faint to read on its own against the page's ground under its middle
-    (under `FAINT_CONTRAST`, its colour mixed in by its alpha): a watermark's light grey, meant to
-    be read through. The ground is the last opaque fill under it, white where none is; on a
-    picture nothing says (no span is faint there)."""
-    x, y = 0.5 * (span["bbox"][0] + span["bbox"][2]), 0.5 * (span["bbox"][1] + span["bbox"][3])
-
-    def under(box: list[float]) -> bool:
-        return box[0] <= x <= box[2] and box[1] <= y <= box[3]
-    if any(under(im["bbox"]) for im in page["images"]):
-        return False
-    fills = [d["fill"] for d in page["drawings"] if d["fill"] is not None and d["type"] != "s"
-             and d["fill_opacity"] >= 1 and not d["soft_mask"] and under(d["bbox"])]
-    ground = channels(fills[-1] if fills else "#ffffff")
-    seen = span["alpha"] / 255
-    ink = tuple(seen * c + (1 - seen) * g for c, g in zip(channels(span["color"]), ground))
-    light, dark = sorted((luminance(ink), luminance(ground)), reverse=True)
-    return (light + 0.05) / (dark + 0.05) < FAINT_CONTRAST
-
-
-def channels(color: str) -> tuple[float, float, float]:
-    """A '#rrggbb' colour's red, green and blue, 0 to 1."""
-    return int(color[1:3], 16) / 255, int(color[3:5], 16) / 255, int(color[5:7], 16) / 255
-
-
-def luminance(rgb: tuple[float, ...]) -> float:
-    """WCAG relative luminance of red, green and blue, 0 to 1."""
-    r, g, b = (v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in rgb)
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
 def classify_page(page: RawPage, body: float) -> ir.Slide:

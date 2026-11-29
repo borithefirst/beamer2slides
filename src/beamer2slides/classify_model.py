@@ -9,7 +9,7 @@ from typing import Literal, TypedDict, Union
 
 from . import bidi, ir
 from .fonts import FontInfo
-from .raw_types import PathItem, RawDrawing
+from .raw_types import PathItem, RawDrawing, RawPage, RawSpan
 
 
 # Math extension fonts: big operators, big delimiters, radical signs - glyphs that hang from their
@@ -700,3 +700,69 @@ PICTURE_MIN_PT = 25  # a cluster of graphics this long (either way) or longer is
 PHOTO_TOUCH = 0.5  # pt: pictures each a figure's size join only this near (`cluster_apart`), tiles of one
 
 HOLE_PAD = 1.0  # pt of page around an inline formula picture (antialiasing, italic overhang)
+
+
+FAINT_CONTRAST = 2.0  # WCAG ratio to its ground: a watermark set larger than the body is fainter (black!12 1.32,
+# gray!20 1.52, red!20 1.62; emit's own MIN_CONTRAST for readable text is the same 2.0)
+
+
+def faint(page: RawPage, span: RawSpan) -> bool:
+    """The span is set too faint to read on its own against the page's ground under its middle
+    (under `FAINT_CONTRAST`, its colour mixed in by its alpha): a watermark's light grey, meant to
+    be read through. The ground is the last opaque fill under it, white where none is; on a
+    picture nothing says (no span is faint there)."""
+    x, y = 0.5 * (span["bbox"][0] + span["bbox"][2]), 0.5 * (span["bbox"][1] + span["bbox"][3])
+
+    def under(box: list[float]) -> bool:
+        return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+    if any(under(im["bbox"]) for im in page["images"]):
+        return False
+    fills = [d["fill"] for d in page["drawings"] if d["fill"] is not None and d["type"] != "s"
+             and d["fill_opacity"] >= 1 and not d["soft_mask"] and under(d["bbox"])]
+    return faint_on(span["color"], span["alpha"] / 255, fills[-1] if fills else "#ffffff")
+
+
+def faint_on(color: str, alpha: float, ground: str) -> bool:
+    """`color` painted at `alpha` over `ground` is under `FAINT_CONTRAST` against it."""
+    under = channels(ground)
+    ink = tuple(alpha * c + (1 - alpha) * g for c, g in zip(channels(color), under))
+    light, dark = sorted((luminance(ink), luminance(under)), reverse=True)
+    return (light + 0.05) / (dark + 0.05) < FAINT_CONTRAST
+
+
+def faint_paints(page: RawPage, index: int) -> tuple[bool, bool]:
+    """Whether the page's `index`-th drawing's fill and its stroke paint too faint to see on
+    their own against its ground (`faint_on`; the ground is the last opaque fill drawn before it
+    under its middle, white where none is, and on a picture nothing says); what it does not
+    paint is faint. trigon's cyber background network, #2e343a lines and dots on #232931
+    (1.16); concrete's chalk panel, #808080 at 0.4 on #364d36 (1.42), in a white outline at 0.4
+    (2.9). A soft mask or a blend says nothing of what shows."""
+    d = page["drawings"][index]
+    if d["soft_mask"]:
+        return False, False
+    # (its middle on the page: a line of the network running off it has its middle past the edge,
+    # off the page's ground)
+    width, height = page["size"]
+    x = min(max(0.5 * (d["bbox"][0] + d["bbox"][2]), 0.0), width)
+    y = min(max(0.5 * (d["bbox"][1] + d["bbox"][3]), 0.0), height)
+
+    def under(box: list[float]) -> bool:
+        return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+    if any(under(im["bbox"]) for im in page["images"]):
+        return False, False
+    ground = next((o["fill"] for o in reversed(page["drawings"][:index]) if o["fill"] is not None and o["type"] != "s"
+                   and o["fill_opacity"] >= 1 and not o["soft_mask"] and under(o["bbox"])), "#ffffff")
+    fill = d["fill"] is None or d["type"] == "s" or faint_on(d["fill"], d["fill_opacity"], ground)
+    stroke = d["stroke"] is None or d["type"] == "f" or faint_on(d["stroke"], d["stroke_opacity"], ground)
+    return fill, stroke
+
+
+def channels(color: str) -> tuple[float, float, float]:
+    """A '#rrggbb' colour's red, green and blue, 0 to 1."""
+    return int(color[1:3], 16) / 255, int(color[3:5], 16) / 255, int(color[5:7], 16) / 255
+
+
+def luminance(rgb: tuple[float, ...]) -> float:
+    """WCAG relative luminance of red, green and blue, 0 to 1."""
+    r, g, b = (v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b

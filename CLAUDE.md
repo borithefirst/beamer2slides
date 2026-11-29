@@ -579,7 +579,11 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   em across slides is one layout text (`shifted_theme_texts`). A stroked border framing the page (an outline or four
   edge lines within `PAGE_FRAME_INSET` of every edge, `classify_graphics.page_frame`) is taken
   out of the page classify reads, as its ground is (as a graphic every line became a figure
-  label); a picture covering the page (`render.PAGE_GROUND`: \usebackgroundtemplate, a shaded canvas)
+  label), and so is art under 2:1 to its ground drawn before the first word that shows (raw
+  drawing `words_before`, `faint_paints`; a faint fill outlined round the page too, `faint_art`:
+  trigon cyber's network, concrete's chalk panel; no opaque panel box, nor a piece within
+  `ART_APART` of a drawing that shows: the navigation symbols' fills, nor a fill or closed
+  outline with a word that shows on it: a pale Venn diagram); a picture covering the page (`render.PAGE_GROUND`: \usebackgroundtemplate, a shaded canvas)
   is its ground, no decoration (each small line on it was theme text); one over half the page and under
   its middle (a 4:3 picture on 16:9) holds no theme text either (`text_ground`). A layout gets no decoration cut out over more than `render.DECORATION_HOLES` of the
   page where most of its backgrounds show decoration (slide content, etched into new slides).

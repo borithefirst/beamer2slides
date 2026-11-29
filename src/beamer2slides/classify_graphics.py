@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .classify_model import (
-    PHOTO_TOUCH, PICTURE_MIN_PT, Line, Rect, Span, box_outline, cluster_apart, extension_font, inner_rule,
-    new_span, overlap, rule_limit, small_image, union_all,
+    PHOTO_TOUCH, PICTURE_MIN_PT, Line, Rect, Span, box_outline, cluster_apart, extension_font, faint, faint_paints,
+    inner_rule, new_span, overlap, rule_limit, small_image, union_all,
 )
 from .classify_shapes import HEAD_ORDER, head_shape
 from .classify_state import BareFrame, Frame, Panel, PathKey, Rule
@@ -98,6 +98,70 @@ def without_page_frame(page: RawPage) -> RawPage:
         return page
     out = page.copy()
     out["drawings"] = [d for d in page["drawings"] if d["id"] not in frame]
+    return out
+
+
+ART_APART = 3.0  # pt: a faint piece this near a drawing that shows is that picture's (`cluster_apart`'s gap)
+
+
+def faint_art(page: RawPage) -> set[str]:
+    """Ids of the page's drawings that are background art: drawn before every word the page
+    shows but faint ones (`words_before`; a texture of faint glyphs may come first), too faint to
+    see on their own (`faint_paints`) - or a faint fill outlined around the whole page, a
+    border as `page_frame`'s - and no opaque box a panel is made of. trigon's cyber background
+    network - 17 lines and 12 dots in #2e343a on #232931 - joined into a figure of 27 nodes and
+    15 lines around the frame's two lists, its items diagram labels; concrete's translucent
+    chalk panel, drawn over its faint icon texture and under the frame's words, was one figure
+    over all of them. (A diagram the frame draws comes after its title: no art, however light
+    its lines.) Nor is a faint piece within `ART_APART` of a drawing that shows - a graphic, no
+    panel or ground - or of such a piece: it is a part of that picture. Beamer's navigation
+    symbols (fills in #d6d6f0 under strokes in #adade0, on white) lost their fills, and the
+    strokes left over were small graphics that made the footline words over them a formula
+    picture (talks2 econ). Nor is a faint fill, or a closed outline, with a word that shows set
+    on it (its middle inside): it is content the words label. A Venn diagram of red!30 and
+    blue!30 circles at opacity 0.5 in an untitled frame went to the background, and its 'Cats',
+    'Both', 'Dogs' were one native line over them; a gray!25 frame round a label lost its label
+    (codereview14 faint)."""
+    spans = page["spans"]
+    plain = next((k for k, s in enumerate(spans) if not faint(page, s)), None)  # the first word that shows
+    if plain is None:
+        return set()
+    w, h = page["size"]
+    dx, dy = PAGE_FRAME_INSET * w, PAGE_FRAME_INSET * h
+    words = [Rect.of(s["bbox"]) for s in spans if s["text"].strip() and not faint(page, s)]
+    art: dict[str, Rect] = {}
+    labelled: list[str] = []  # art pieces with words on them
+    border: set[str] = set()
+    shown: list[Rect] = []  # drawings that show, of a picture
+    for k, d in enumerate(page["drawings"]):
+        r = Rect.of(d["bbox"])
+        panel = d["type"] == "f" and d["fill_opacity"] >= 1 and box_outline(d, r)
+        candidate = not panel and d.get("words_before", plain + 1) <= plain
+        fill, stroke = faint_paints(page, k) if candidate else (False, False)
+        edge = r.x0 <= dx and r.y0 <= dy and r.x1 >= w - dx and r.y1 >= h - dy
+        if candidate and fill and (stroke or edge):
+            art[d["id"]] = r
+            if edge:
+                border.add(d["id"])
+            elif (d["type"] != "s" or box_outline(d, r)) and any(r.contains(o.cx, o.cy) for o in words):
+                labelled.append(d["id"])
+        elif not panel and r.w * r.h < 0.5 * w * h:
+            shown.append(r)
+    near = shown + [art.pop(i) for i in labelled]
+    while near:  # (pieces of a picture that shows, and the pieces those touch)
+        held = [i for i, r in art.items() if i not in border and any(r.expand(ART_APART).intersects(o) for o in near)]
+        near = [art.pop(i) for i in held]
+    return set(art)
+
+
+def without_faint_art(page: RawPage) -> RawPage:
+    """The page as the classifier reads it: without its `faint_art`, which stays in the
+    background picture."""
+    art = faint_art(page)
+    if not art:
+        return page
+    out = page.copy()
+    out["drawings"] = [d for d in page["drawings"] if d["id"] not in art]
     return out
 
 

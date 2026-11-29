@@ -112,6 +112,9 @@ class RawDrawing(_RawDrawingKeys, total=False):
     even_odd: bool
     """True for a fill under the even-odd rule (`f*`); absent for one under the nonzero rule, and
     in a raw.json older than it (`extract.path_paints` reads it as nonzero)."""
+    words_before: int
+    """How many of the page's spans, its first ones, are drawn before it (0: a background
+    template's art, drawn before every word); absent in a raw.json older than it."""
     dash: list[float]
     """A dashed stroke's on and off lengths, page pt (the PDF's dash array as drawn); absent for a
     solid one, and in a raw.json older than it."""
@@ -339,6 +342,8 @@ def parse_drawing(v: Json, where: str) -> RawDrawing:
         drawing["clipped"] = _bool(o["clipped"], f"{where}.clipped")
     if "even_odd" in o:
         drawing["even_odd"] = _bool(o["even_odd"], f"{where}.even_odd")
+    if "words_before" in o:
+        drawing["words_before"] = as_int(o["words_before"], f"{where}.words_before")
     if "dash" in o:
         drawing["dash"] = _numbers(o["dash"], f"{where}.dash")
     if "marks" in o:
