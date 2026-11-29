@@ -300,7 +300,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   and the table does not grow over its caption; classify cuts a spanning chunk at word gaps when it
   lines up with the other rows. Rules wider than half the page with rows of cells between them are
   a table's, not theme decoration (`table_hairlines`); boxes stacked with a wordless gap closed
-  by uprights are two tables (`classify_graphics.stacked_boxes`). A monospaced cell's words are
+  by uprights are two tables (`classify_graphics.stacked_boxes`); a lone \hline under a head row of
+  cells over two rows standing under them is the table's (`head_rule`). A monospaced cell's words are
   one column apart, on their font's grid (`word_space`, `on_grid`: \tabcolsep is off it); an icon glyph with no
   Unicode is a picture over its emptied cell, or beside its words over a Roboto Mono hole in them (`icon_cell`),
   moved where Slides sets the cell (`emit_tables.cell_picture_shifts`; `ReadTable`; any other U+FFFD keeps the
@@ -404,7 +405,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   em across slides is one layout text (`shifted_theme_texts`). A stroked border framing the page (an outline or four
   edge lines within `PAGE_FRAME_INSET` of every edge, `classify_graphics.page_frame`) is taken
   out of the page classify reads, as its ground is (as a graphic every line became a figure
-  label). A layout gets no decoration cut out over more than `render.DECORATION_HOLES` of the
+  label); a picture covering the page (`render.PAGE_GROUND`: \usebackgroundtemplate, a shaded canvas)
+  is its ground, no decoration (each small line on it was theme text). A layout gets no decoration cut out over more than `render.DECORATION_HOLES` of the
   page where most of its backgrounds show decoration (slide content, etched into new slides).
 - Everything else (display math, theme decoration) stays in the background picture.
 
