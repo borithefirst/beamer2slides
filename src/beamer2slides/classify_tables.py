@@ -8,8 +8,8 @@ from typing import Literal
 
 from .classify_model import SMALL_IMAGE_PT, Fraction, Line, Rect, Span, stand_in, union_all
 from .classify_state import Fill, PageState, Rule
-from .classify_text import (BULLET_GLYPHS, FRACTION_SLASH, cell_runs, family_of, is_mono, justified_cells, line_end,
-                            look, span_runs, with_text)
+from .classify_text import (BULLET_GLYPHS, FRACTION_SLASH, SENTENCE_END, cell_runs, family_of, is_mono, justified_cells,
+                            line_end, look, span_runs, with_text)
 from .classify_turned import line_text, sloped_lines, span_frame
 from .fonts import font_info
 from .ir import Align, Border, Column, DiagramElement, ImageElement, Merge, Run, TableElement, element_json
@@ -452,8 +452,9 @@ class TablesMixin(PageState):
 
     def plain_tables(self, lines: list[Line]) -> list[TableElement]:
         """Tabulars without rules, used to align short texts in columns: three or more rows at a
-        regular pitch whose cells, separated by wide gaps, keep to the same columns. They
-        become borderless native tables; their lines are taken out of the text flow."""
+        regular pitch whose cells, separated by wide gaps, keep to the same columns, or two rows
+        lined up in `TWO_ROW_COLUMNS` columns or more (`two_rows`). They become borderless native
+        tables; their lines are taken out of the text flow."""
         # The next lines of a list item start where its text starts, a line below: short words
         # side by side in four item columns looked like rows of cells, and were cut out of their
         # items into a table.
@@ -482,7 +483,7 @@ class TablesMixin(PageState):
             spans = sorted((s for l in row for s in l.spans), key=lambda s: s.rect.x0)
             out: list[list[Span]] = []
             for s in spans:
-                if out and s.rect.x0 - out[-1][-1].rect.x1 < 0.9 * s.size:
+                if out and s.rect.x0 - out[-1][-1].rect.x1 < PLAIN_CELL_GAP_EM * s.size:
                     out[-1].append(s)
                 else:
                     out.append([s])
@@ -506,7 +507,7 @@ class TablesMixin(PageState):
                 j += 1
             group = split[i:j + 1]
             i = j + 1
-            if len(group) < PLAIN_MIN_ROWS:
+            if len(group) < 2:
                 continue
             pitches = [b[0][0].baseline - a[0][0].baseline for a, b in zip(group, group[1:])]
             if max(pitches) > PLAIN_PITCH_SPREAD * min(pitches):
@@ -530,6 +531,8 @@ class TablesMixin(PageState):
                 letters = sum(ch_.isalpha() for ch in chunks for s in ch for ch_ in s.text)
                 align: Align = "right" if right and (not left or digits > letters) else "left" if left else "center"
                 col_info.append({"x0": round(x0, 2), "x1": round(x1, 2), "align": align})
+            if len(group) == 2 and not two_rows(col_info):
+                continue
             pad = 0.55 * size  # \tabcolsep
             bounds = [columns[0][0] - pad] + [(a[1] + b[0]) / 2 for a, b in zip(columns, columns[1:])] + [columns[-1][1] + pad]
             spans = [s for r in group for ch in r[1] for s in ch]
@@ -555,11 +558,46 @@ PLAIN_CELL_CHARS = 30
 words set in columns; longer runs are prose."""
 PLAIN_MIN_ROWS = 3
 """A rule-less table has this many rows or more (`plain_tables`): two rows of short words are as
-often two lines of a list."""
+often two lines of a list - unless they line up in `TWO_ROW_COLUMNS` columns (`two_rows`), which
+a two-column label stack never does."""
 PLAIN_ROW_STEP_EM = 2.0
 """A rule-less table's rows stand at most this far apart (of their size)."""
 PLAIN_PITCH_SPREAD = 1.25
 """...and at a regular pitch: the widest step at most this many times the narrowest."""
+
+PLAIN_CELL_GAP_EM = 0.9
+"""The least gap between two cells of a rule-less table's row, per em of the right one's size
+(`plain_tables`): columns stand 2\\tabcolsep apart (12 pt: 1.10 em at 10.9 pt, 1.51 em at
+\\scriptsize), word spaces 0.33 em, a description's \\labelsep 0.5 em."""
+
+TWO_ROW_COLUMNS = 4
+"""The fewest columns two rule-less rows need to be a table with no third row (`two_rows`)."""
+
+
+def two_rows(columns: list[Column]) -> bool:
+    """Two rows of a rule-less table with no third: a two-arm number-at-risk table under a
+    Kaplan-Meier plot ('Pembro 154 146 ... 81' over 'Chemo 151 135 ... 52', a \\multicolumn
+    'No. at risk' head of one cell above them; talks2-2) was a text box per column. Two lines
+    side by side by chance (an address beside a date, names centred under photos) keep to no
+    such grid: at least `TWO_ROW_COLUMNS` columns, each cell of a column starting or ending
+    with the other's, as a tabular's l, p{} and r columns set them."""
+    return len(columns) >= TWO_ROW_COLUMNS and all(c["align"] != "center" for c in columns)
+
+
+def table_row(spans: list[Span]) -> bool:
+    """A line whose words stand in three or more cells, `PLAIN_CELL_GAP_EM` apart (not after a
+    sentence's end: a justified line's sentence space reaches 0.92 em, talks2-4): a rule-less
+    table's row, no labelled item. `join_line_labels` paired a number-at-risk table's rows as a
+    description's ('154<TAB>146 133 ...' over 'Chemo 151<TAB>135 ...': right-aligned numbers
+    line up), and `plain_tables` takes no line with a tab (talks2-2)."""
+    return len(cell_starts(spans)) >= 2
+
+
+def cell_starts(spans: list[Span]) -> list[int]:
+    """The k where spans[k] (in x order) starts a new cell of a table's row (`table_row`)."""
+    return [k for k in range(1, len(spans))
+            if spans[k].rect.x0 - spans[k - 1].rect.x1 >= PLAIN_CELL_GAP_EM * spans[k].size
+            and not SENTENCE_END.search(spans[k - 1].text.strip())]
 
 ROW_BASELINE_SLACK = 0.5
 """How far apart (pt) the cells of a rule-less table's row may stand: TeX sets a tabular row's

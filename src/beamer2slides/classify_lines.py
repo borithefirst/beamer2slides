@@ -10,7 +10,9 @@ from dataclasses import replace
 from . import bidi
 from .classify_graphics import GraphicsMixin
 from .classify_model import INLINE_PICTURE, Line, PageLink, Rect, Span, extension_font, new_line, new_span
-from .classify_tables import PLAIN_CELL_CHARS, PLAIN_MIN_ROWS, PLAIN_PITCH_SPREAD, PLAIN_ROW_STEP_EM
+from .classify_tables import (
+    PLAIN_CELL_CHARS, PLAIN_MIN_ROWS, PLAIN_PITCH_SPREAD, PLAIN_ROW_STEP_EM, cell_starts, table_row,
+)
 from .classify_text import (
     BULLET_GLYPHS, DISPLAY_WORD_SHARE, ENUM_RE, ENUM_SEP_EM, LABEL_SEP_EM, MATH_OPERATORS, OPERATOR_NAMES, WORD_RE,
     compose_accents, is_code, is_mono, prose_share, type3_symbol, type3_text_page,
@@ -1466,12 +1468,14 @@ class LinesMixin(GraphicsMixin):
         def splits(line: Line) -> dict[int, Span]:
             spans = line.spans
             if len(spans) < 2 or not all(s.horizontal for s in spans) or spans[0].text.strip() in BULLET_GLYPHS \
-                    or ENUM_RE.match(spans[0].text.strip()) or is_mono(spans):
-                return {}  # (code lines up in columns by itself)
+                    or ENUM_RE.match(spans[0].text.strip()) or is_mono(spans) or table_row(spans):
+                return {}  # (code lines up in columns by itself, a table's row in its cells)
             width = line.rect.w
             # The label is set off by \labelsep (0.5 em), wider than a word space: prose lines whose
-            # word edges line up by chance (a paragraph under a list) don't pair.
-            return {k: spans[k] for k in range(1, len(spans))
+            # word edges line up by chance (a paragraph under a list) don't pair. A label is one
+            # cell: words a column gap apart are a table's (`cell_starts`).
+            first_gap = min(cell_starts(spans), default=len(spans))
+            return {k: spans[k] for k in range(1, min(first_gap + 1, len(spans)))
                     if spans[k].rect.x0 - spans[k - 1].rect.x1 >= LABEL_SEP_EM * line.size
                     and spans[k - 1].rect.x1 - spans[0].rect.x0 <= 0.45 * width}
 
