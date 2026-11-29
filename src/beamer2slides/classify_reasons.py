@@ -18,6 +18,7 @@ from .classify_figures import FiguresMixin
 from .classify_lines import is_leader
 
 
+PAINTED_SHARE = 0.25  # of a vector bullet's box: covered this much by small images, it is an icon's outline
 PRESET_GLYPHS = set("▶►▸‣•●★⋆")  # glyphs with a close Slides bullet preset (see emit.bullet_preset)
 # Symbol-font (pifont/Zapf Dingbats) item labels that a Slides bullet draws closely enough, by the
 # bullet glyph emit knows them as (`emit_metrics.GLYPH_SHAPES`): \item[\ding{86}] is a native
@@ -275,9 +276,13 @@ class ReasonsMixin(FiguresMixin):
                     and line.baseline - 0.9 * line.size <= g.cy <= line.baseline + 0.1 * line.size \
                     and self.stands_alone(g, spans[0].rect):
                 look = bullet_shape(self.graphic_paths.get(tuple(g.as_list())))
-                # (a mark with parts drawn inside it - a globe's meridians in its disc - is no glyph)
+                # (a mark with parts drawn inside it - a globe's meridians in its disc - is no glyph;
+                # nor one painted over pictures: beamer's book bibliography icon is a stroked outline,
+                # 12.3 x 9.5 pt, round its cover and pages, two images of 14 x 10 and 8 x 4 pt - read
+                # as a grey circle bullet, its icon picture beside it)
                 if "shape" in look and "color" in look and \
-                        not any(g.contains_rect(o, tol=0.5) and not o.contains_rect(g, tol=0.5) for o in self.graphics if o is not g):
+                        not any(g.contains_rect(o, tol=0.5) and not o.contains_rect(g, tol=0.5) for o in self.graphics if o is not g) and \
+                        not any(overlap(ir, g) > PAINTED_SHARE * g.w * g.h for _, ir in self.small_images):
                     line.bullet = {"kind": "shape", "text": "", "bbox": g.as_list(), "patch": True,
                                    "shape": look["shape"], "color": look["color"]}
                 else:  # no Slides glyph looks like it (beamer's bibliography icon): a picture

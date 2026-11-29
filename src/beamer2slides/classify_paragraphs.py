@@ -1077,8 +1077,17 @@ class ParagraphsMixin(LinesMixin):
                     return -Rect.of(b["bbox"]).x1
                 # (a right-aligned number of more digits stands where its list's shorter ones
                 # start, as a glyph item beside them does: numbers_flush)
-                return max(q.bullet["bbox"][0] for q in box if q.bullet is not None and numbers_flush(q.bullet, b)) \
-                    if b["kind"] == "number" else b["bbox"][0]
+                if b["kind"] == "number":
+                    return max(q.bullet["bbox"][0] for q in box if q.bullet is not None and numbers_flush(q.bullet, b))
+                if b["kind"] == "icon":
+                    # (an icon within the width of another item's mark is on its level: beamer
+                    # centres its bibliography icons, the book's 14 pt from x 28, the article's 9 pt
+                    # from 31, and \item[\faTimes] right-aligns its label under \item[\faCheck]'s -
+                    # by their left edges, those items nested under the others)
+                    r = Rect.of(b["bbox"])
+                    return min(q.bullet["bbox"][0] for q in box if q.bullet is not None
+                               and q.bullet["bbox"][0] - 0.5 <= r.x0 and r.x1 <= q.bullet["bbox"][2] + 0.5)
+                return b["bbox"][0]
             xs = sorted({round(start(p.bullet), 0) for p in box if p.bullet})
             levels: list[float] = []
             for x in xs:

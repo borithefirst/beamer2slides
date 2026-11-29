@@ -116,7 +116,9 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   stays a stroke); glyph bullets sized and shaped by their PDF ink,
   `render.glyph_ink` -> bullet `ink`/`fill`, `emit.ink_sized`, an unnumbered ball image by its ink
   too; capped at the largest size of 30% of the item's letters, `emit_text.bullet_cap`; a
-  dingbat label always by its ink, `SetBullet.label_icon`; a box holding beamer's ▶ is a .pptx
+  dingbat label always by its ink, `SetBullet.label_icon`; an outline drawn over small images
+  (the book bibliography icon) an icon, no shape (`PAINTED_SHARE`), an icon within another mark's
+  width on its level; a box holding beamer's ▶ is a .pptx
   text shell (`emit_text.shell_route`), its other bullets their presets' own glyphs, which draw
   alike (`emit_metrics.PRESET_CHARS`, `tools/probe_shell_bullets.py`); a ball keeps its label's parentheses unless they reach its rim, `BALL_RIM`; numbers after nested
   glyph items are literal, emit making one list per preset; beamer's right-aligned numbers are
