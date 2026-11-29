@@ -24,7 +24,8 @@ from ..api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_
                    EmbeddedImage, Link, PageLink, PageObject, PdfError, UriLink, box_union, char_box, font_metrics,
                    glyph_texts, join_surrogates, joins, mul, pixel_bounds, render_matrix, stretch_across, trace,
                    transform_box)
-from ..api import Drawing, ImageInfo, Matrix, Metadata, Rgb, Segment, add_stroke, fill_drawing, line_cap
+from ..api import Drawing, ImageInfo, Matrix, Metadata, Point, Rgb, Segment, add_stroke, draws_stroke, dropped_stroke
+from ..api import fill_drawing, line_cap
 from .content import FontCache, Parser, PObj
 from .fonts import Font
 from .render import render_page
@@ -44,16 +45,17 @@ _CS_CODES = {name: code for code, name in COLOR_SPACES.items()}
 @dataclass(frozen=True, kw_only=True)
 class FontInfo:
     """What chars reads of a font once per page, as pdfium_backend._FontInfo: its page-local id,
-    base name, api.font_metrics and api.glyph_texts."""
+    base name, api.font_metrics, api.glyph_texts and api.draws_stroke."""
 
     font_id: int
     name: str
     ascent: float
     descent: float
     texts: Mapping[int, str]
+    stroke: bool
 
 
-NO_FONT = FontInfo(font_id=-1, name="", ascent=0.9, descent=-0.1, texts={})
+NO_FONT = FontInfo(font_id=-1, name="", ascent=0.9, descent=-0.1, texts={}, stroke=False)
 
 
 def _direction_r2l(pdf: PdfFile) -> bool:
@@ -241,15 +243,18 @@ class Page:
             font_id = len(self._fonts)
             self._fonts.append(font)
             self._font_info[key] = FontInfo(font_id=font_id, name=name, ascent=ascent, descent=descent,
-                                            texts=glyph_texts(font.program_data or b""))
+                                            texts=glyph_texts(font.program_data or b""),
+                                            stroke=draws_stroke(font.program_data or b""))
         return self._font_info[key]
 
     def chars(self) -> list[Char]:
         self.objects()
         out: list[Char] = []
         color = alpha = 0
+        space: tuple[int, Point] | None = None  # the last generated space's text object and origin
         for ci in self.textpage().chars:
             if ci.type == GENERATED:
+                space = (id(ci.obj), self.point(*ci.origin)) if ci.obj is not None else None
                 continue
             obj = ci.obj
             font = obj.font if obj is not None else None
@@ -285,6 +290,14 @@ class Page:
                 alpha = _alpha255(obj.fill_alpha)
             box = char_box(ox, oy, ux, uy, advance, size, ascent, descent)
             oid = self._ids.get(id(obj), NO_OBJECT) if obj is not None else NO_OBJECT
+            drawn = Char(c=text, font=name, size=size, color=color, alpha=alpha, origin=(ox, oy), box=box,
+                         dir=(ux, uy), obj=oid, font_id=font_id, advance=advance, synthetic=False,
+                         ascent=ascent, descent=descent, exact_advance=exact, ink=ink)
+            if space is not None and info.stroke and space[0] == id(obj):
+                stroke = dropped_stroke(drawn, space[1])
+                if stroke is not None:
+                    out.append(stroke)  # (api.dropped_stroke: Ł's stroke after a word space)
+            space = None
             prev = out[-1] if out else None
             # (a space at a glyph's origin is no part of it: pdfium_backend)
             if prev and prev.obj == oid and prev.origin == (ox, oy) and " " not in (prev.c, text):
@@ -294,9 +307,7 @@ class Page:
                 prev.box = char_box(ox, oy, ux, uy, prev.advance, size, ascent, descent)
                 prev.ink = box_union(prev.ink, ink)
                 continue
-            out.append(Char(c=text, font=name, size=size, color=color, alpha=alpha, origin=(ox, oy), box=box,
-                            dir=(ux, uy), obj=oid, font_id=font_id, advance=advance, synthetic=False,
-                            ascent=ascent, descent=descent, exact_advance=exact, ink=ink))
+            out.append(drawn)
         for ch in out:
             if any("\ud800" <= u <= "\udfff" for u in ch.c):
                 ch.c = join_surrogates(ch.c)

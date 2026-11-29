@@ -1,6 +1,8 @@
 """Where extract puts a glyph and how big it says it is, when the PDF's own numbers mislead: a
 Type 3 font whose size is no em (Ghostscript's CMMI at 0.12 Tf), OT1's low quotes drawn as a
-lowered ” or ’. Synthetic characters, no PDF."""
+lowered ” or ’, its ł and Ł drawn as l and L under a stroke. Synthetic characters, no PDF."""
+
+import dataclasses
 
 from beamer2slides import extract
 from beamer2slides.pdf import Char, char_box
@@ -81,3 +83,43 @@ def test_a_closing_quote_on_its_baseline_stays_one() -> None:
              cmss("”", 200.0, 122.55, 10.91), cmss("2", 205.45, 115.88, 7.97)]
     read, _ = extract.page_chars(Page(chars, {}))
     assert [ch.c for ch in read] == ["t", "”", "u", "”", "2"]
+
+
+def stroked(c: str, x: float, advance: float, ink: tuple[float, float, float, float]) -> Char:
+    """A CMSS10 glyph at 10.91 pt on the baseline 137.19 (hunt european-3, m_ot1_pl.pdf), its ink
+    as PDFium gives it."""
+    return dataclasses.replace(char(c, x=x, y=137.19, size=10.91, advance=advance, font_id=1, ascent=0.75,
+                                    descent=-0.25), font="CMSS10", ink=ink)
+
+
+def test_an_ot1_stroke_over_l_or_L_is_one_letter() -> None:
+    """OT1's \\l and \\L overprint l and L with CM's slot-32 stroke, U+FFFD to the backends: 'Wroc�law'
+    became a hole picture. The stroke at its letter's origin and the letter are ł (both glyphs' ink,
+    the l's advance); Ł's stroke, which the text page dropped after a word space, comes back with
+    no ink (api.dropped_stroke) and still makes Ł."""
+    chars = [stroked("c", 47.82, 4.84, (48.21, 132.16, 52.35, 137.3)),
+             stroked("�", 52.66, 2.74, (52.6, 132.85, 55.34, 134.29)),
+             stroked("l", 52.65, 2.6, (53.54, 129.62, 54.35, 137.19)),
+             stroked("a", 55.25, 5.24, (55.73, 132.16, 59.6, 137.3)),
+             stroked("�", 169.8, 0.0, (169.8, 137.19, 169.8, 137.19)),
+             stroked("L", 169.58, 5.9, (170.6, 129.62, 175.02, 137.19)),
+             stroked("u", 175.48, 5.63, (176.36, 132.34, 180.22, 137.3))]
+    read, _ = extract.page_chars(Page(chars, {}))
+    assert [ch.c for ch in read] == ["c", "ł", "a", "Ł", "u"]
+    assert (read[1].origin, read[1].advance, read[1].ink) == ((52.65, 137.19), 2.6, (52.6, 129.62, 55.34, 137.19))
+    assert read[3].ink == (170.6, 129.62, 175.02, 137.19)
+    spans = extract.spans(Page(read, {}), Shown(), False, read, {})
+    assert [s.text for s in spans] == ["cła", "Łu"]
+
+
+def test_a_glyph_without_unicode_away_from_an_l_stays_one() -> None:
+    """A U+FFFD that is no stroke - a glyph of another object, of another size, or an em off the
+    l's origin - is left as it is."""
+    away = stroked("�", 41.75, 2.74, (41.7, 132.85, 44.4, 134.29))
+    other = dataclasses.replace(stroked("�", 52.66, 2.74, (52.6, 132.85, 55.34, 134.29)), obj=7)
+    small = dataclasses.replace(stroked("�", 90.0, 2.0, (90.0, 133.0, 92.0, 134.0)), size=7.97)
+    chars = [away, stroked("l", 52.65, 2.6, (53.54, 129.62, 54.35, 137.19)), other,
+             stroked("l", 52.65, 2.6, (53.54, 129.62, 54.35, 137.19)), small,
+             stroked("l", 90.0, 2.6, (90.9, 129.62, 91.7, 137.19))]
+    read, _ = extract.page_chars(Page(chars, {}))
+    assert [ch.c for ch in read] == ["�", "l", "�", "l", "�", "l"]

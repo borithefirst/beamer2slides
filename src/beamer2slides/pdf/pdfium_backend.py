@@ -21,9 +21,9 @@ import pypdfium2.raw as R
 from ..arrays import Pixels
 from .api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Box, Char,
                   Drawing, DrawingItem, EmbeddedImage, ImageInfo, Link, Mark, MarkParams, Matrix, Metadata, PageLink,
-                  PageObject, PdfError, Point, Segment, UriLink, add_stroke, box_union, char_box, fill_drawing,
-                  font_metrics, glyph_texts, join_surrogates, joins, line_cap, mul, pixel_bounds, render_matrix,
-                  stretch_across, trace, transform_box)
+                  PageObject, PdfError, Point, Segment, UriLink, add_stroke, box_union, char_box, draws_stroke,
+                  dropped_stroke, fill_drawing, font_metrics, glyph_texts, join_surrogates, joins, line_cap, mul,
+                  pixel_bounds, render_matrix, stretch_across, trace, transform_box)
 
 if TYPE_CHECKING:
     from ctypes import _Pointer
@@ -188,13 +188,14 @@ def _intersect(box: Box, clip: Box) -> Box:
 @dataclass(frozen=True, kw_only=True)
 class _FontInfo:
     """What chars reads of a font once per page: its page-local id (-1 for no font), base name,
-    api.font_metrics and api.glyph_texts."""
+    api.font_metrics, api.glyph_texts and api.draws_stroke."""
 
     font_id: int
     name: str
     ascent: float
     descent: float
     texts: Mapping[int, str]
+    stroke: bool
 
 
 class Page:
@@ -341,7 +342,7 @@ class Page:
                 font_id = len(self._fonts)
                 self._fonts.append(font)
             fonts[key] = _FontInfo(font_id=font_id, name=name, ascent=ascent, descent=descent,
-                                   texts=glyph_texts(program))
+                                   texts=glyph_texts(program), stroke=draws_stroke(program))
         return fonts[key]
 
     def chars(self) -> list[Char]:
@@ -358,11 +359,14 @@ class Page:
         r, g, b, a = (ctypes.c_uint() for _ in range(4))
         tl, tr, tb, tt = (ctypes.c_double() for _ in range(4))
         out: list[Char] = []
+        space: tuple[int, Point] | None = None  # the last generated space's text object and origin
         for i in range(n):
             u = R.FPDFText_GetUnicode(tp, i)
-            if R.FPDFText_IsGenerated(tp, i):
-                continue
             obj = R.FPDFText_GetTextObject(tp, i)
+            if R.FPDFText_IsGenerated(tp, i):
+                R.FPDFText_GetCharOrigin(tp, i, x, y)
+                space = (_addr(obj), self.point(x.value, y.value)) if obj else None
+                continue
             font: FontHandle | None = R.FPDFTextObj_GetFont(obj) if obj else None
             info = self._font(font, tp, i, name_buf, flags)
             name, ascent, descent = info.name, info.ascent, info.descent
@@ -409,6 +413,14 @@ class Page:
             color = (r.value << 16) | (g.value << 8) | b.value
             box = char_box(ox, oy, ux, uy, advance, size, ascent, descent)
             oid = self._ids.get(_addr(obj), NO_OBJECT) if obj else NO_OBJECT
+            drawn = Char(c=text, font=name, size=size, color=color, alpha=a.value, origin=(ox, oy), box=box,
+                         dir=(ux, uy), obj=oid, font_id=info.font_id, advance=advance, synthetic=False,
+                         ascent=ascent, descent=descent, exact_advance=exact, ink=ink)
+            if space is not None and info.stroke and space[0] == _addr(obj):
+                stroke = dropped_stroke(drawn, space[1])
+                if stroke is not None:
+                    out.append(stroke)  # (api.dropped_stroke: Ł's stroke after a word space)
+            space = None
             prev = out[-1] if out else None
             if prev is not None and prev.obj == oid and prev.origin == (ox, oy) and " " not in (prev.c, text):
                 # One glyph for several characters (a ligature): PDFium repeats the glyph's
@@ -422,9 +434,7 @@ class Page:
                 prev.box = char_box(ox, oy, ux, uy, prev.advance, size, ascent, descent)
                 prev.ink = box_union(prev.ink, ink)
                 continue
-            out.append(Char(c=text, font=name, size=size, color=color, alpha=a.value, origin=(ox, oy), box=box,
-                            dir=(ux, uy), obj=oid, font_id=info.font_id, advance=advance, synthetic=False,
-                            ascent=ascent, descent=descent, exact_advance=exact, ink=ink))
+            out.append(drawn)
         for ch in out:
             if any("\ud800" <= u <= "\udfff" for u in ch.c):
                 ch.c = join_surrogates(ch.c)

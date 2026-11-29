@@ -23,7 +23,7 @@ import pytest
 from beamer2slides import interpreter, pdf
 from beamer2slides.json_types import Json
 from beamer2slides.pdf import api, wire
-from beamer2slides.pdf.api import (NO_OBJECT, OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, OBJ_TEXT,
+from beamer2slides.pdf.api import (NO_OBJECT, OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, OBJ_TEXT, Char,
                                    PdfBackend, PdfDocument, PdfError, PdfPage, char_box, pixel_bounds)
 from beamer2slides.pdf.sandbox import SandboxBackend, Worker
 
@@ -362,6 +362,48 @@ def test_a_tex_glyph_name_without_tounicode_reads_as_pdftex_maps_it(backend: Pdf
         assert {c.font for c in chars} == {"MSAM10"}
         bullet = chars[0]
         assert bullet.exact_advance
+    finally:
+        doc.close()
+
+
+def stroke_pdf() -> bytes:
+    """OT1's ł and Ł as pdflatex sets them in CMSS10 at 10.91 pt (hunt european-3, m_ot1_pl.pdf):
+    code 32 is Computer Modern's stroke (glyph `suppress`, no Unicode, advance 0), drawn over the
+    l of 'c\\l a' 0.01 pt past its origin, and over the L of 'and \\L u' after a word space,
+    0.22 pt past it; 'and Lu' is the plain word space."""
+    from beamer2slides.devtools import render_torture_text as T
+
+    names = {32: "suppress", 0x4C: "L", 0x61: "a", 0x63: "c", 0x64: "d", 0x6C: "l", 0x6E: "n", 0x75: "u"}
+    advances = {"suppress": 0, "L": 541, "a": 481, "c": 444, "d": 517, "l": 239, "n": 517, "u": 517}
+    data, clear = type1_program(names, advances)
+    widths = b" ".join(b"%d" % advances.get(names.get(code, ""), 0) for code in range(32, 0x76))
+    font = (b"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+MSAM10 /FirstChar 32 /LastChar 117"
+            b" /Widths [%s] /FontDescriptor @1@ >>" % widths)
+    desc = (b"<< /Type /FontDescriptor /FontName /ABCDEF+MSAM10 /Flags 4 /FontBBox [0 -200 1000 800]"
+            b" /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 40 /FontFile @2@ >>")
+    program = (b"<< /Length %d /Length1 %d /Length2 %d /Length3 0 >>\nstream\n" % (len(data), clear, len(data) - clear)
+               + data + b"\nendstream")
+    spec = T.FontSpec(name="cmss", kind="type1", objects=[font, desc, program], codes=list(names), two_byte=False)
+    return T.pdf_bytes(b"BT /F0 10.9091 Tf 20 100 Td [(c )1(la)] TJ ET"
+                       b" BT /F0 10.9091 Tf 20 80 Td [(and)-333( )20(Lu)] TJ ET"
+                       b" BT /F0 10.9091 Tf 20 60 Td [(and)-333(Lu)] TJ ET", [spec])
+
+
+def test_the_ot1_stroke_a_word_space_hid_is_read(backend: PdfBackend) -> None:
+    """The text page reads the stroke as its code, U+0020, and keeps one space of two: after a
+    word space the stroke was gone and Ł read as L (api.dropped_stroke). Each stroke is U+FFFD at
+    its own origin before its letter now, as ł's always was; a word space brings none."""
+    doc = backend.open(stroke_pdf())
+    try:
+        lines: dict[float, list[Char]] = {}
+        for c in doc[0].chars():
+            lines.setdefault(round(c.origin[1], 1), []).append(c)
+        texts = ["".join(c.c for c in line) for _, line in sorted(lines.items())]
+        assert texts == ["c�la", "and�Lu", "andLu"]
+        for line in sorted(lines.items())[:2]:
+            stroke, letter = [c for c in line[1] if c.c in "�lL"][:2]
+            assert stroke.c == "�" and stroke.origin[0] > letter.origin[0]
+            assert stroke.obj == letter.obj and stroke.font_id == letter.font_id and stroke.size == letter.size
     finally:
         doc.close()
 

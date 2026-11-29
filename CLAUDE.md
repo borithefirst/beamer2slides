@@ -68,7 +68,9 @@ decorations) is a picture, or baked into a per-slide background picture.
   joining script (Arabic...) keeps its loose box as its advance, never the font's width
   (`api.joins`: that is the isolated form's). A char without Unicode of a Type 1 font reads its
   program's glyph name through glyphtounicode.tex (`api.glyph_texts`, `pdf/tex_glyph_names.py` from
-  `tools/tex_glyph_names.py`: lualatex writes no ToUnicode, MSAM10's ▶ bullet was U+FFFD).
+  `tools/tex_glyph_names.py`: lualatex writes no ToUnicode, MSAM10's ▶ bullet was U+FFFD). OT1's
+  \l/\L stroke (CM's code 32 `suppress`, U+FFFD) and its letter are ł/Ł (`extract._polish_strokes`);
+  the stroke the text page drops after a word space is brought back (`api.dropped_stroke`).
   **PDFium is not thread-safe**: every PDF read stays on the main thread. `pdf.Document` opens a
   file whose widgets a printed page shows (Print set, Hidden/NoView not) rewritten with their
   normal appearances drawn after the page's own objects (`pdf/printed.py`, `as_printed`, every

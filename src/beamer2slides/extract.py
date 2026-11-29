@@ -17,7 +17,7 @@ from .cjk_glue import CJK_GLUE, boundary, chinese_or_japanese, in_glue
 from .classify_model import ACCENTS, extension_font
 from .fonts import font_info
 from .pdf import NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Char, Document, Page, PdfDocument, PdfError, char_box
-from .pdf.api import Drawing, Link, clip_cuts, clipped_box, fill_drawing, font_metrics, stretch_across
+from .pdf.api import Drawing, Link, box_union, clip_cuts, clipped_box, fill_drawing, font_metrics, stretch_across
 from .pdf.printed import FRAMES, MARK
 from .raw_types import (
     DrawingType, PathItem, RawColor, RawDoc, RawDrawing, RawImage, RawLink, RawMark, RawPage, RawSpan, RawWidget,
@@ -1849,16 +1849,50 @@ def _built_accents(chars: list[Char]) -> list[Char]:
     return [ch for ch in out if ch is not None]
 
 
+# OT1 has no ł or Ł: \l and \L overprint l and L with Computer Modern's slot-32 stroke, a glyph
+# with no Unicode that reads as U+FFFD (`api.dropped_stroke` brings back the one PDFium's text page
+# drops after a word space). Its origin is the letter's (0.01 pt off for ł, 0.22 for Ł in CMSS10
+# at 10.91); left apart, 'Wroc�law' was a hole picture and Łukasz read Lukasz. A U+FFFD a glyph of
+# its text object and size starts within STROKE_SHIFT of, on its baseline, is the stroke of
+# STROKED's letter: the two are that one character, the letter's advance, both glyphs' ink.
+STROKED = {"l": "ł", "L": "Ł"}
+STROKE_SHIFT = 0.05   # em
+
+
+def _polish_strokes(chars: list[Char]) -> list[Char]:
+    """The characters with each OT1 stroke and the l or L it overprints read as ł or Ł (STROKED)."""
+    out: list[Char] = []
+    k = 0
+    while k < len(chars):
+        ch = chars[k]
+        nxt = chars[k + 1] if k + 1 < len(chars) else None
+        if ch.c == "�" and nxt is not None and nxt.c in STROKED and not ch.synthetic and not nxt.synthetic \
+                and nxt.obj == ch.obj and ch.dir == (1.0, 0.0) and nxt.dir == ch.dir and ch.size > 0 \
+                and abs(nxt.size - ch.size) <= 0.01 * ch.size \
+                and abs(nxt.origin[0] - ch.origin[0]) <= STROKE_SHIFT * ch.size \
+                and abs(nxt.origin[1] - ch.origin[1]) <= SAME_BASELINE * ch.size:
+            ink = box_union(nxt.ink, ch.ink) if ch.ink[2] > ch.ink[0] else nxt.ink
+            out.append(dataclasses.replace(nxt, c=STROKED[nxt.c], ink=ink))
+            k += 2
+            continue
+        # (a stroke at its letter's very origin is one glyph with it to the backend, as a ligature)
+        out.append(dataclasses.replace(ch, c=STROKED[ch.c[1]]) if len(ch.c) == 2 and ch.c[0] == "\ufffd"
+                   and ch.c[1] in STROKED else ch)
+        k += 1
+    return out
+
+
 def page_chars(page: Page) -> tuple[list[Char], set[int]]:
     """The page's characters, those in bitmap TeX fonts (Type 3: pdflatex without cm-super) read
     as their encoding says and named for their TeX font (`type3`), right-to-left lines as the page
     draws them (`bidi.visual_chars`), and the font ids read as TeX fonts; a character whose size
     is no em of its font at its em (`_em_sizes`), OT1's lowered ” and ’ as „ and ‚ (`_low_quotes`),
-    a mark TeX built from a glyph of its own as its precomposed letter (`_built_accents`)."""
+    its stroked l and L as ł and Ł (`_polish_strokes`), a mark TeX built from a glyph of its own as
+    its precomposed letter (`_built_accents`)."""
     chars = page.chars()
     found = type3.page_fonts(chars)
-    return bidi.visual_chars(_built_accents(_low_quotes(_em_sizes(type3.decode(chars, found) if found else chars)))), \
-        set(found)
+    read = _em_sizes(type3.decode(chars, found) if found else chars)
+    return bidi.visual_chars(_built_accents(_low_quotes(_polish_strokes(read)))), set(found)
 
 
 class Reading:

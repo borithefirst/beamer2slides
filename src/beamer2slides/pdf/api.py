@@ -496,6 +496,34 @@ def glyph_texts(program: bytes) -> dict[int, str]:
     return {code: TEX_GLYPHS[name] for code, name in type1_encoding(program).items() if name in TEX_GLYPHS}
 
 
+# Computer Modern's slot 32: the stroke OT1 draws over l and L for ł and Ł (\l = \@xxxii l,
+# \L = \hss\@xxxii L), a glyph with no Unicode.
+STROKE_GLYPH = "suppress"
+
+
+def draws_stroke(program: bytes) -> bool:
+    """Whether a Type 1 font program's code 32 is Computer Modern's Polish stroke (STROKE_GLYPH)."""
+    return type1_encoding(program).get(32) == STROKE_GLYPH
+
+
+def dropped_stroke(after: Char, at: Point) -> Char | None:
+    """The stroke glyph PDFium's text page dropped before `after`, a char of a font that
+    `draws_stroke`, where a generated space at `at` stands in its place; None when the space is
+    a word space. With no Unicode the stroke reads as its code, U+0020, and the text page keeps
+    one space of two: after a word space ('and \\L ukasz') the stroke went, the generated space
+    stayed at its origin, and Ł read as L. A word space lies at the origin of the glyph after it;
+    the stroke's lies past the L's it overprints (169.80 against 169.58 in CMSS10 at 10.91 pt).
+    The char is the stroke as the text page gives one it keeps (ł's): U+FFFD of its letter's
+    font, here with no advance or ink of its own (PDFium measured none)."""
+    if after.dir != (1.0, 0.0) or abs(after.origin[1] - at[1]) > 0.01 or after.origin[0] >= at[0] - 0.001:
+        return None
+    x, y = at
+    return Char(c="�", font=after.font, size=after.size, color=after.color, alpha=after.alpha, origin=at,
+                box=char_box(x, y, 1.0, 0.0, 0.0, after.size, after.ascent, after.descent), dir=after.dir,
+                obj=after.obj, font_id=after.font_id, advance=0.0, synthetic=False, ascent=after.ascent,
+                descent=after.descent, exact_advance=True, ink=(x, y, x, y))
+
+
 def pixel_bounds(zoom: float, box: Box) -> tuple[int, int, int, int]:
     """The pixels `render` covers for a box: (ix0, iy0, width, height), rounded outwards."""
     x0, y0, x1, y1 = box
