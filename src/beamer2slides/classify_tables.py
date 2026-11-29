@@ -8,7 +8,8 @@ from typing import Literal
 
 from .classify_model import SMALL_IMAGE_PT, Fraction, Line, Rect, Span, union_all
 from .classify_state import Fill, PageState, Rule
-from .classify_text import BULLET_GLYPHS, FRACTION_SLASH, cell_runs, is_mono, justified_cells, span_runs, with_text
+from .classify_text import (BULLET_GLYPHS, FRACTION_SLASH, cell_runs, is_mono, justified_cells, line_end, span_runs,
+                            with_text)
 from .fonts import font_info
 from .ir import Align, Border, Column, DiagramElement, ImageElement, Merge, Run, TableElement, element_json
 from .raw_types import RawSpan
@@ -184,7 +185,7 @@ class TablesMixin(PageState):
         # (a cell's inline fraction: its bar is no rule of the table's)
         fractions = cell_fractions(horizontal, spans, size)
         horizontal = [h for h in horizontal if not any(h.rect is f[0] for f in fractions)]
-        rows.find_wrapped()
+        rows.find_wrapped(horizontal)
         items, columns = rows.chunks()
         if not columns:
             return None
@@ -558,6 +559,12 @@ ITEM_LABEL_SEP_EM = 0.6
 ITEM_PITCH_EM = 2.0
 
 STRETCHED_GAP_EM = 2.0  # a justified line's widest word space in a walled cell (TableRows.stretched)
+# Where a rule between two lines parts two rows of a table, per em under the upper baseline and
+# over the lower one (`TableRows.find_wrapped`): an \hline 0.39 em under the row's baseline and
+# 0.87 em over the next (p{1.6cm} cells in 11 pt beamer; a tabular's strut is 0.3 \baselineskip
+# deep, 0.35-0.37 em at every size), an underline nearer its words.
+ROW_RULE_DEPTH_EM = 0.3
+ROW_RULE_HEIGHT_EM = 0.6
 # How far a loose line's word spaces may differ (TableRows.loose_line): TeX stretches every space
 # of a justified line alike (engtalk-8: 9.67-9.68 pt; PDF coordinates come rounded to 0.01 pt).
 LOOSE_GAP_PT = 0.3
@@ -732,12 +739,13 @@ class TableRows:
         The pitch says nothing (a tabular's rows stand \\baselineskip apart, as a p{} cell's lines
         do), so the words must. line's first word must not fit on first's line within the column
         (the widest line starting where first does: a p{} column is no narrower), and line must
-        run on: first ends on a hyphen, or line starts in lower case, or first is full - it ends
-        where another line of the column ends, a justified cell's edge. A wrap this cannot tell
+        run on: first ends on a hyphen or a dash (`line_end`), or line starts in lower case, or
+        first is full (`full`) - it ends where another line of the column ends, a justified
+        cell's edge. A wrap this cannot tell
         stays a row per line, which looks as the PDF does."""
         x0, end = first[0].rect.x0, first[-1].rect.x1
-        if self.words(first).endswith("-"):
-            return True
+        if line_end(self.words(first), self.words(line)) != "space":
+            return True  # (a word broken at a hyphen or a range's dash: 'self-', '1990–')
         head = line[0]
         word = (head.text.split() or [""])[0]
         width = head.rect.w * len(word) / max(len(head.text), 1)
@@ -746,8 +754,32 @@ class TableRows:
             return False  # its first word would have fit on the line above
         if self.words(line)[:1].islower():
             return True
-        ends = [p[-1].rect.x1 for row in self.rows for p in [self.phrase(row, x0)] if p]
-        return end >= right - 0.5 and sum(abs(e - end) <= 0.5 for e in ends) >= 2
+        return self.full(first, 0)
+
+    def full(self, first: list[Span], words: int) -> bool:
+        """first, a line of at least `words` words of letters (`lettered`), reaches its column's
+        justified edge: it ends where the widest line starting where it does ends, and so does
+        another such line."""
+        x0, end = first[0].rect.x0, first[-1].rect.x1
+        ends = [p[-1].rect.x1 for row in self.rows for p in [self.phrase(row, x0)] if p and self.lettered(p) >= words]
+        return self.lettered(first) >= words and end >= self.right_end(x0) - 0.5 and \
+            sum(abs(e - end) <= 0.5 for e in ends) >= 2
+
+    def lettered(self, line: list[Span]) -> int:
+        """How many words of line hold two letters or more: a column of numbers of one width
+        ('−0.3' over '−1.8', a glyph a span) ends together without being justified."""
+        return sum(sum(c.isalpha() for c in w) >= 2 for w in self.words(line).split())
+
+    def broken_or_full(self, first: list[Span], line: list[Span]) -> bool:
+        """line is surely first's cell wrapping, whatever the cells beside it: first ends on a
+        word TeX broke at a hyphen or a dash ('self-' over 'reported', 'COVID-' over '19',
+        `line_end`; two characters at least before it: a grade 'B-' over 'C+' is a cell of its
+        own), or it is a justified line of several words reaching its column's edge in a face
+        of letters of their own widths (`full`: two monospaced entries of one length end
+        together by chance)."""
+        tail = self.words(first)
+        return line_end(tail, self.words(line)) != "space" and len(tail.split()[-1]) >= 3 or \
+            not is_mono(first) and self.full(first, 2)
 
     @staticmethod
     def item_line(p: list[Span]) -> bool:
@@ -794,7 +826,30 @@ class TableRows:
                 self.continued.add(j)
                 self.listed.add(j)
 
-    def find_wrapped(self) -> None:
+    def over(self, row: list[Span], first: list[Span], line: list[Span]) -> list[Span]:
+        """first, the phrase of row over a line of the row below starting where it starts, with
+        the words of row after it that start short of that line's end or end within the column
+        (where its widest line from there ends, `right_end`), when they take it to that edge: a
+        justified line, however far TeX stretched its one space (p{2.2cm}: 'high,  needs' 1.37
+        em apart over 'new hardware', 'monthly    li-' 1.52 em under 'low, one af-'), no other
+        column's words standing over a cell's line. Each within STRETCHED_GAP_EM of the last,
+        with no vertical rule and no column's left edge between. Words stretched as far apart
+        that stop short of the edge are no justified line: first alone."""
+        if not first:
+            return first
+        out, edge = list(first), self.right_end(first[0].rect.x0)
+        for s in sorted(row, key=lambda s: s.rect.x0):
+            a = out[-1]
+            if s.rect.x0 < a.rect.x1 or any(s is o for o in out):
+                continue
+            if s.rect.x0 >= line[-1].rect.x1 and s.rect.x1 > edge + 0.5 or \
+                    s.rect.x0 - a.rect.x1 > STRETCHED_GAP_EM * s.size or \
+                    self.ruled(a, s) or any(abs(s.rect.x0 - x) <= 0.5 for x in self.column_starts):
+                break
+            out.append(s)
+        return out if out[-1].rect.x1 >= edge - 0.5 else first
+
+    def find_wrapped(self, horizontal: list[Rule]) -> None:
         """A cell set in a paragraph column (p{3cm}) wraps: its next lines are rows of their own
         holding nothing but words in that column, starting where the cell starts, and its lines
         are justified, their word spaces stretched past the half em that parts two cells. Each
@@ -815,26 +870,39 @@ class TableRows:
                 if not all(words(p)[:1].islower() and (f := phrase(rows[i], p[0].rect.x0)) and
                            f[-1].rect.x1 >= self.right_end(p[0].rect.x0) - 0.5 for p in parts):
                     continue
-            if len(parts) > 1:
+            # (an \hline or \cline between them, under the row's depth and over the next one's
+            # height, reaching past the line's start as a column's rule does and an underline
+            # does not: a row of its own)
+            if any(base[i] + ROW_RULE_DEPTH_EM * size < h.rect.cy < base[j] - ROW_RULE_HEIGHT_EM * size
+                   and h.rect.x0 < p[0].rect.x0 - 0.5 and p[-1].rect.x1 < h.rect.x1 for h in horizontal for p in parts):
+                continue
+            firsts = [self.over(rows[i], phrase(rows[i], p[0].rect.x0), p) for p in parts]
+            if not all(firsts):
+                continue
+            # The row's lines are its cells' next lines for sure when one of them is
+            # (`broken_or_full`) and each runs on (`runs_on_below`): a tabular's next row starts
+            # under the deepest cell of this one, so no line of it stands beside a cell's next
+            # line. A ragged narrow cell's next line may then run past its first: p{1.6cm}'s
+            # 'Many' over 'self-' over 'reported', whose next words did not fit.
+            sure = any(self.broken_or_full(f, p) for f, p in zip(firsts, parts)) and \
+                all(self.runs_on_below(f, p) for f, p in zip(firsts, parts))
+            if len(parts) > 1 and not sure:
                 # Several paragraph columns wrapping in one row (|l|X|X|): the next row holds
                 # the next line of each, and nothing in the columns to their left. Each line
                 # runs on from a phrase of the row above (lower case, after two or more words),
                 # which a row of cells in left-aligned columns does not.
                 if min(s.rect.x0 for s in rows[j]) <= min(s.rect.x0 for s in rows[i]) + 1:
                     continue
-                firsts = [phrase(rows[i], p[0].rect.x0) for p in parts]
-                if not all(f and len(words(f).split()) >= 2 and words(p)[:1].islower() for f, p in zip(firsts, parts)):
+                if not all(len(words(f).split()) >= 2 and words(p)[:1].islower() for f, p in zip(firsts, parts)):
                     continue
-            else:
-                firsts = [phrase(rows[i], parts[0][0].rect.x0)]
-                if not firsts[0] or not self.runs_on_below(firsts[0], parts[0]):
-                    continue
+            elif len(parts) == 1 and not self.runs_on_below(firsts[0], parts[0]):
+                continue
             cells: list[list[float]] = []
             for p, first in zip(parts, firsts):
                 x0 = p[0].rect.x0
                 prev = next((w for w in wrapped.get(i, []) if abs(w[0] - x0) <= 0.5), None)
                 x1 = max(first[-1].rect.x1, prev[1] if prev else 0)
-                if x1 < p[-1].rect.x1 - 0.5:
+                if x1 < p[-1].rect.x1 - 0.5 and not sure:
                     break  # a paragraph's first line is full; this one ends short of the next
                 cells.append([x0, max(x1, p[-1].rect.x1)])
             else:
