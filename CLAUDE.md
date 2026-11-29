@@ -132,7 +132,10 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   next line's); an inline icon a line took as its bullet, or the box or ball its number is drawn on
   (`drawn_mark`), is no figure region, and a line wrapped
   under it no label (`wrapped_end` counts the bullet); a CMEX glyph hangs from its origin, so an inline `\sum` between words
-  is joined to their line (`join_hanging_operators`) and becomes part of its formula hole.
+  is joined to their line (`join_hanging_operators`) and becomes part of its formula hole, as
+  an inline matrix's delimiters and rows do with the words of its row (`join_inline_matrices`:
+  two words of prose there, else a display); an item that is all formula is one hole after its
+  bullet (`complex_or_item`).
   Text the PDF hides (off the page, outside its clip, under a later opaque fill or image, alpha 0:
   5 of 9 samples) is dropped at extract (`extract.Visibility`, `PageObject.clip`, raw `hidden_text`).
   Side-by-side text is split only with evidence (`gutter`: `GUTTER_PROSE_EM` plus an edge aligned

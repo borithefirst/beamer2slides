@@ -8,7 +8,13 @@ geometry of review reproducers, trimmed to what matters):
   \\sum \\lambda_i$`, enumerate's "1. tr(A) = ∑ⁿᵢ₌₁ λᵢ"): Slides' runs cannot carry the ∑, so
   the item went into a display picture with its bullet, two numbered items with their numbers
   into one (`math_kind`); the formula is one hole after the bullet. The scripts stacked on the
-  ∑, "n" over "i", had read as the word "ni" (`prose_share`)."""
+  ∑, "n" over "i", had read as the word "ni" (`prose_share`).
+
+And a sentence opening on, or running through, an inline matrix (`For $A = \\begin{pmatrix} 2
+& 1 \\\\ 1 & 2 \\end{pmatrix}$, the vector ...`): line building cut its row at the matrix, whose
+delimiters hang from origins 1.4 em above it and whose rows stand over and under it; "For A ="
+went complex, the sentence into a display picture with it, or the sentence into three boxes
+(`join_inline_matrices`). The matrix is a hole in the sentence."""
 
 from beamer2slides import ir
 from beamer2slides.classify import classify_page
@@ -118,3 +124,62 @@ def test_the_same_formulas_without_bullets_are_still_display_pictures():
     slide = classify_page(big_operator_items(False), BODY)
     assert paragraphs(slide) == []
     assert {e["role"] for e in slide["elements"] if e["kind"] == "image"} == {"math"}
+
+
+def matrix_sentence(words: bool) -> RawPage:
+    # For $A = \begin{pmatrix} 2 & 1 \\ 1 & 2 \end{pmatrix}$, the vector $v = (1,1)^\top$ gives $Av = 3v$.
+    lead: list[Word] = [("For", "CMSS10", BODY, 28.35, 43.13, 118.44, 126.96)] if words else []
+    tail: list[Word] = [(",", "CMSS10", BODY, 105.52, 108.54, 118.44, 126.96), ("the", "CMSS10", BODY, 112.18, 126.59, 118.44, 126.96),
+                        ("vector", "CMSS10", BODY, 130.23, 157.75, 118.44, 126.96), ("v", "CMSSI10", BODY, 161.43, 166.46, 118.44, 126.96),
+                        ("= (1", "CMSS10", BODY, 170.67, 191.87, 118.44, 126.96), (",", "CMMI10", BODY, 191.88, 194.91, 118.44, 126.96),
+                        (" 1)", "CMSS10", BODY, 194.91, 206.42, 118.44, 126.96), ("⊤", "CMSY8", SCRIPT, 206.43, 213.01, 116.67, 123.01),
+                        ("gives", "CMSS10", BODY, 217.15, 239.25, 118.44, 126.96), ("Av", "CMSSI10", BODY, 242.91, 255.2, 118.44, 126.96),
+                        ("= 3", "CMSS10", BODY, 259.42, 276.39, 118.44, 126.96), ("v", "CMSSI10", BODY, 276.39, 281.42, 118.44, 126.96),
+                        (".", "CMSS10", BODY, 282.61, 285.63, 118.44, 126.96)] if words else []
+    return page(spans(lead + [
+        ("A", "CMSSI10", BODY, 46.77, 54.04, 118.44, 126.96), (" =", "CMSS10", BODY, 54.04, 65.55, 118.44, 126.96),
+        ("\ufffd", "CMEX10", BODY, 68.59, 76.62, 110.9, 111.58), ("2", "CMSS10", BODY, 76.62, 82.07, 111.65, 120.17),
+        ("1", "CMSS10", BODY, 92.03, 97.49, 111.65, 120.17), ("1", "CMSS10", BODY, 76.62, 82.07, 125.2, 133.72),
+        ("2", "CMSS10", BODY, 92.03, 97.49, 125.2, 133.72), ("\ufffd", "CMEX10", BODY, 97.49, 105.52, 110.9, 111.58)] + tail), [])
+
+
+def matrix_mid_sentence() -> RawPage:
+    # The rotation by a right angle is the matrix $B = \begin{pmatrix} 0 & 1 \\ -1 & 0 \end{pmatrix}$
+    # and it has no real eigenvalues.
+    row = [("The", 28.35, 46.24), ("rotation", 49.87, 85.84), ("by", 89.48, 99.83), ("a", 103.47, 108.7),
+           ("right", 112.34, 133.67), ("angle", 137.32, 161.08), ("is", 164.71, 171.48), ("the", 175.12, 189.53),
+           ("matrix", 193.17, 222.35)]
+    return page(spans([(t, "CMSS10", BODY, x0, x1, 114.16, 122.69) for t, x0, x1 in row] + [
+        ("B", "CMSSI10", BODY, 226.16, 233.43, 114.16, 122.69), ("=", "CMSS10", BODY, 237.37, 245.85, 114.16, 122.69),
+        ("\ufffd", "CMEX10", BODY, 248.89, 256.92, 106.62, 107.31), ("0", "CMSS10", BODY, 261.16, 266.61, 107.37, 115.9),
+        ("1", "CMSS10", BODY, 280.82, 286.27, 107.37, 115.9), ("−", "CMSY10", BODY, 256.92, 265.39, 120.78, 129.44),
+        ("1", "CMSS10", BODY, 265.4, 270.86, 120.92, 129.44), ("0", "CMSS10", BODY, 280.82, 286.27, 120.92, 129.44),
+        ("\ufffd", "CMEX10", BODY, 286.27, 294.3, 106.62, 107.3), ("and", "CMSS10", BODY, 297.94, 314.44, 114.16, 122.69),
+        ("it", "CMSS10", BODY, 318.07, 324.6, 114.16, 122.69), ("has", "CMSS10", BODY, 28.35, 43.39, 133.56, 142.08),
+        ("no", "CMSS10", BODY, 47.02, 58.11, 133.56, 142.08), ("real", "CMSS10", BODY, 61.75, 78.15, 133.56, 142.08),
+        ("eigenvalues.", "CMSS10", BODY, 81.78, 135.68, 133.56, 142.08)]), [])
+
+
+def test_a_sentence_opening_on_an_inline_matrix_keeps_its_words():
+    slide = classify_page(matrix_sentence(True), BODY)
+    # (was one display picture of the whole sentence)
+    assert [" ".join(words(p).split()) for p in paragraphs(slide)] == ["For , the vector v = (1, 1)⊤ gives Av = 3v."]
+    holes = [e for e in slide["elements"] if e["kind"] == "image"]
+    assert [e["role"] for e in holes] == ["math"]
+    assert 45 <= holes[0]["bbox"][0] and holes[0]["bbox"][2] <= 107  # "A =" and the matrix, no "For"
+    assert slide["left_in_background"] == []
+
+
+def test_an_inline_matrix_mid_sentence_is_a_hole_in_one_line():
+    slide = classify_page(matrix_mid_sentence(), BODY)
+    said = [" ".join(words(p).split()) for p in paragraphs(slide)]
+    # (were three boxes: the row before the matrix, "and it", the next line)
+    assert said[0] == "The rotation by a right angle is the matrix and it"
+    assert [e["role"] for e in slide["elements"] if e["kind"] == "image"] == ["math"]
+
+
+def test_a_matrix_after_a_lead_with_no_words_is_still_a_display():
+    # the guard: "A = (2 1; 1 2)" set alone, a display's lead and its matrix: one picture
+    slide = classify_page(matrix_sentence(False), BODY)
+    assert paragraphs(slide) == []
+    assert [e["role"] for e in slide["elements"] if e["kind"] == "image"] == ["math"]

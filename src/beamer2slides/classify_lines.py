@@ -9,8 +9,8 @@ from . import bidi
 from .classify_graphics import GraphicsMixin
 from .classify_model import Line, Rect, Span, extension_font, new_line, new_span
 from .classify_text import (
-    BULLET_GLYPHS, DISPLAY_WORD_SHARE, ENUM_RE, LABEL_SEP_EM, MATH_OPERATORS, compose_accents, is_code,
-    is_mono, prose_share, type3_symbol, type3_text_page,
+    BULLET_GLYPHS, DISPLAY_WORD_SHARE, ENUM_RE, LABEL_SEP_EM, MATH_OPERATORS, OPERATOR_NAMES, WORD_RE, compose_accents,
+    is_code, is_mono, prose_share, type3_symbol, type3_text_page,
 )
 from .fonts import font_info
 
@@ -532,6 +532,81 @@ class LinesMixin(GraphicsMixin):
                     out[out.index(host)] = joined
                     break
         return out
+
+    @staticmethod
+    def join_inline_matrices(lines: list[Line]) -> list[Line]:
+        """An inline matrix in a sentence (`For $A = \\begin{pmatrix} 2 & 1 \\\\ 1 & 2
+        \\end{pmatrix}$, the vector ...`) leaves its row's baseline empty between its big
+        delimiters: CMEX parentheses hanging from origins 1.4 em above it, its rows 0.6 em over
+        and under it. Line building cut the sentence there ("For A =" | ", the vector v = ...",
+        40 pt apart) and made lines of the delimiters and of each matrix row; "For A =" went
+        complex as a formula, the matrix with it as a display, and the paragraph after it into
+        that display's picture (or, mid-sentence, three boxes: "... the matrix B =", "and it").
+        A matrix is two big glyphs of one height just after a word of a line, rows of it above
+        and below that line's baseline, and nothing else in their box: the delimiters, the rows
+        and the words after it on the baseline are that line's, its formula a hole there
+        (`formula_holes`).
+
+        Only in a sentence: two words of prose on the row (a display's lead "I₃ =" has none, and
+        stays a display, its pieces joined by `same_formula`)."""
+        out = list(lines)
+        k = 0
+        while k < len(out):
+            joined = LinesMixin.matrix_joined(out[k], out)
+            if joined is None:
+                k += 1
+                continue
+            line, gone = joined
+            out[k] = line
+            out = [o for o in out if not any(o is g for g in gone)]
+            k = out.index(line)  # (another matrix further along the same sentence)
+        return out
+
+    @staticmethod
+    def matrix_joined(host: Line, lines: list[Line]) -> tuple[Line, list[Line]] | None:
+        """`join_inline_matrices` for one line: the line with an inline matrix after one of its
+        words joined to it, and the lines that went into it; None when there is none."""
+        if not host.spans or not all(s.horizontal for s in host.spans):
+            return None
+        size, base = host.size, host.baseline
+        for e in host.spans:
+            for d1 in (s for o in lines if o is not host for s in o.spans if extension_font(s.font) and s.horizontal):
+                if not (0 <= d1.rect.x0 - e.rect.x1 <= size and base - 4 * size <= d1.rect.y0 <= base - 0.5 * size):
+                    continue
+                d2 = min((s for o in lines if o is not host for s in o.spans if extension_font(s.font)
+                          and s.rect.x0 >= d1.rect.x1 - 0.5 and abs(s.rect.y0 - d1.rect.y0) <= 0.25 * size
+                          and abs(s.rect.h - d1.rect.h) <= 0.25 * size), key=lambda s: s.rect.x0, default=None)
+                if d2 is None:
+                    continue
+                # (as far under the baseline as its top is over it: the matrix is centred on the axis)
+                box = Rect(d1.rect.x0, d1.rect.y0, d2.rect.x1, 2 * base - d1.rect.y0)
+                if any(min(s.rect.x1, box.x1) - max(s.rect.x0, box.x0) > 0.5 for s in host.spans):
+                    continue  # (the line's own words run through it)
+                members = [o for o in lines if o is not host and all(box.contains_rect(s.rect, tol=0.5) for s in o.spans)]
+                held = [s for o in members for s in o.spans]
+                if not any(d1 is s for s in held) or not any(d2 is s for s in held):
+                    continue  # (a delimiter's line runs out of the box)
+                rows = [s for s in held if not extension_font(s.font) and s.text.strip()]
+                if not (any(s.baseline <= base - 0.3 * size for s in rows) and any(s.baseline >= base + 0.3 * size for s in rows)):
+                    continue
+                after = next((o for o in lines if o is not host and not any(o is m for m in members)
+                              and all(s.horizontal for s in o.spans) and abs(o.baseline - base) <= 0.2 * size
+                              and -0.5 <= min(s.rect.x0 for s in o.spans) - d2.rect.x1 <= 1.5 * size), None)
+                around = host.spans + (after.spans if after is not None else [])
+                words = [w for s in around if LinesMixin.prose_word(s) for w in WORD_RE.findall(s.text) if w not in OPERATOR_NAMES]
+                if len(words) < 2:
+                    continue
+
+                def rank(s: Span) -> tuple[int, float, float]:
+                    side = 0 if s.rect.cx < d1.rect.x1 else 2 if s.rect.cx > d2.rect.x0 else 1
+                    return side, s.baseline if side == 1 else 0.0, s.rect.x0
+                before = [s for s in host.spans if s.rect.x1 <= box.x0 + 0.5]
+                rest = [s for s in host.spans if s.rect.x1 > box.x0 + 0.5]
+                line = new_line(before + sorted(held, key=rank) + sorted(rest + (after.spans if after is not None else []),
+                                                                         key=lambda s: s.rect.x0))
+                line.tab = host.tab
+                return line, members + ([after] if after is not None else [])
+        return None
 
     @staticmethod
     def join_turned_glyphs(lines: list[Line]) -> list[Line]:
