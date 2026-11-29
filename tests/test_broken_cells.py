@@ -239,3 +239,16 @@ def test_the_middle_cells_round_trip_through_the_ir():
     typed = ir_types.parse_element(t, "the table")
     assert isinstance(typed, ir_types.TableElement) and typed.middle == ((1, 1), (2, 1))
     assert ir_types.element_json(typed) == t
+
+
+def test_lines_with_words_in_every_column_stay_rows_whatever_wall_runs_over_them():
+    # 'raw | label' over 'pixels | tag' under one wall: rows of their own (a longtable's side
+    # rules overlap from row to row, one segment over two rows' baselines, test_tiny_body_deck)
+    words = [w for w in HLINE_WORDS if w[0] != "label"] + [
+        ("label", "CMSS10", BODY, 190.16, 211.37, 156.24, 167.15, 164.77),
+        ("tag", "CMSS10", BODY, 194.0, 208.0, 169.79, 180.7, 178.32)]
+    lines = [(133.93, y, 228.9, y) for y in (141.14, 155.08, 182.58, 210.08)]
+    lines += [(x, y0, x, y1) for y0, y1 in [(141.33, 154.88), (155.28, 182.38), (182.78, 209.88)] for x in WALLS]
+    t = table(words, rules(lines, []))
+    assert cells(t)[1:] == [["raw", "label"], ["pixels", "tag"], ["audio\x0bclip", "transcript"]]
+    assert middle(t) == [(3, 1)]  # (audio and clip beside one transcript: still one row)

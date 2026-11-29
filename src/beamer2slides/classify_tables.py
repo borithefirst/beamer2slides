@@ -638,6 +638,12 @@ ROW_RULE_HEIGHT_EM = 0.6
 # 0.81 of the body's 13.55; a tabular's rows are its strut apart at least), it has at most
 # HAND_BROKEN_LINES of them, and they are written with Slides' soft line break between them.
 HAND_BREAK_PITCH = 0.9
+# How far a row's wall (a `|` segment, drawn row by row) reaches over its first baseline and under
+# its last, per em: the row's strut, 0.87 em over 'raw' and 0.37 em under 'pixels' at 10.91 pt.
+# A segment starting at a baseline (a longtable's side rules, 7.97 pt pieces at a 7.12 pt pitch)
+# is no row's.
+ROW_WALL_ASCENT_EM = 0.6
+ROW_WALL_DEPTH_EM = 0.2
 HAND_BROKEN_LINES = 6
 HAND_BREAK = chr(11)  # (emit_metrics.SOFT_BREAK: a line break inside a paragraph)
 # How far a loose line's word spaces may differ (TableRows.loose_line): TeX stretches every space
@@ -1386,7 +1392,10 @@ class TableCells:
         or a merge within the rows (\\makecell's neighbours, centred on its lines). None when
         a merge runs past the rows, a column holds two entries, the last line holds anything
         but a broken cell's line, a line is a wrapped cell's or holds an icon (a picture over
-        its hole: `icon_cell`), or no column is broken."""
+        its hole: `icon_cell`), or no column is broken - or every column is: rows with words
+        in every column on every line are rows of their own, whatever is drawn beside them (a
+        longtable's '1 | Алжир | ...' over '2 | Ангола | ...', its side rules' 7.97 pt segments
+        overlapping at a 7.12 pt pitch, one of them over both baselines)."""
         rows = range(g, h + 1)
         n_cols = len(self.placed)
         merged = {(m["row"], m["col"]) for m in self.merges}
@@ -1404,7 +1413,7 @@ class TableCells:
                 entries.append((held[0], c))
             elif held:
                 return None
-        if not broken or any(r == h for r, _ in entries) or \
+        if not broken or len(broken) == n_cols or any(r == h for r, _ in entries) or \
                 any(len(self.cell_lines[r][c]) > 1 for r in rows for c in range(n_cols)) or \
                 any(cell_icon(s) for r in rows for c in broken for s in self.cells[r][c]):
             return None
@@ -1423,9 +1432,11 @@ class TableCells:
 
         Only on evidence that the lines are one row's, never across a rule between them (a
         \\multirow{2}{*}{CNN} beside ImageNet over CIFAR is two rows set alike):
-        - a vertical rule's segment runs over their baselines and no other row's: a tabular
-          draws its `|` row by row (144.75-171.85 over 'Column' and 'families' where every other
-          row's segment is 13.55 pt; 155.28-182.38 over 'raw' and 'pixels'). Not shading, which
+        - a vertical rule's segment runs over their lines, from over the first one's letters to
+          under the last one's (`ROW_WALL_ASCENT_EM`, `ROW_WALL_DEPTH_EM`), and over no other
+          row's baseline: a tabular draws its `|` row by row (144.75-171.85 over 'Column' and
+          'families' where every other row's segment is 13.55 pt; 155.28-182.38 over 'raw' and
+          'pixels', from 0.87 em over raw's baseline to 0.37 em under pixels'). Not shading, which
           a panel behind the table or a \\cellcolor over a \\multirow spreads over two rows too;
         - or each line stands closer to the next than any other two rows of the table do without
           a rule between (`HAND_BREAK_PITCH`): a row is at least the table's strut tall, and
@@ -1446,8 +1457,8 @@ class TableCells:
 
         unruled = {r: base[r + 1] - base[r] for r in range(n - 1) if not ruled(r)}
 
-        def drawn_once(rect: Rect, g: int, h: int) -> bool:
-            return rect.y0 < base[g] and rect.y1 > base[h] and \
+        def drawn_once(rect: Rect, g: int, h: int) -> bool:  # (from over the first line's letters to under the last's)
+            return rect.y0 < base[g] - ROW_WALL_ASCENT_EM * size and rect.y1 > base[h] + ROW_WALL_DEPTH_EM * size and \
                 not any(rect.y0 < base[k] < rect.y1 for k in range(n) if not g <= k <= h)
 
         def evidence(g: int, h: int) -> bool:
