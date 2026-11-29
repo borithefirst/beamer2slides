@@ -107,6 +107,17 @@ parsing the content, so other pages are parsed once), and only where the parser'
 PDFium's one for one (else PDFium's answers stand). `extract` reads a pattern fill as a shading on
 whole points of what its clip lets show (`_pattern_pieces`), as PDFium reports pdfTeX's `sh`.
 
+What a **transparency group** does to its contents is theirs too: a drawing's `fill_opacity` and
+`stroke_opacity` are multiplied by the constant alpha (/ca) of every transparency-group form it is
+drawn in, its `soft_mask` is set where one of them has a soft mask or a blend mode, and a
+character's `alpha` is multiplied alike. A group's contents start without the caller's alpha, soft
+mask and blend (CPDF_ContentParser), and Ghostscript and cairo set beamer's shadow mask on the form
+around the rectangle (pdfTeX on the path itself): it read as an opaque black cover over the block's
+title. A form without a group hands its state on as it is parsed, so it is not counted again, and a
+group with none of the three (pdfpages' page) changes nothing. PDFium says only that a form is
+"transparent", a mere /Group included, so on such a page `pdfium_backend` asks the pure parser as
+for patterns.
+
 The requests are batched where the pipeline would otherwise make one call per item:
 `object_bounds()` gives every object's box at once (render's eraser looks at all of them) and
 `glyph_widths` takes a list (small-caps detection asks per character).

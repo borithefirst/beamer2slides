@@ -30,7 +30,7 @@ from ..api import AXIS, PageSpace, actual_text, fill_drawing, drawn_width, image
 from ..api import MASK_FILL_SAMPLES, mask_fill, paints_its_box, width_on_ink, with_origin
 from .content import FontCache, Parser, PObj
 from .fonts import Font
-from .painted import Painted, names_patterns, painted
+from .painted import Painted, grouped_alpha, names_patterns, painted
 from .render import render_page
 from . import navigation
 from .document import PdfFile, read, write_file
@@ -269,6 +269,7 @@ class Page:
 
     def chars(self) -> list[Char]:
         objects = self.objects()
+        paints = self.painted()
         out: list[Char] = []
         color = alpha = 0
         space: tuple[int, Point] | None = None  # the last generated space's text object and origin
@@ -315,6 +316,8 @@ class Page:
             if obj is not None:  # FPDFText_GetFillColor; without an object, the colour before it
                 color = (obj.fill if obj.fill is not None else 0) & 0xFFFFFF
                 alpha = _alpha255(obj.fill_alpha)
+                if oid != NO_OBJECT:
+                    alpha = grouped_alpha(alpha, paints[oid])
             box = char_box(ox, oy, ux, uy, advance, size, ascent, descent)
             drawn = Char(c=text, font=name, size=size, color=color, alpha=alpha, origin=(ox, oy), box=box,
                          dir=(ux, uy), obj=oid, font_id=font_id, advance=advance, synthetic=False,
@@ -416,8 +419,9 @@ class Page:
                     items, rect = path
                     opacity = _alpha255(o.fill_alpha) / 255 if o.fill is not None else 1.0
                     out.append(fill_drawing(items=items, rect=rect, even_odd=o.fill_type == 1, fill=_rgb(o.fill),
-                                            pattern=paint.fill_pattern, fill_opacity=opacity, obj=po.id,
-                                            soft_mask=opacity == 1.0 and o.has_transparency))
+                                            pattern=paint.fill_pattern, fill_opacity=opacity * paint.group_alpha,
+                                            obj=po.id,
+                                            soft_mask=opacity == 1.0 and o.has_transparency or paint.group_masked))
             if o.stroked:
                 a, b, c, d, _, _ = po.matrix
                 path = trace(segments, filled=False)
@@ -425,7 +429,8 @@ class Page:
                     items, rect = path
                     scale = math.sqrt(abs(a * d - b * c))
                     add_stroke(out, items=items, rect=rect, color=_rgb(o.stroke), pattern=paint.stroke_pattern,
-                               stroke_opacity=_alpha255(o.stroke_alpha) / 255 if o.stroke is not None else 1.0,
+                               stroke_opacity=(_alpha255(o.stroke_alpha) / 255 if o.stroke is not None else 1.0)
+                               * paint.group_alpha,
                                # (PDFium keeps the dash in floats)
                                width=o.line_width * scale, dash=tuple(float32(v) * scale for v in o.dash),
                                dash_phase=float32(o.dash_phase) * scale, cap=line_cap(o.line_cap), obj=po.id)

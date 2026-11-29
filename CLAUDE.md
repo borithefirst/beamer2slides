@@ -86,7 +86,9 @@ decorations) is a picture, or baked into a per-slide background picture.
   What PDFium's API does not say of a path's paint (a Pattern colour space: Ghostscript's pgf
   shadings read white) the pure parser answers for both backends (`pure.painted`; on pdfium only a
   page whose resources name a /Pattern, `names_patterns`): drawing `fill_pattern`/`stroke_pattern`,
-  colour None, read by extract as a shading on whole points (`_pattern_pieces`), no cover.
+  colour None, read by extract as a shading on whole points (`_pattern_pieces`), no cover; and a
+  transparency group form's /ca, soft mask, blend (Ghostscript's and cairo's block shadow) passed to
+  its contents' opacities, `soft_mask` and chars' alpha (a mere /Group, pdfpages', changes nothing).
   **PDFium is not thread-safe**: every PDF read stays on the main thread. `pdf.Document` opens a
   file whose widgets a printed page shows (Print set, Hidden/NoView not) rewritten with their
   normal appearances drawn after the page's own objects (`pdf/printed.py`, `as_printed`, every
@@ -231,7 +233,7 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   5 of 9 samples) is dropped at extract (`extract.Visibility`, `PageObject.clip`, raw `hidden_text`).
   A drawing's and a span's box is what its clip's box lets show, a drawing it leaves nothing of
   dropped (`extract._drawing`, `api.clip_cuts`); a cut drawing is raw `clipped` (its path still
-  where it goes): no panel, plain rectangle or diagram node (refusal `clipped`), its points
+  where it goes): no panel (a soft-masked one is: cairo's shadow), plain rectangle or diagram node (refusal `clipped`), its points
   outside meet no words (`path_points`): a \clip's fill was a panel past the page over a list.
   Side-by-side text is split only with evidence (`gutter`: `GUTTER_PROSE_EM` plus an edge aligned
   on another line; `column_edge`; asked from `GUTTER_ASK_EM` between prose words, abutting

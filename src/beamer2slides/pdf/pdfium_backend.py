@@ -26,7 +26,7 @@ from .api import (AXIS, COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_FORM, OBJ_IMAGE,
                   dropped_stroke, fill_drawing, font_metrics, drawn_width, glyph_texts, actual_text, with_origin, width_on_ink,
                   MASK_FILL_SAMPLES, mask_fill, paints_its_box, join_surrogates, joins, line_cap, mul,
                   image_digest, pixel_bounds, render_matrix, stretch_across, trace, transform_box)
-from .pure.painted import PLAIN, Painted
+from .pure.painted import PLAIN, Painted, grouped_alpha
 
 if TYPE_CHECKING:
     from ctypes import _Pointer
@@ -366,6 +366,8 @@ class Page:
         m = R.FS_MATRIX()
         r, g, b, a = (ctypes.c_uint() for _ in range(4))
         tl, tr, tb, tt = (ctypes.c_double() for _ in range(4))
+        paints = self._painting()
+        alpha = 0
         out: list[Char] = []
         space: tuple[int, Point] | None = None  # the last generated space's text object and origin
         last_loose: Box = (0.0, 0.0, 0.0, 0.0)  # out[-1]'s loose box, PDF user space (with its merged chars')
@@ -432,7 +434,9 @@ class Page:
             R.FPDFText_GetFillColor(tp, i, r, g, b, a)
             color = (r.value << 16) | (g.value << 8) | b.value
             box = char_box(ox, oy, ux, uy, advance, size, ascent, descent)
-            drawn = Char(c=text, font=name, size=size, color=color, alpha=a.value, origin=(ox, oy), box=box,
+            if obj:  # (as its transparency groups show it: `pure.painted.grouped_alpha`)
+                alpha = grouped_alpha(a.value, paints[oid]) if oid != NO_OBJECT else a.value
+            drawn = Char(c=text, font=name, size=size, color=color, alpha=alpha, origin=(ox, oy), box=box,
                          dir=(ux, uy), obj=oid, font_id=info.font_id, advance=advance, synthetic=False,
                          ascent=ascent, descent=descent, exact_advance=exact, ink=ink)
             if space is not None and info.stroke and space[0] == _addr(obj):
@@ -532,15 +536,19 @@ class Page:
     def _painting(self) -> list[Painted]:
         """How each object paints where PDFium's API does not say (`pure.painted`), by id, from
         the pure parser's objects: PDFium's one for one, which they are on every test page. Asked
-        only of a page whose resources can paint a pattern (`names_patterns`, read without its
-        content), so most pages are parsed once; PLAIN for each object where the parser does not
-        read the file or names other objects than PDFium (PDFium's answers then stand alone)."""
+        only of a page with a form PDFium calls transparent (a transparency group, a soft mask, an
+        alpha or a blend mode: which, it does not say) or whose resources can paint a pattern
+        (`names_patterns`, read without its content), so most pages are parsed once; PLAIN for
+        each object where the parser does not read the file or names other objects than PDFium
+        (PDFium's answers then stand alone)."""
         if self._paint is None:
             objects = self.objects()
             self._paint = [PLAIN] * len(objects)
+            grouped = any(po.type == OBJ_FORM and R.FPDFPageObj_HasTransparency(self._handles[po.id])
+                          for po in objects)
             try:
                 pure = self.doc.pure_page(self.index)
-                if pure is not None and pure.names_patterns():
+                if pure is not None and (grouped or pure.names_patterns()):
                     paint = pure.painted()
                     if [po.type for po in pure.objects()] == [po.type for po in objects]:
                         self._paint = paint
@@ -574,9 +582,10 @@ class Page:
                     out.append(fill_drawing(
                         items=items, rect=rect, even_odd=fillmode.value == 1,
                         fill=(fill[0] / 255, fill[1] / 255, fill[2] / 255) if fill is not None else None,
-                        pattern=paint.fill_pattern, fill_opacity=opacity, obj=po.id,
-                        # transparency without alpha: a soft mask (or a blend mode)
-                        soft_mask=opacity == 1.0 and bool(R.FPDFPageObj_HasTransparency(handle))))
+                        pattern=paint.fill_pattern, fill_opacity=opacity * paint.group_alpha, obj=po.id,
+                        # transparency without alpha: a soft mask (or a blend mode), its own or a group's
+                        soft_mask=opacity == 1.0 and bool(R.FPDFPageObj_HasTransparency(handle))
+                        or paint.group_masked))
             if stroke.value:
                 color = _rgba(R.FPDFPageObj_GetStrokeColor, handle)
                 width = ctypes.c_float()
@@ -590,7 +599,7 @@ class Page:
                     add_stroke(out, items=items, rect=rect,
                                color=(color[0] / 255, color[1] / 255, color[2] / 255) if color is not None else None,
                                pattern=paint.stroke_pattern,
-                               stroke_opacity=color[3] / 255 if color is not None else 1.0,
+                               stroke_opacity=(color[3] / 255 if color is not None else 1.0) * paint.group_alpha,
                                width=width.value * scale, dash=tuple(v * scale for v in dash),
                                dash_phase=phase * scale, cap=line_cap(R.FPDFPageObj_GetLineCap(handle)), obj=po.id)
         return out

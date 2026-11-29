@@ -1801,16 +1801,25 @@ def _pattern_pieces(drawings: list[Drawing], clips: Mapping[int, Box | None]) ->
     return out
 
 
-def _shadow_pieces(drawings: list[Drawing]) -> list[tuple[int, int, int, int]]:
+def _shadow_pieces(drawings: list[Drawing], clips: Mapping[int, Box | None]) -> list[tuple[int, int, int, int]]:
     """Beamer's block shadows: a black rectangle under a soft mask whose shadings fade its
     edges, offset right and down from the panel painted over it. The mask contents are not
     page objects, so the visible parts of the shadow (right of and below the panel) are
-    reported as shading pieces on whole points, as the shadings themselves would be."""
+    reported as shading pieces on whole points, as the shadings themselves would be. The
+    rectangle is what its clip lets show of it: cairo (pdftocairo -pdf) writes it on whole
+    points, [11, 115, 360, 149], clipped to pdfTeX's [11.37, 115.96, 359.28, 148.67], 3.99 pt
+    right of and below the panel."""
     pieces: list[tuple[int, int, int, int]] = []
     for i, m in enumerate(drawings):
         if not m.get("soft_mask") or m["type"] != "f":
             continue
-        mx0, my0, mx1, my1 = m["rect"]
+        shown: Box | None = m["rect"]
+        clip = clips.get(m["object"])
+        if clip is not None and clip_cuts(m["rect"], clip):
+            shown = clipped_box(m["rect"], clip)
+        if shown is None:
+            continue
+        mx0, my0, mx1, my1 = shown
         for p in drawings[i + 1:]:
             if p["type"] not in ("f", "fs") or p.get("soft_mask") or _opacity(p.get("fill_opacity")) < 1.0:
                 continue
@@ -2206,7 +2215,7 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
                      info["digest"])
               for i, info in enumerate(page.images())]
     images += [_image(f"p{n}i{len(images) + i}", b, [b[2] - b[0], b[3] - b[1]], None, "")
-               for i, b in enumerate(_shadow_pieces(page_drawings))]
+               for i, b in enumerate(_shadow_pieces(page_drawings, visibility.clips))]
     images += [_image(f"p{n}i{len(images) + i}", b, [b[2] - b[0], b[3] - b[1]], marks.get(d["object"]), "")
                for i, (d, b) in enumerate(_pattern_pieces(page_drawings, visibility.clips))]
 
