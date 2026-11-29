@@ -119,7 +119,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   `classify_text.body_size`: a diagram page's letters are mostly its title's; a title is 1.15x
   the body, or a size step, 1.05x, as the largest words of a full-width bar at the page top,
   `in_title_bar`: metropolis at 11pt). Hanging labels are `label<TAB>text` (labels of one width
-  start together like prose: they hang as numbers, codes or in a look their text lacks, `set_apart`).
+  start together like prose: they hang as numbers, codes or in a look their text lacks, `set_apart`);
+  a description label too wide for its column (no tab) is in its list's box (`over_wide_label`).
   RTL (Hebrew/Arabic) is turned into logical order (`bidi.py`) and written `RIGHT_TO_LEFT` with
   mirrored alignment: a line is read whole (`classify.read_lines`, `bidi.logical_line`: the logical
   text whose UAX#9 display is the page, LRM/RLM where needed, the page's direction for mixed
@@ -145,7 +146,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   over a box join no box (`joins_box`, `printed_over`); a lone line starting where its neighbours
   (a bulleted one's: its siblings anywhere; a bulleted line by a list's lines, never page-centred,
   `LIST_NEIGHBOUR_EM`) start is left-aligned (`single_line_align`), a lone line flush with a right-aligned paragraph, or with a lone unbulleted line starting
-  elsewhere (`FLUSH_RIGHT`), beside it right-aligned;
+  elsewhere (`FLUSH_RIGHT`), beside it right-aligned, one centred on the picture straight above
+  it centred, no \hfill piece (`centred_under_figure`: names under photos in minipages);
   lines broken by hand never join (`hand_broken`; beside other content a column is measured by
   its mates, `column_mates`; two lines ending together are a measure only with several words and
   no longer known line; a lettered 'label' set off by a word space is a word, `label_is_word`;

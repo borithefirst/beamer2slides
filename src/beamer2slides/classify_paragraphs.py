@@ -40,6 +40,13 @@ TRAILING_PUNCT = re.compile(r"(?<=\w)[,.;:!?)\]]+\s*$")
 # one list (`single_line_align`): an item's pitch, itemsep and a level's change.
 LIST_NEIGHBOUR_EM = 2.5
 FLUSH_RIGHT = 0.5  # pt: lone lines ending this near a line beside them end with it (`single_line_align`)
+# A caption centred under a picture (`centred_under_figure`): its middle within this many pt of
+# the picture's (\centering puts it 0.01 pt off), standing at most this many em of its size under
+# the picture or the caption line above it (a name 0.46 em under its photo, a \small role 0.34 em
+# under the name).
+CAPTION_CENTRED = 1.0
+CAPTION_STEP_EM = 1.5
+CAPTION_PICTURE_EM = 2.0  # a picture is this many em of its caption's size tall or more (an icon over its label is not)
 # A listing's lines follow at its own pitch (`at_listing_pitch`), as far as this many em of its
 # glyphs apart: a scaled mono face on the text's baselines (beramono scaled=0.8, 1.55 em;
 # fontspec Scale, 1.68 em). Its steps agree to this many pt (TeX's \baselineskip, rounded).
@@ -116,6 +123,36 @@ class ScriptStart:
 
 
 @functools.cache
+def over_wide_label(line: Line, item: Line) -> bool:
+    """Is `line` an item of `item`'s description list whose label is too wide for its label
+    column? Beamer sets such a label from the column's left edge at its natural width, its text
+    \\labelsep after it, with nothing at the tab: the line has no tab. Its label starts at or left
+    of `item`'s, ends past where `item`'s ends, is set like `item`'s label and its text like
+    `item`'s text - set unlike the label, so where the line's look changes is where TeX's label
+    ended - and the two stand `item`'s \\labelsep apart (within 0.1 em: a word space is 0.33 em).
+    'Very long label here' among 'API' and 'CLI' (labels ending at 85.03, their text at 90.48,
+    5.45 pt on) starts at 28.35, ends at 118.31 and its text follows 5.46 pt on; it was a box of
+    its own between theirs, the list in three (lists hunt, l3_struct p7)."""
+    tab = item.tab
+    if line.tab is not None or tab is None or line.bullet is not None or abs(line.size - item.size) > 0.5:
+        return False
+    words = [s for s in item.spans if s.text.strip()]
+    label = [s for s in words if s.rect.x1 <= tab.rect.x0 + 0.5]
+    text = [s for s in words if s.rect.x0 >= tab.rect.x0 - 0.5]
+    label_looks = {(s.font, s.color) for s in label}
+    text_looks = {(s.font, s.color) for s in text}
+    if not label or not text or label_looks & text_looks:
+        return False
+    spans = [s for s in line.spans if s.text.strip()]
+    k = next((i for i, s in enumerate(spans) if (s.font, s.color) not in label_looks), 0)
+    if k == 0 or (spans[k].font, spans[k].color) not in text_looks:
+        return False
+    end = max(s.rect.x1 for s in label)
+    sep = spans[k].rect.x0 - spans[k - 1].rect.x1
+    return spans[0].rect.x0 <= min(s.rect.x0 for s in label) + 0.6 and spans[k - 1].rect.x1 > end + 0.6 \
+        and abs(sep - (tab.rect.x0 - end)) <= 0.1 * line.size
+
+
 def slides_fonts() -> FontMapper:
     return FontMapper()
 
@@ -294,6 +331,40 @@ class ParagraphsMixin(LinesMixin):
         return len(ta) == 1 and len(tb) == 1 and ta != tb and \
             all(t is not None and t.startswith("#page=") for t in ta | tb)
 
+    def centred_under_figure(self, line: Line) -> bool:
+        """Is `line`, no item, a caption centred under the figure region straight above it (a
+        name under a photo, \\centering in a column's minipage)? The region is the nearest one
+        above it across its width, with only lines centred on it as well between them (the
+        name over its role), each within CAPTION_STEP_EM of its size under the one above; the
+        region is a picture, CAPTION_PICTURE_EM of the line's size tall or more (no footnote
+        rule, list ball or navigation symbol: a footnote 1 pt off the middle of the rule over
+        it, 'Then:' 0.8 pt off an enumerate ball's, a frame counter under beamer's navigation
+        symbols were all centred); the line's middle is the region's within CAPTION_CENTRED, and
+        its width is not the region's (a line as wide as its picture is centred on it whatever
+        its alignment). Three photos
+        in \\hfill-separated minipages, each with a name and a \\small role centred under it
+        (figures hunt, captions.tex): 'Ana Ruiz' 74.24 under a picture centred at 74.25, and
+        the other two 0.01 off theirs; only the middle one is centred on the page, so the names
+        came out left, centred and right, and the third was the left column's \\hfill piece."""
+        if line.bullet is not None:
+            return False
+        r = line.rect
+        above = [g for g in self.regions if g.y1 <= r.y0 + 0.5 and g.x0 < r.x1 and r.x0 < g.x1]
+        if not above:
+            return False
+        region = max(above, key=lambda g: g.y1)
+        if region.h < CAPTION_PICTURE_EM * line.size or abs(r.cx - region.cx) > CAPTION_CENTRED \
+                or abs(r.w - region.w) <= 2 * CAPTION_CENTRED:
+            return False
+        between = sorted((l.rect for l in self.all_lines if l is not line and l.content
+                          and l.rect.y0 >= region.y1 - 0.5 and l.rect.y1 <= r.y0 + 0.5
+                          and l.rect.x0 < region.x1 and region.x0 < l.rect.x1), key=lambda b: b.y0)
+        if any(abs(b.cx - region.cx) > CAPTION_CENTRED for b in between):
+            return False
+        bottoms = [region.y1] + [b.y1 for b in between]
+        tops = [b.y0 for b in between] + [r.y0]
+        return all(top - bottom <= CAPTION_STEP_EM * line.size for bottom, top in zip(bottoms, tops))
+
     def find_hfill_pieces(self, lines: list[Line]) -> None:
         """`hfill_pieces`: id of a line -> the piece an \\hfill pushed to the right end of its row
         (an example's source, an item's reference, an attribution), and `hfill_hosts` the other
@@ -326,7 +397,12 @@ class ParagraphsMixin(LinesMixin):
             pieces = [b for b in native if b is not a and not b.bullet and abs(b.baseline - a.baseline) <= 0.25 * a.size
                       and abs(b.size - a.size) <= 1 and b.x0 >= a.x1 + a.size
                       and any(abs(b.x1 - r) <= 2 and b.rect.w <= most for r, most in rights)
-                      and self.panel_of(b.rect) == panel and not column_start(b)]
+                      and self.panel_of(b.rect) == panel and not column_start(b)
+                      # (a caption centred under its picture is its column's: three photos' names
+                      # in \hfill-separated minipages mirror each other about the page's middle,
+                      # and the third, 'Chen Wei' ending at 310.61, was taken for the piece of the
+                      # first, 'Ana Ruiz' from 53.36 - where a quotation's measure would end)
+                      and not self.centred_under_figure(b)]
             if pieces and id(a) not in self.hfill_hosts:
                 piece = min(pieces, key=lambda b: b.x0)
                 self.hfill_pieces[id(a)] = piece
@@ -610,7 +686,8 @@ class ParagraphsMixin(LinesMixin):
         return False
 
     def single_line_align(self, line: Line, margin: float, neighbours: list[Paragraph]) -> Align:
-        """A line alone is centred when it is centred on the page, right-aligned when it ends at
+        """A line alone is centred when it is centred on the page or under the picture above it
+        (`centred_under_figure`), right-aligned when it ends at
         the right margin - unless it starts where text next to it starts (the other items of
         its list, the block title above it, the column it is in): then it is left-aligned and
         its centre or end is a coincidence of its length (a centred item puts its bullet
@@ -662,7 +739,7 @@ class ParagraphsMixin(LinesMixin):
                and abs(l.x1 - line.x1) <= FLUSH_RIGHT and abs(l.x0 - line.x0) > line.size
                for p in neighbours if p.first is not line for l in p.lines):
             return "right"
-        if abs(line.rect.cx - self.W / 2) <= 2 and line.x0 > 0.12 * self.W:
+        if abs(line.rect.cx - self.W / 2) <= 2 and line.x0 > 0.12 * self.W or self.centred_under_figure(line):
             return "center"
         if abs(line.x1 - (self.W - margin)) <= 2 and line.x0 > self.W / 2:
             return "right"
@@ -730,6 +807,11 @@ class ParagraphsMixin(LinesMixin):
                 par.align = self.single_line_align(par.first, margin, paragraphs)
                 if id(par.first) in self.hfill_hosts:
                     par.align = "right"  # pushed to the measure's end by an \hfill
+            elif par.align == "left" and all(self.centred_under_figure(l) for l in par.lines):
+                # (a name broken under its photo, 'Dr. Carol' over 'Whitfield', starting and
+                # ending within 0.3 pt of each other, read as left: centred like the role under
+                # it, or the role a box of its own - layout hunt, team.tex)
+                par.align = "center"
             par.justified = self.is_justified(par)
             if any(l.reason == "math" for l in par.lines):
                 par.reason = "math"
@@ -828,6 +910,9 @@ class ParagraphsMixin(LinesMixin):
                                                         for p in box if p.first.tab is not None)
             # (a number of more digits, right-aligned with the list's: numbers_flush)
             flush = any(numbers_flush(p.bullet, par.bullet) for p in box)
+            # (or the item of a label too wide for the list's label column, which starts left of
+            # the column, beside the list's tabbed items: `over_wide_label`)
+            tabbed = tabbed or any(over_wide_label(par.first, p.first) or over_wide_label(p.first, par.first) for p in box)
             if not tabbed and not flush and not (box_rect.x0 - 1.5 <= x <= max(p.x0 for p in box) + 2 * par.size):
                 return False
             if not (par.rect.x0 < box_rect.x1 and box_rect.x0 < par.rect.x1):

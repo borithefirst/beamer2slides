@@ -4406,7 +4406,8 @@ arrowheads, a fraction picture over a word.
   least 0.3 em: LM 0.333, Cambria 0.22) between digits becomes NBSP (`thin_span`); explicit line-end
   hyphens stay; block titles, quotes as titles, footnotes, nested enumerate and ⋆ bullets.
   Description labels sit 0.5 em (`\labelsep`) from their text. Open: labels wider than the label
-  column (a first-line tab Slides can't place), extract's JOIN_GAP 0.15 em eats 0.13-0.14 em word
+  column (a first-line tab Slides can't place; such an item is written untabbed, in its list's
+  box since `over_wide_label`: lists hunt l3_struct p7 was three boxes), extract's JOIN_GAP 0.15 em eats 0.13-0.14 em word
   spaces ('18 mo', pinyin), the other GLYPH_SHAPES glyphs as labels.
 - **J, frames and code** (`tests/decks/28_frames_code.tex`, `tests/test_frames_code.py`, 11):
   `frame_of` makes a fully framed box's rules its outline (`\fcolorbox`, tcolorbox, listings
