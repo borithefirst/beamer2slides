@@ -10,8 +10,8 @@ from .classify_model import (
     ACCENTS, SMALL_IMAGE_PT, Fraction, Line, Rect, Span, cluster_rects, extension_font, overlap, reads_rtl, union_all,
 )
 from .classify_text import (
-    BULLET_GLYPHS, COMPOSED, DISPLAY_WORD_SHARE, ENUM_RE, EQ_NUMBER_RE, LABEL_SEP_EM, MATH_OPERATORS, OPERATOR_NAMES,
-    NEGATION, WORD_RE, accent_beside, bullet_shape, footnote_mark, is_code, label_of, long_arrow_groups, math_content,
+    BULLET_GLYPHS, COMPOSED, DISPLAY_WORD_SHARE, ENUM_RE, ENUM_SEP_EM, EQ_NUMBER_RE, LABEL_SEP_EM, MATH_OPERATORS,
+    OPERATOR_NAMES, NEGATION, WORD_RE, accent_beside, bullet_shape, footnote_mark, is_code, label_of, long_arrow_groups, math_content,
     prose_share, script_of, unmeasured_symbols,
 )
 from .classify_figures import FiguresMixin
@@ -33,11 +33,6 @@ CAPTION_RE = re.compile(r"^\S+\.?(\s+[\dIVXivx]+(\.\d+)*)?\s*[:.](\s|$)")
 RELATIONS = set("=<>≤≥≈≠≡∼≃≅∝⇒⇔→")
 # A tick label that is a number, or several touching ("1,0001,0501,100"; "10%", "−0.5").
 TICK_NUMBER_RE = re.compile(r"[-−+]?\d[\d.,−%]*")
-# The least gap after a list number or letter ("3.", "b)") that is \labelsep (0.5 em: 0.501
-# measured after beamer's enumerate labels) rather than a word space: 0.333 em after "3.~", and
-# TeX's space after a sentence's stop 0.445 em ("12. Juni 2027"). A German date opening a line,
-# \date{3.~März 2027} or babel's \today "28. November 2026", became a numbered item.
-ENUM_SEP_EM = 0.47
 # \labelsep is a length of the body's size, not the item's (5.45 pt: 0.46 em of a \large item,
 # 0.38 em of a \Large one), so above the body ENUM_SEP_EM counts in body ems; but always more
 # than a word space of the line itself (CM's 0.333 em, a date's 0.331 measured): a title page's

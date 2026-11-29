@@ -1379,6 +1379,11 @@ BULLET_GLYPHS = set("▶►▸‣•◦▪■□○●★⋆✓∗–")
 ENUM_RE = re.compile(r"^(\(?\d{1,2}[.)]|\(?[a-z][.)]|\([a-z]\)|\(?[ivx]{1,4}[.)])$")
 
 LABEL_SEP_EM = 0.4  # gap after a description label (beamer: 0.5 em; word spaces are about 0.33 em)
+# The least gap after a list number, letter or label ("3.", "b)") that is \labelsep (0.5 em: 0.501
+# measured after beamer's enumerate labels) rather than a word space: 0.333 em after "3.~", and
+# TeX's space after a sentence's stop 0.445 em ("12. Juni 2027"). A German date opening a line,
+# \date{3.~März 2027} or babel's \today "28. November 2026", became a numbered item.
+ENUM_SEP_EM = 0.47
 SPOKEN_GAP_EM = 0.15  # spans this far apart read with a space between (word spaces are about 0.33 em)
 HOLE_AT_LINE_START = 1.0  # pt: a hole starting this near its line's left edge opens the line
 

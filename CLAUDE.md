@@ -121,7 +121,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   `classify_text.body_size`: a diagram page's letters are mostly its title's; a title is 1.15x
   the body, or a size step, 1.05x, as the largest words of a full-width bar at the page top,
   `in_title_bar`: metropolis at 11pt). Hanging labels are `label<TAB>text` (labels of one width
-  start together like prose: they hang as numbers, codes or in a look their text lacks, `set_apart`);
+  start together like prose: they hang as numbers, codes or in a look their text lacks, set off
+  by \labelsep, not a colon's space, `set_apart`; never a run-in heading wrapping back under itself);
   a description label too wide for its column (no tab) is in its list's box (`over_wide_label`).
   RTL (Hebrew/Arabic) is turned into logical order (`bidi.py`) and written `RIGHT_TO_LEFT` with
   mirrored alignment: a line is read whole (`classify.read_lines`, `bidi.logical_line`: the logical

@@ -9,8 +9,8 @@ from . import bidi
 from .classify_graphics import GraphicsMixin
 from .classify_model import Line, PageLink, Rect, Span, extension_font, new_line, new_span
 from .classify_text import (
-    BULLET_GLYPHS, DISPLAY_WORD_SHARE, ENUM_RE, LABEL_SEP_EM, MATH_OPERATORS, OPERATOR_NAMES, WORD_RE, compose_accents,
-    is_code, is_mono, prose_share, type3_symbol, type3_text_page,
+    BULLET_GLYPHS, DISPLAY_WORD_SHARE, ENUM_RE, ENUM_SEP_EM, LABEL_SEP_EM, MATH_OPERATORS, OPERATOR_NAMES, WORD_RE,
+    compose_accents, is_code, is_mono, prose_share, type3_symbol, type3_text_page,
 )
 from .fonts import font_info
 
@@ -1005,9 +1005,14 @@ class LinesMixin(GraphicsMixin):
             words, talks-4); equally wide ones start together, and the pairing skipped them, each
             wrapped item two boxes. Ragged prose whose word edges line up is one look throughout.
             A label of no letter or digit is no word: a glyph is a bullet's or a picture's (lualatex's
-            unread MSAM ▶ came as U+FFFD, an align*'s ⇐⇒ is a hole)."""
+            unread MSAM ▶ came as U+FFFD, an align*'s ⇐⇒ is a hole). The gap is \\labelsep (0.50 em
+            after \\item[RQ1]), not TeX's space after a colon or a stop (0.445 em): a run-in
+            \\textbf{Step 1:} or \\alert{Note.} opening lines of prose is in a look its text lacks
+            too, and its lines took a tab."""
             label = line.spans[:k]
             if not any(ch.isalnum() for s in label for ch in s.text):
+                return False
+            if line.spans[k].rect.x0 - label[-1].rect.x1 < ENUM_SEP_EM * line.size:
                 return False
             if len(label) == 1 and CODE_LABEL_RE.match(label[0].text.strip()):
                 return True
@@ -1029,6 +1034,8 @@ class LinesMixin(GraphicsMixin):
                 not (NUMBERING_RE.match(a.spans[0].text.strip()) and NUMBERING_RE.match(b.spans[0].text.strip()))
             if together and not any(set_apart(a, ka) for ka in splits(a)):
                 continue
+            if together and k == 2 and abs(out[i + 1].rect.x0 - a.spans[0].rect.x0) <= 0.6:
+                continue  # a's words wrap back under its label: a run-in heading, no hanging label
             if abs(a.rect.cx - b.rect.cx) <= 0.6:
                 continue  # centred lines (a quote): word edges line up only by chance
             sa, sb = splits(a), splits(b)
