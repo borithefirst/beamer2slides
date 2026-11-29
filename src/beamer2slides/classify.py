@@ -468,21 +468,28 @@ def promote_theme_text(slides: list[ir.Slide]) -> list[ir.ThemeText]:
     """Theme text (header/footer lines) identical in content and position on every slide
     - author, short title, institute, date - becomes text on the slide layouts, edited once
     for the whole deck. Slide numbers and section navigation differ per slide and stay put.
-    A deck of one slide shares nothing with another, but its frame counter is still its footer
-    text: a \\footnotesize "1 / 1" that was body text (`frame_counter`) went into the background.
-    There, with no other slide to differ from, a counter is one whose first number is the page
-    label, as `frame_counter` asks: a Madrid footline's \\date{2026} matched FRAME_COUNTER_RE."""
+    Theme text the slides share though one or more lack it whole (a [plain] frame, pages of
+    another size: `furniture_texts`) is a text box on each slide that has it, as a frame counter
+    is: a layout would print it on the slides without it, and left out, a Madrid deck's author,
+    title and date stayed in every background for one `[plain]` "Questions?" (plain.pdf).
+    A frame counter counts (`counting_texts`): a Madrid footline's \\date{2026} matched
+    FRAME_COUNTER_RE. A deck of one slide shares nothing with another, but its frame counter is
+    still its footer text: a \\footnotesize "1 / 1" that was body text (`frame_counter`) went
+    into the background."""
     keys = [{t["key"]: t for t in s["theme_texts"]} for s in slides]
     common = set(keys[0]).intersection(*keys[1:]) if len(slides) >= 2 else set()
     shifted = shifted_theme_texts(keys, common) if len(slides) >= 2 else set()
-    for slide, by_key in zip(slides, keys):
+    shared = furniture_texts(slides, keys, common, shifted)
+    counting = counting_texts(slides, keys)
+    for slide, by_key, own in zip(slides, keys, shared):
         mine = {k for k in by_key if k in common or loose_key(k) in shifted}
         moved = {sid for k in mine for sid in by_key[k]["spans"]}
         slide["on_layout"] = sorted(moved)
         # Frame counters ("3 / 9") differ per slide: a small text box on the slide. The rest
         # of the theme then often renders identically on every slide (one shared background).
-        counters = [t for k, t in by_key.items() if k not in mine and FRAME_COUNTER_RE.match(t["key"][0])
-                    and (len(slides) >= 2 or first_number(t["key"][0]) == slide["frame"].strip())]
+        # (counters first: they keep the ids they had)
+        counters = [t for k, t in by_key.items() if k not in mine and k not in own and (slide["page"], k) in counting]
+        counters += [by_key[k] for k in sorted(own, key=lambda k: (k[2], k[1]))]
         for j, t in enumerate(counters):
             counter: ir.TextElement = {"kind": "text", "role": "footer", "bbox": t["bbox"], "panel": t["panel"],
                                        "code": t["code"], "paragraphs": t["paragraphs"], "spans": t["spans"],
@@ -511,6 +518,69 @@ LooseKey = tuple[str, int, str]
 
 def loose_key(key: tuple[str, int, int, str]) -> LooseKey:
     return (key[0], key[2], key[3])
+
+
+def furniture_texts(slides: list[ir.Slide], keys: list[dict[tuple[str, int, int, str], ir.ThemeText]],
+                    common: set[tuple[str, int, int, str]], shifted: set[LooseKey]) -> list[set[tuple[str, int, int, str]]]:
+    """Per slide, the keys of its theme texts the deck shares though not every slide has them, so
+    no layout can carry them: in the same words, colours and baseline, x within half an em (as
+    `shifted_theme_texts`), on two or more slides and at least half of those of their page size,
+    every other slide of that size holding no theme text where they stand. A [plain] frame holds
+    none (plain.pdf: Madrid's author, title and date on 3 of 4 slides, the fourth bare), nor a
+    page of the other size there (mixed.pdf: 4 pages 16:9 and 2 of 4:3, each size's footline at
+    its own baseline, 252 and 269 pt). A section navigation entry is set in another colour where
+    its section is the current one, which stands where it stands: it stays in the background.
+    Nor are glyphs with no Unicode words (epyt's footline icons read '� �', MathDesign's symbol
+    font: as text, two boxes of U+FFFD on 14 slides)."""
+    out: list[set[tuple[str, int, int, str]]] = [set() for _ in slides]
+    if len(slides) < 2:
+        return out
+    loose: dict[LooseKey, list[tuple[int, tuple[str, int, int, str]]]] = {}
+    for i, by_key in enumerate(keys):
+        for k, t in by_key.items():
+            if k not in common and loose_key(k) not in shifted and "�" not in k[0] and \
+                    not any(r["family"] == "icon" for p in t["paragraphs"] for r in p["runs"]):
+                loose.setdefault(loose_key(k), []).append((i, k))
+    for found in loose.values():
+        pages = [i for i, _ in found]
+        size = slides[pages[0]]["size"]
+        group = [i for i, s in enumerate(slides) if s["size"] == size]
+        if len(set(pages)) < len(pages) or len(pages) < 2 or 2 * len(pages) < len(group) or \
+                any(slides[i]["size"] != size for i in pages):
+            continue
+        texts = [keys[i][k] for i, k in found]
+        xs = [t["key"][1] for t in texts]
+        if max(xs) - min(xs) > 0.5 * texts[0]["paragraphs"][0]["size"]:
+            continue
+        x0, y0 = min(t["bbox"][0] for t in texts), min(t["bbox"][1] for t in texts)
+        x1, y1 = max(t["bbox"][2] for t in texts), max(t["bbox"][3] for t in texts)
+        if any(o["bbox"][0] < x1 and x0 < o["bbox"][2] and o["bbox"][1] < y1 and y0 < o["bbox"][3]
+               for i in group if i not in pages for o in keys[i].values()):
+            continue
+        for i, k in found:
+            out[i].add(k)
+    return out
+
+
+def counting_texts(slides: list[ir.Slide],
+                   keys: list[dict[tuple[str, int, int, str], ir.ThemeText]]) -> set[tuple[int, tuple[str, int, int, str]]]:
+    """(page, key) of the theme texts that are frame counters: FRAME_COUNTER_RE's words whose first
+    number is the slide's page label (beamer makes it the frame number), or, in a deck of two
+    slides or more, a number out of a total ("2 / 17": mixed_min's 4:3 page 3 says "2 / 1") or
+    one other than that of a counter-like text standing over it on another slide (a PDF whose
+    labels are no frame numbers). A Madrid footline's \\date{2026}, the same beside every
+    "1 / 4", counts nothing: it was a counter on every slide of a deck with one [plain] frame
+    (plain.pdf)."""
+    found = [(i, k, t) for i, by_key in enumerate(keys) for k, t in by_key.items() if FRAME_COUNTER_RE.match(k[0])]
+    out: set[tuple[int, tuple[str, int, int, str]]] = set()
+    for i, k, t in found:
+        number = first_number(k[0])
+        total = len(slides) >= 2 and re.search(r"\d\D+\d", k[0]) is not None
+        if number == slides[i]["frame"].strip() or total or any(
+                j != i and first_number(o[0]) != number and abs(o[2] - k[2]) <= 1
+                and u["bbox"][0] < t["bbox"][2] and t["bbox"][0] < u["bbox"][2] for j, o, u in found):
+            out.add((slides[i]["page"], k))
+    return out
 
 
 def shifted_theme_texts(keys: list[dict[tuple[str, int, int, str], ir.ThemeText]],

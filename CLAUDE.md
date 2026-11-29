@@ -582,7 +582,10 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   layouts' placeholders get the deck's title/body style, frame counters ("3 / 9", "Slide 3 of
   9", `FRAME_COUNTER_RE`) become per-slide text, a one-slide deck's too (a band line whose number is
   the page label, no non-theme words right over or under it (a table's column), `frame_counter`; a footline badge is no
-  figure for it; on one slide only a number that is the page label).
+  figure for it; a counter's number is the page label, out of a total or changes where it stands,
+  `counting_texts`: a footline \date is none); theme text on half a page size's slides or more, the
+  others holding no theme text there (a [plain] frame), is per-slide text too, never U+FFFD or
+  icons: a layout would print it there (`furniture_texts`).
   Words on different theme artwork or logo boxes are different lines (`artwork_of`; only artwork
   filling its box, `fills_its_box`: trigon's triangle's slope split ▶ from its words), small words
   on edge artwork theme text where its fill paints (`fill_paints`, raw `even_odd`); footline
