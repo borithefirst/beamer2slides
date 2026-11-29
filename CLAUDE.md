@@ -367,7 +367,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   rectangles stay pictures; elbows are written |- (a -| one from its other end); a panel under a
   stroke drawn after it stays in the background (a frame's own rules excepted). Every refusal
   names its reason (`classify_state.Refusal`, `tools/diagram_score.py`). Node presets beyond the
-  box (CAN, CLOUD, polygons, punched tape, pill; a split rectangle is stacked nodes) are
+  box (CAN, CLOUD, polygons, punched tape, pill; a split rectangle is stacked nodes; a filled
+  closed four-line box, mdframed's TikZ frame, a RECTANGLE) are
   `classify_shapes.preset_shape`, their `adjust` carried by .pptx templates; connection sites are
   Google's, measured live (its CAN has five). A curved stroke is a chain of ARC template copies
   (`curves.path_pieces`, line `sweep`): custGeom would lose its arrow heads; an arc whose turned

@@ -10,8 +10,8 @@ from typing import Literal
 
 from . import curves
 from .classify_model import (
-    ACCENTS, HOLE_PAD, PHOTO_TOUCH, PICTURE_MIN_PT, Line, Paragraph, Rect, Span, cluster_apart, cluster_rects, extension_font,
-    link_pieces, miter_reach, new_line, new_paragraph, overlap, picture_link, polygon_shape, union_all, upright_ellipse,
+    ACCENTS, HOLE_PAD, PHOTO_TOUCH, PICTURE_MIN_PT, Line, Paragraph, Rect, Span, box_outline, cluster_apart, cluster_rects,
+    extension_font, link_pieces, miter_reach, new_line, new_paragraph, overlap, picture_link, polygon_shape, union_all, upright_ellipse,
 )
 from .classify_paragraphs import ParagraphsMixin
 from .classify_shapes import (
@@ -908,6 +908,14 @@ class FiguresMixin(ParagraphsMixin):
             points = [p for _, pts in path for p in pts]
             if shape is None and max(r.w, r.h) > 6 and ops in ("llll", "lll") and "f" in d["type"] + "f":
                 shape = polygon_shape(points, r)  # decision diamonds, triangles
+            if shape is None and ops == "llll" and d["type"] == "fs" and box_outline(d, r) \
+                    and math.dist(path[0][1][0], path[-1][1][-1]) <= 0.1:
+                # A framed box written as four lines from a vertical edge (mdframed's
+                # framemethod=tikz box, 'fs llll' 306x32 pt): `re` folds only horizontal-first
+                # ones, and the box with its paragraph was refused unknown_shape, one picture.
+                # (Fill-only ones, PGF's bars and \fill boxes, keep their ways: a rule shape
+                # alone, a chart's picture.)
+                shape = "RECTANGLE"
             preset = preset_shape(path, r, "f" in d["type"]) if shape is None and max(r.w, r.h) > 6 else None
             parts = split_rectangle(path, r) if shape is None and preset is None and r.w > 3 and r.h > 3 else None
             outline_dash = dash_style(d.get("dash", []), d["width"] or 0.4) if "s" in d["type"] else None
