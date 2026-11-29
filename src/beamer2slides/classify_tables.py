@@ -219,13 +219,14 @@ class TablesMixin(PageState):
         fractions = cell_fractions(horizontal, spans, size)
         horizontal = [h for h in horizontal if not any(h.rect is f[0] for f in fractions)]
         rows.find_wrapped(horizontal)
-        items, columns = rows.chunks()
+        partial = [h for h in horizontal if h.rect.x0 > frame.x0 + 1.5 or h.rect.x1 < frame.x1 - 1.5]
+        items, columns, reach = rows.chunks(partial)
         if not columns:
             return None
         if any(f.rect.x0 < frame.x0 - 1.5 or f.rect.x1 > frame.x1 + 1.5 for f in fills):
             return None  # shading beyond the table: a coloured box around it
         bounds = column_bounds(frame, columns, vertical, fills)
-        placed = place_cells(items, bounds, rows.grid_rows())
+        placed = place_cells(items, bounds, rows.grid_rows(), reach)
         if placed is None:
             return None
         n_cols = len(columns)
@@ -1227,9 +1228,10 @@ class TableRows:
                 out.append(ch)
         return out
 
-    def chunks(self) -> tuple[list[Chunk], list[list[float]]]:
-        """The rows' chunks as (row index in grid_rows, row span, chunk), and the columns
-        [x0, x1] the chunks that span no other fall into."""
+    def chunks(self, partial: list[Rule]) -> tuple[list[Chunk], list[list[float]], dict[int, tuple[float, float]]]:
+        """The rows' chunks as (row index in grid_rows, row span, chunk), the columns [x0, x1]
+        the chunks that span no other fall into, and the reach of a head spanning by the
+        partial rule under it (`ruled_head`, by its chunk's id): the columns it covers."""
         rows, between, vertical = self.rows, self.between, self.vertical
         found = [self.chunks_of(row, i) for i, row in enumerate(rows)]
         items: list[Chunk] = []
@@ -1238,12 +1240,54 @@ class TableRows:
             for ch in self.covered_gaps_joined(found, i):
                 items.append((r - 1, 2, ch) if i in between else (r, 1, ch))
 
-        # A chunk overlapping two separate chunks of another row (\multicolumn), or crossing a
-        # vertical rule, spans several columns; columns come from the other chunks.
+        # A head over a partial rule (\multicolumn{2}{c}{IV} over \cmidrule(lr){4-5}) spans the
+        # columns the rule covers: the rule lies under its words, nearer them than the next row,
+        # its middle inside the rule, alone in its row there, and another row has two separate
+        # chunks with their middles inside the rule. Its words alone need not say so: 'IV'
+        # (8.7 pt) lay inside the extent of column (3)'s '-0.031**' and so made no merge, or, over
+        # short cells, in the gap between (3) and (4), a column of its own: six columns for a
+        # five-column tabular (hunt audit2-2). A \cmidrule{2-2} under a one-column head covers
+        # one chunk of every other row, and spans nothing. Only a head row - it and every row
+        # above it over a partial rule (a two-level head's 'All' and its 'A', 'B'): in the body,
+        # under a \midrule or an \hline, a lone value over a \cline{2-3} is a blank cell's
+        # neighbour ('Bob & & 7' merged its 7 over Mon and Tue, codereview17).
+        def middle(ch: list[Span]) -> float:
+            x0, x1 = extent(ch)
+            return (x0 + x1) / 2
+
+        def ruled_under(k: int) -> bool:
+            a, b = self.base[k], self.base[k + 1]
+            return any(a < h.rect.cy < (a + b) / 2 for h in partial)
+
+        heads = next((k for k in range(len(self.base) - 1) if not ruled_under(k)), len(self.base) - 1)
+        heads_end = self.base[heads] if self.base else 0.0
+
+        def ruled_head(item: Chunk) -> tuple[float, float] | None:
+            r, _, ch = item
+            base = max(s.baseline for s in ch)
+            below = [b for b in self.base if b > base + 0.5 * self.size]
+            if not below or base >= heads_end - 0.5 * self.size:
+                return None
+            for h in partial:
+                lo, hi = h.rect.x0, h.rect.x1
+                if not base < h.rect.cy < (base + min(below)) / 2 or not lo < middle(ch) < hi or \
+                        any(it[0] == r and it[2] is not ch and lo < middle(it[2]) < hi for it in items):
+                    continue
+                for r2 in {it[0] for it in items if it[0] != r}:
+                    inside = sorted(extent(it[2]) for it in items if it[0] == r2 and lo < middle(it[2]) < hi)
+                    if any(b[0] > a[1] for a, b in zip(inside, inside[1:])):
+                        # (2 pt in from its ends: an untrimmed \cmidrule{4-5} starts on the bound
+                        # between columns 3 and 4, and touches column 3 there)
+                        return lo + 2, hi - 2
+            return None
+
+        # A chunk overlapping two separate chunks of another row (\multicolumn), crossing a
+        # vertical rule or over a partial rule spanning columns (`ruled_head`), spans several
+        # columns; columns come from the other chunks.
         def spanning(item: Chunk) -> bool:
             r, _, ch = item
             x0, x1 = extent(ch)
-            if any(x0 + 1 < v.rect.cx < x1 - 1 for v in vertical):
+            if any(x0 + 1 < v.rect.cx < x1 - 1 for v in vertical) or ruled_head(item) is not None:
                 return True
             for r2 in {it[0] for it in items if it[0] != r}:
                 under = sorted(extent(it[2]) for it in items if it[0] == r2 and extent(it[2])[0] < x1 and x0 < extent(it[2])[1])
@@ -1296,7 +1340,8 @@ class TableRows:
                 columns[-1][1] = max(columns[-1][1], x1)
             else:
                 columns.append([x0, x1])
-        return items, columns
+        reach = {id(it[2]): r for it in wide for r in [ruled_head(it)] if r is not None}
+        return items, columns, reach
 
 
 def extent(ch: list[Span]) -> tuple[float, float]:
@@ -1780,9 +1825,11 @@ class TableCells:
                        row_lines=[row_lines[g] for g in keep], last_line=[last_line[g] for g in keep])
 
 
-def place_cells(items: list[Chunk], bounds: list[float], grid_rows: list[list[Span]]) -> TableCells | None:
-    """Each chunk (row, row span, words) in the cells its words cover, or None when a chunk
-    covers no column or two chunks the same cell."""
+def place_cells(items: list[Chunk], bounds: list[float], grid_rows: list[list[Span]],
+                reach: dict[int, tuple[float, float]]) -> TableCells | None:
+    """Each chunk (row, row span, words) in the cells its words cover, a head over a partial
+    rule those its rule covers too (`reach`, by the chunk's id: `TableRows.chunks`), or None
+    when a chunk covers no column or two chunks the same cell."""
     n_cols = len(bounds) - 1
     cells: list[list[list[Span]]] = [[[] for _ in range(n_cols)] for _ in grid_rows]
     placed: list[list[list[Span]]] = [[] for _ in range(n_cols)]
@@ -1794,7 +1841,9 @@ def place_cells(items: list[Chunk], bounds: list[float], grid_rows: list[list[Sp
     for it in items:
         r, rs, ch = it
         x0, x1 = extent(ch)
-        cols = [i for i in range(n_cols) if bounds[i] < x1 - 0.5 and x0 + 0.5 < bounds[i + 1]]
+        lo, hi = reach.get(id(ch), (x0, x1))
+        lo, hi = min(lo, x0), max(hi, x1)
+        cols = [i for i in range(n_cols) if bounds[i] < hi - 0.5 and lo + 0.5 < bounds[i + 1]]
         if not cols:
             return None
         c0, cs = cols[0], len(cols)

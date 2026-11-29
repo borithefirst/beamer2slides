@@ -449,7 +449,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
 - `table`: text framed by rules (or rule-less `plain_tables`: two rows in 4+ edge-aligned columns too, `two_rows`; a line of 3+ cells is no labelled item, `table_row`), with borders, merges, fills. Column
   widths come from measured Slides advances (`emit.slides_width`, `fit_columns`) so no cell wraps
   and the table does not grow over its caption; classify cuts a spanning chunk at word gaps when it
-  lines up with the other rows. Rules wider than half the page with rows of cells between them are
+  lines up with the other rows; a head over a partial rule (\cmidrule) spans the columns it
+  covers, its words too narrow to say so (`TableRows.chunks` `ruled_head`). Rules wider than half the page with rows of cells between them are
   a table's, not theme decoration (`table_hairlines`; a filled one up to `rule_limit`, 1.5 pt or 0.15
   em: a [20pt] \toprule is 1.55 pt), a ruled algorithm float's never (gaps after
   "n:" line numbers or before ▷ // comments are no cells; under half the page its rules are hairlines,

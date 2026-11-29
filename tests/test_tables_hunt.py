@@ -642,3 +642,125 @@ def test_a_smaller_multicolumn_note_row_keeps_the_pdfs_baseline_and_indent():
     top = lay.y + sum(lay.heights[:3]) + lay.insets[3]
     baseline = top + E.TABLE_TEXT_TOP + E.ASCENT_EM * z + E.extra_above(lay.ratios[3], z)
     assert baseline == pytest.approx(t["row_baselines"][3] * scale, abs=0.2)
+
+
+
+def centred(page: Page, text: str, cx: float, baseline: float) -> None:
+    """A word of the table's 9 pt set centred on cx."""
+    page.span(text, cx - len(text) * CHAR * 9.0 / 2, baseline, 9.0, BLACK)
+
+
+# (r_multicol's tables: the rules' left end and the four number columns' middles)
+FRAME_2 = [120.09, 159.7, 183.4, 207.1, 230.8]  # (frame 2: short cells)
+FRAME_1 = [81.1, 128.9, 168.97, 213.1, 259.4]  # (frame 1: wider number cells)
+
+
+def head_over_cmidrules(page: Page, frame: list[float], bodies: list[list[str]],
+                        rules: list[tuple[float, float]]) -> None:
+    """r_multicol's booktabs lcccc: `& \\multicolumn{2}{c}{OLS fit} & \\multicolumn{2}{c}{IV}` over
+    `\\cmidrule(lr)` at `rules`, a row `& (1) & (2) & (3) & (4)` and body rows, in its real
+    geometry (9 pt, `frame`: where its rules start and the four number columns' middles)."""
+    columns = frame[1:]
+    x0, x1 = frame[0], columns[-1] + 22.3
+    page.hline(x0, x1, 101.66, 0.87)
+    # (the OLS head two words wide, overlapping the cells under it as the PDF's 'OLS' does in
+    # its Computer Modern widths)
+    page.words("OLS fit", (columns[0] + columns[1]) / 2 - 13.9, 112.92)
+    centred(page, "IV", (columns[2] + columns[3]) / 2, 112.92)
+    for r0, r1 in rules:
+        page.hline(r0, r1, 118.31, 0.33)
+    for k, cx in enumerate(columns):
+        centred(page, f"({k + 1})", cx, 129.29)
+    page.hline(x0, x1, 134.79, 0.55)
+    for j, row in enumerate(bodies):
+        page.span("Bite" if j == 0 else "SE", x0 + 6, 145.89 + 11 * j, 9.0, BLACK)
+        for cx, text in zip(columns, row):
+            centred(page, text, cx, 145.89 + 11 * j)
+    page.hline(x0, x1, 151.55 + 11 * (len(bodies) - 1), 0.87)
+
+
+def test_a_narrow_multicolumn_head_over_a_cmidrule_spans_the_rules_columns():
+    """\\multicolumn{2}{c}{IV} over \\cmidrule(lr){4-5}: 'IV' (8.3 pt) overlaps no cell of the
+    row under it, so nothing said it spans, and it stood in the gap between (3) and (4), a
+    column of its own: six columns for a five-column tabular (hunt audit2-2, frame 2 of
+    r_multicol). The rule under it says which columns it heads."""
+    page = Page()
+    head_over_cmidrules(page, FRAME_2, [["0.1", "0.2", "0.3", "0.4"]], [(153.28, 189.83), (200.74, 237.29)])
+    (t,) = tables(page.elements())
+    assert len(t["columns"]) == 5
+    assert cell_texts(t)[0] == ["", "OLS fit", "", "IV", ""]
+    assert [(m["row"], m["col"], m["cols"]) for m in some(t.get("merges"))] == [(0, 1, 2), (0, 3, 2)]
+
+
+def test_a_multicolumn_head_inside_a_wide_columns_extent_spans_the_rules_columns():
+    """The same head over a wider third column ('-0.031**' in r_multicol's frame 1): 'IV'
+    started within a point of that column's extent and was its head alone, unmerged, '(4)'
+    under no head."""
+    page = Page()
+    head_over_cmidrules(page, FRAME_1, [["-0.012", "-0.009", "-0.031***", "-0.027"]],
+                        [(114.28, 183.6), (194.51, 276.28)])
+    (t,) = tables(page.elements())
+    assert len(t["columns"]) == 5
+    assert [(m["row"], m["col"], m["cols"]) for m in some(t.get("merges"))] == [(0, 1, 2), (0, 3, 2)]
+
+
+def test_a_partial_rule_under_one_columns_head_or_under_two_heads_merges_nothing():
+    """\\cmidrule{2-2} under a one-column head covers one cell of every other row; a rule
+    under two heads of the row (each its own column's) spans neither."""
+    page = Page()
+    head_over_cmidrules(page, FRAME_2, [["0.1", "0.2", "0.3", "0.4"]], [(153.28, 189.83), (200.74, 213.0)])
+    (t,) = tables(page.elements())
+    assert [(m["row"], m["col"], m["cols"]) for m in some(t.get("merges"))] == [(0, 1, 2)]
+    page = Page()
+    page.hline(120.09, 253.1, 101.66, 0.87)
+    for k, cx in enumerate(FRAME_2[1:]):
+        centred(page, "ab"[k % 2], cx, 112.92)
+    page.hline(153.28, 237.29, 118.31, 0.33)
+    for k, cx in enumerate(FRAME_2[1:]):
+        centred(page, f"({k + 1})", cx, 129.29)
+    page.hline(120.09, 253.1, 134.79, 0.87)
+    (t,) = tables(page.elements())
+    assert len(t["columns"]) == 4 and not t.get("merges")
+
+
+def test_a_lone_value_over_a_cmidrule_in_the_body_spans_nothing():
+    """`Ours & & 0.80 & 0.93 \\\\ \\cmidrule(lr){2-3}` under a booktabs \\midrule: '0.80' stands
+    alone in its row over the rule and other rows have two cells under it, as a head over a
+    \\cmidrule does, but it is a body row's value beside a blank cell: it was merged over Acc and
+    F1, 'Ours | 0.80 | | 0.93' (codereview17's tab.tex frame 2, its geometry)."""
+    page = Page()
+    page.hline(113.2, 249.64, 93.13, 0.87)
+    rows = [(106.2, ["Model", "Acc", "F1", "AUC"]), (125.39, ["Base", "0.81", "0.77", "0.90"]),
+            (138.93, ["Ours", "", "0.80", "0.93"]), (157.9, ["Avg", "0.83", "0.79", "0.92"])]
+    starts = [119.17, 159.5, 190.85, 223.2]
+    for baseline, cells in rows:
+        for x0, text in zip(starts, cells):
+            if text:
+                page.span(text, x0, baseline, 10.909, BLACK)
+    page.hline(113.2, 249.64, 112.48, 0.55)
+    page.hline(159.0, 210.79, 145.1, 0.33)
+    page.hline(113.2, 249.64, 164.34, 0.87)
+    (t,) = tables(page.elements())
+    assert cell_texts(t)[2] == ["Ours", "", "0.80", "0.93"] and not t.get("merges")
+
+
+def test_a_two_level_head_over_cmidrules_with_no_midrule_spans_its_columns():
+    """`& \\multicolumn{4}{c}{All} \\\\ \\cmidrule(lr){2-5}` over `& \\multicolumn{2}{c}{A} &
+    \\multicolumn{2}{c}{B}` and their \\cmidrules, with no \\midrule under them: both head rows
+    stand over partial rules, so both are heads. 'A' and 'B' stood in the gaps of the cells
+    under them, columns of their own: 7 columns for 5 (codereview17's tab.tex frame 3)."""
+    page = Page()
+    page.hline(110.23, 252.61, 93.22, 0.87)
+    page.span("All", 183.67, 106.29, 10.909, BLACK)
+    page.hline(132.67, 247.15, 112.46, 0.33)
+    page.span("A", 155.05, 125.26, 10.909, BLACK)
+    page.span("B", 217.74, 125.26, 10.909, BLACK)
+    page.hline(132.67, 184.46, 131.42, 0.33)
+    page.hline(195.37, 247.15, 131.42, 0.33)
+    for baseline, cells in [(144.22, ["x", "1.25", "2.50", "3.75", "4.00"]), (157.77, ["y", "5.25", "6.50", "7.75", "8.00"])]:
+        for x0, text in zip([116.2, 133.19, 164.53, 195.87, 227.22], cells):
+            page.span(text, x0, baseline, 10.909, BLACK)
+    page.hline(110.23, 252.61, 164.21, 0.87)
+    (t,) = tables(page.elements())
+    assert len(t["columns"]) == 5
+    assert [(m["row"], m["col"], m["cols"]) for m in some(t.get("merges"))] == [(0, 1, 4), (1, 1, 2), (1, 3, 2)]
