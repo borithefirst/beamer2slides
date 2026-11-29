@@ -745,6 +745,49 @@ def thick_spaces(runs: list[Run]) -> None:
         i += n
 
 
+# French typography's spaces before ; : ! ? » and after «: babel's and polyglossia's \, or
+# nobreak space, an author's ~ (hunt european-7, fr1.pdf 'son\,!', 'ResNet\,;', '«~Transformers~»').
+# TeX breaks no line there; written as plain spaces, Slides may end a line on « or open one on ».
+FRENCH_BEFORE = frozenset(";:!?»")
+FRENCH_AFTER = "«"
+FRENCH_CLOSERS = frozenset(";:!?».,)…”’")  # (what may follow a closing mark: '?!', '».')
+
+
+def french_spaces(runs: list[Run], joins: set[int]) -> None:
+    """Each space of the runs' joined text before a mark of FRENCH_BEFORE that closes its word
+    (the text ends, a space follows, or another closing mark: '?!', '».' - never 'b != c', 'a :=
+    b', '??' of an undefined \\ref) or after FRENCH_AFTER, between prose of one font (no formula
+    hole, script, math or code run on either side; beamer's sans math, 'f : A → B', is an
+    italic letter beside an upright colon), as a no-break space, as thin_span's digit groups
+    are. `joins`: where in that text a PDF line ends (the space there, or just before it, is
+    where TeX broke the line, which stays a break)."""
+    owner = [k for k, r in enumerate(runs) for _ in r["text"]]
+    text = "".join(r["text"] for r in runs)
+
+    def prose(i: int) -> bool:
+        r = runs[owner[i]]
+        return not r["script"] and not r.get("hole") and r["family"] not in ("math", "mono")
+
+    def one_font(i: int) -> bool:  # (the characters either side of the space at i)
+        return prose(i - 1) and prose(i + 1) and runs[owner[i - 1]]["font"] == runs[owner[i + 1]]["font"]
+    at: set[int] = set()
+    for i in range(1, len(text) - 1):
+        if text[i] != " " or i in joins or i + 1 in joins or not prose(i):
+            continue
+        before, after, then = text[i - 1], text[i + 1], text[i + 2:i + 3]
+        closes = not then.strip() or then in FRENCH_CLOSERS and then != after
+        if after in FRENCH_BEFORE and before.strip() and closes and one_font(i):
+            at.add(i)
+        elif before == FRENCH_AFTER and after.strip() and one_font(i):
+            at.add(i)
+    i = 0
+    for r in runs:
+        n = len(r["text"])
+        if any(i <= k < i + n for k in at):
+            r["text"] = "".join(NBSP if i + k in at else c for k, c in enumerate(r["text"]))
+        i += n
+
+
 def prose_spaces(runs: list[Run]) -> None:
     """A word space at the edge of inline code belongs to the surrounding text: in a monospaced
     font it would be twice as wide. (In a table cell too: the span ' __exit__' comes with its

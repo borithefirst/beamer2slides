@@ -13,7 +13,7 @@ from .classify_model import (
 )
 from .classify_text import (
     COMPOSED, FRACTION_SLASH, LABEL_SEP_EM, NBSP, THICK_SPACE_EM, TITLE_BAND, WIDE_ROOM_EM, NEGATION, cjk, code_indent, code_pitch, explicit_hyphen,
-    family_of, first_word_width, footnote_mark, formula_groups, gap_between, glued, is_code, is_mono, last_word_width,
+    family_of, first_word_width, footnote_mark, formula_groups, french_spaces, gap_between, glued, is_code, is_mono, last_word_width,
     line_starts, line_word_width, look, math_family, math_pieces, math_text, negate, on_columns, prime_size,
     prose_spaces, raised_mark, reading_order, script_in_script, script_of, script_size, stretched, thick_spaces,
     line_break_width, tex_size, thin_span, unscripted_mark,
@@ -1358,7 +1358,10 @@ class ParagraphsMixin(LinesMixin):
         prev: Span | None = None
         hole_x1 = 0.0
         script_at: ScriptStart | None = None  # (the script the runs end on: script_space)
+        joins: set[int] = set()  # (where in the runs' text each line after the first starts: french_spaces)
         for li, line in enumerate(par.lines):
+            if li:
+                joins.add(sum(len(r["text"]) for r in runs))
             words = [s for s in line.content if s.text.strip()]
             gaps = [gap_between(a, b) / line.size for a, b in zip(words, words[1:])]
             # (a justified line's own word space, stretched; a \quad does not stretch)
@@ -1657,6 +1660,7 @@ class ParagraphsMixin(LinesMixin):
                 elif script_at is None or script_at.line != li:
                     script_at = ScriptStart(line=li, at=sum(len(r["text"]) for r in runs) - added, x0=span.rect.x0)
                 prev = span
+        french_spaces(runs, joins)
         prose_spaces(runs)
         thick_spaces(runs)
         if not indent:
