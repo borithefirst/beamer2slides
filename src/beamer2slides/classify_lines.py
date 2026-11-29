@@ -4,6 +4,7 @@ labels and braces, and where side-by-side text splits.
 
 import re
 from bisect import bisect_left, bisect_right
+from collections.abc import Callable
 from dataclasses import replace
 
 from . import bidi
@@ -37,6 +38,9 @@ GUTTER_WIDE_EM = 0.8
 GUTTER_KERN_EM = 0.1
 GUTTER_SHRUNK_EM = 0.2
 LABEL_REACH_EM = 2.0  # the words before a gap's left word are its line's within this (build_lines' join)
+# A math-extension glyph whose row links reach rows this far apart (of its size) would chain two
+# lines: it keeps only the links its ink allows (`join_hanging`; a line pitch is 1.2 em or more)
+HANGING_ROWS_EM = 0.9
 LABEL_COLUMN_WORDS = 3  # a label in a column of its own (`join_label_column`): an acronym, a short term
 # A trailing comment's opening, the words right of an aligned code column's spaces
 COMMENT_RE = re.compile(r"(#|//|--|%|;|/\*|\(\*|<!--)")
@@ -286,6 +290,9 @@ class LinesMixin(GraphicsMixin):
                        and on_row(c, a) and on_row(c, b)
                        and (reaches(c, right) or not reaches(c, left) or code and c.info.family != "mono")
                        for k, c in enumerate(spans))
+        # a pair with a math-extension glyph is held back and joined last (`join_hanging`)
+        hanging = [extension_font(s.font) for s in spans]
+        held: list[tuple[int, int, bool]] = []
         for i in range(n):
             a = spans[i]
             pi = panel[i]
@@ -308,16 +315,6 @@ class LinesMixin(GraphicsMixin):
                     # a superscript stacked over a subscript (S_n^{(k)}) is raised 0.53 em and
                     # starts where its base ends: its line's, a script of it, not a box of its own
                     same_row = True
-                if same_row and (extension_font(a.font) or extension_font(b.font)) \
-                        and abs(a.rect.cy - b.rect.cy) > 0.5 * big:
-                    # a math-extension glyph hangs from its origin, so its "baseline" is the top
-                    # of its ink: it is on a row where its ink is, centred on its words. \binom's
-                    # CMEX '(' reported 121.64 on a line standing on 130.48, 0.95 pt from the
-                    # denominator b of the \frac in the line above (box 1.4 pt into the paren's),
-                    # and chained the two lines into one ("TheThe ratiobinomial", emit-1):
-                    # centres 7.95 pt apart, 0.73 em; its own numerator's 3.0. Attaching it to
-                    # its line is join_hanging_operators' and join_inline_matrices' work.
-                    same_row = False
                 if same_row and small.size <= 0.6 * large.size and small.rect.y0 > large.baseline - 0.1 * large.size \
                         and not {"math", "icon"} & {small.info.family, large.info.family} \
                         and sum(c.isalnum() for c in small.text) >= 2:
@@ -341,7 +338,10 @@ class LinesMixin(GraphicsMixin):
                         and not (asked and (between(i, j, False)
                                             or not self.comment_column(a, b) and self.gutter(spans, a, b, big))) \
                         and not self.figure_label_apart(spans, a, b, gap, big):
-                    parent[find(i)] = find(j)
+                    if hanging[i] or hanging[j]:
+                        held.append((i, j, abs(a.rect.cy - b.rect.cy) <= 0.5 * big))
+                    else:
+                        parent[find(i)] = find(j)
                 elif same_row and pi is not None and pi in listing and pi == panel[j] and gap <= 0.6 * self.panels[pi].bbox.w \
                         and not any(s.info.family != "mono" and re.fullmatch(r"\d{1,4}", s.text.strip()) for s in (a, b)):
                     parent[find(i)] = find(j)  # a listing's line: a comment far right of its code is spaces
@@ -354,11 +354,44 @@ class LinesMixin(GraphicsMixin):
                     # column on one listing's grid): its spaces, unless the gap is a gutter
                     # between two listings side by side
                     parent[find(i)] = find(j)
+        self.join_hanging(spans, held, hanging, parent, find)
         groups: dict[int, list[Span]] = {}
         for i, s in enumerate(spans):
             groups.setdefault(find(i), []).append(s)
         lines = sorted((new_line(g) for g in groups.values()), key=lambda l: (l.baseline, l.rect.x0))
         return self.join_line_labels(self.join_label_column(lines))
+
+    @staticmethod
+    def join_hanging(spans: list[Span], held: list[tuple[int, int, bool]], hanging: list[bool],
+                     parent: list[int], find: Callable[[int], int]) -> None:
+        """Make the row links `build_lines` held back for math-extension glyphs (`hanging`):
+        (glyph or partner, partner, centres within half an em). Such a glyph hangs from its
+        origin, so its "baseline" is the top of its ink, and the baseline test pairs it with
+        whatever stands there. Mostly that is its own line: a \\Bigl\\lVert's bottom piece,
+        0.77 em under the words' centre, is what holds "norm" and "x" on one row, and a
+        \\biggl( under a \\prod's limit k is put right later (codereview6). Only a glyph whose
+        links reach rows standing a line apart keeps the links its ink allows: \\binom's
+        CMEX '(' reported 121.64 on a line standing on 130.48, 0.95 pt from the \\frac's
+        denominator b on the line above (box 1.4 pt into the paren's), and chained the two lines
+        into one ("TheThe ratiobinomial", emit-1): rows 13.55 pt (1.24 em) apart, the
+        denominator's centre 7.95 pt (0.73 em) off the paren's, its own numerator's 3.0."""
+        # each row's baseline, by its largest words (a denominator stands on its line's row)
+        main: dict[int, Span] = {}
+        for k, s in enumerate(spans):
+            if not hanging[k]:
+                r = find(k)
+                if r not in main or s.size > main[r].size:
+                    main[r] = s
+        rows: dict[int, list[float]] = {}
+        for i, j, _ in held:
+            for g, w in ((i, j), (j, i)):
+                if hanging[g] and not hanging[w]:
+                    rows.setdefault(g, []).append(main[find(w)].baseline)
+        for i, j, by_ink in held:
+            apart = [g for g in (i, j) if hanging[g] and g in rows
+                     and max(rows[g]) - min(rows[g]) >= HANGING_ROWS_EM * spans[g].size]
+            if by_ink or not apart:
+                parent[find(i)] = find(j)
 
     def join_label_column(self, lines: list[Line]) -> list[Line]:
         """Items whose labels stand in a column wider than any of them (the acronym package's
