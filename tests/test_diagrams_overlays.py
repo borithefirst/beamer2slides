@@ -141,6 +141,56 @@ def test_the_navigation_symbols_say_which_pages_are_one_frame():
     assert kept(results, navigated(c, (1, 2), 2), navigated(d, (1, 2), 2)) == [0, 2]
 
 
+def titled_step(index: int, label: str, title: str, lines: tuple[str, ...]) -> Page:
+    """A step under Madrid's frame title and footline, its `lines` of words 20 pt apart."""
+    page = Page(index, label)
+    page.words(title, 8.5, 20.0, size=TITLE_SIZE)
+    for k, line in enumerate(lines):
+        page.words(line, 30.0, 48.0 + 20.0 * k, size=8.97)
+    madrid_footline(page, f"{label} / 3")
+    return page
+
+
+def test_a_frame_whose_title_changes_from_step_to_step_is_one_frame():
+    """\\frametitle<1>{Question}\\frametitle<2>{Answer} over "Two plus two? \\pause Four." under
+    Madrid's footline: the question kept 3 of its 4 own words, its title the one it lost (0.75 <
+    0.8), and both steps became slides."""
+    intro = step(0, "1", "Intro", "Some words of an intro frame to start", "")
+    question = titled_step(1, "2", "Question", ("Two plus two?",)).raw()
+    answer = titled_step(2, "2", "Answer", ("Two plus two? Four.",)).raw()
+    end = step(3, "3", "End", "Done.", "")
+    assert kept(intro, question, answer, end) == [0, 2, 3]
+    # \only<1>{...}\only<2>{...} swapping the words too: one frame by its navigation symbols alone
+    question = titled_step(1, "2", "Question", ("What is the sum of two and two?",)).raw()
+    answer = titled_step(2, "2", "Answer", ("Four, as everyone knows.",)).raw()
+    assert kept(intro, question, answer, end) == [0, 1, 2, 3]
+    frames = ((0, 0), (1, 2), (1, 2), (3, 3))
+    assert kept(*(navigated(p, f, 3) for p, f in zip((intro, question, answer, end), frames))) == [0, 2, 3]
+
+
+def test_the_pages_of_an_uncounted_frame_with_breaks_stay_apart():
+    """[allowframebreaks,noframenumbering] references under Madrid: both pages share the frame
+    number and link to one frame, but beamer's continuation ends the same title ("References I",
+    "References II"; "Literature", "Literature (cont.)") and they share 0.58 of their entries'
+    words (Journal of Systems, Proc. of SysConf)."""
+    first = ("A. Smith. Scheduling with deadlines. Journal of Systems, 2019.",
+             "B. Jones. Load balancing at the edge. Proc. of EdgeConf, 2020.",
+             "C. Brown. Failure models for small clusters. Proc. of SysConf, 2021.",
+             "D. White. Latency under bursts. Journal of Networks, 2018.",
+             "E. Green. Predictable systems. Proc. of SysConf, 2022.")
+    second = ("L. Lime. Hourly reports. Journal of Networks, 2016.",
+              "M. Plum. Small cluster failures. Proc. of SysConf, 2015.",
+              "N. Rose. Queues and ticks. Journal of Systems, 2014.",
+              "O. Sand. Scheduling at the edge. Proc. of EdgeConf, 2021.",
+              "P. Moss. Deadline scheduling for systems. Journal of Systems, 2019.")
+    results = step(0, "1", "Results", "Latency drops by 30%", "")
+    for titles in (("References I", "References II"), ("Literature", "Literature (cont.)")):
+        a = titled_step(1, "1", titles[0], first).raw()
+        b = titled_step(2, "1", titles[1], second).raw()
+        frames = ((0, 0), (1, 2), (1, 2))
+        assert kept(*(navigated(p, f, 2) for p, f in zip((results, a, b), frames))) == [0, 1, 2], titles
+
+
 # ---------------------------------------------------------------- diagrams
 
 def page_slide(p: Page) -> Slide:

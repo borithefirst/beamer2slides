@@ -1707,10 +1707,11 @@ class ViewSpan:
 
 @dataclass(frozen=True, kw_only=True)
 class StepView:
-    """A page as `same_frame` compares it: its frame title (`step_view`), its spans, the words it
-    draws and does not show (`hidden_text`), the slide's height, and its frame by the navigation
-    symbols (`navigation_frame`; None without them)."""
+    """A page as `same_frame` compares it: its frame title (`step_view`) and the spans it is set in
+    (`heading`), its spans, the words it draws and does not show (`hidden_text`), the slide's
+    height, and its frame by the navigation symbols (`navigation_frame`; None without them)."""
     title: str
+    heading: tuple[ViewSpan, ...]
     spans: tuple[ViewSpan, ...]
     hidden: tuple[str, ...]
     height: float
@@ -1723,12 +1724,12 @@ def step_view(spans: Sequence[ViewSpan], hidden: Sequence[str], height: float,
     band: a subtitle set with \\framesubtitle<n>, or a TikZ label drawn up there on one step,
     changed the band's text from step to step and split one frame into several."""
     band = [s for s in spans if s.bbox[3] < 0.2 * height and s.text.strip()]
-    title = ""
+    heading: list[ViewSpan] = []
     if band:
         big = max(s.size for s in band)
-        title = " ".join(s.text.strip() for s in sorted(band, key=lambda s: (round(s.baseline), s.bbox[0]))
-                         if s.size >= 0.9 * big)
-    return StepView(title=title, spans=tuple(spans), hidden=tuple(hidden), height=height, frame=frame)
+        heading = [s for s in sorted(band, key=lambda s: (round(s.baseline), s.bbox[0])) if s.size >= 0.9 * big]
+    return StepView(title=" ".join(s.text.strip() for s in heading), heading=tuple(heading), spans=tuple(spans),
+                    hidden=tuple(hidden), height=height, frame=frame)
 
 
 def raw_step_view(page: RawPage, last: int) -> StepView:
@@ -1760,12 +1761,17 @@ def same_frame(a: StepView, b: StepView) -> bool:
     step shows what the earlier one did). Themes that don't count some frames (title and section
     pages, noframenumbering ones) share numbers too, but neither their title nor their text. With
     another title, only a step that keeps nearly all of its own words ("Quiz" -> "Quiz: answer"),
-    the header and footer it shares with every frame left out: a figure-only frame under Madrid's
-    footline shared 10 of its 11 words with the outline after it, all but its title. With the
-    title the same, \\only<n> may swap most of the words (a block's title and body, an image's
-    caption): a third is enough, title and footline included. (The pages of a frame with
-    allowframebreaks share their number too, but beamer's continuation text gives them another
-    title from the second on; one set to nothing makes them one frame.)"""
+    its title and the header and footer it shares with every frame left out: a figure-only frame
+    under Madrid's footline shared 10 of its 11 words with the outline after it, all but its
+    title, and \\frametitle<1>{Question}\\frametitle<2>{Answer} over "Two plus two? \\pause
+    Four." kept 3 of its 4 (0.75), the title being the one lost. With the title the same,
+    \\only<n> may swap most of the words (a block's title and body, an image's caption): a third
+    is enough, title and footline included. Where the navigation symbols put both pages in one
+    frame and the titles open on other words, that is the frame's \\frametitle<n> changing: one
+    frame whatever its words. (The pages of a frame with allowframebreaks share their number,
+    their navigation frame too under noframenumbering, but beamer's continuation text ("I", "II",
+    "(cont.)") ends the same title, and their words differ; one set to nothing makes them one
+    frame.)"""
     if a.frame is not None and b.frame is not None and a.frame != b.frame:
         return False
     wa, wb = _step_words(a), set(_step_words(b))
@@ -1773,7 +1779,9 @@ def same_frame(a: StepView, b: StepView) -> bool:
         return a.title == b.title
     if a.title == b.title:
         return sum(w in wb for w in wa) / len(wa) >= 0.3
-    own = [w for s in a.spans if not _repeated_furniture(s, a, b) for w in s.text.split()] \
+    if a.frame is not None and a.frame == b.frame and a.title.split()[:1] != b.title.split()[:1]:
+        return True
+    own = [w for s in a.spans if s not in a.heading and not _repeated_furniture(s, a, b) for w in s.text.split()] \
         + [w for t in a.hidden for w in t.split()]
     return bool(own) and sum(w in wb for w in own) / len(own) >= 0.8
 
