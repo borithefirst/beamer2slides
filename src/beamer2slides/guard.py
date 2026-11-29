@@ -55,7 +55,7 @@ FIELD_WORDS = {
     "text": "text edited",
     "text_style": "text style changed",
     "geometry": "moved or resized",
-    "shape_style": "fill or outline changed",
+    "shape_style": "fill, outline or link changed",
     "image": "picture replaced",
     "image_unverified": "picture cannot be compared",
     "group": "group taken apart",
@@ -265,7 +265,7 @@ def survey(base: Base, pres: Presentation, sign: bool, drive: DriveService | Non
 
 
 SUMMARY_WORDS = {"text": "text edit", "text_style": "style change", "geometry": "move or resize",
-                 "shape_style": "fill or outline change", "image": "picture replaced", "group": "group taken apart",
+                 "shape_style": "fill, outline or link change", "image": "picture replaced", "group": "group taken apart",
                  "deleted": "element deleted", "part_deleted": "element partly deleted", "notes": "notes edit",
                  "background": "background change", "objects_added": "object added in Slides",
                  "image_unverified": "uncomparable picture",

@@ -281,6 +281,34 @@ def test_moved_and_restyled_objects_are_edits() -> None:
     assert guard.summary_line(found) == "2 slides edited: 1 move or resize, 1 style change"
 
 
+def test_a_picture_relinked_in_slides_is_an_edit() -> None:
+    # A picture's link (a converted button's, a linked figure's: emit's updateImageProperties) was
+    # not read back: a person's new link was no edit, and a sync rewriting the picture put the
+    # source's back without a word. Read as a run's link is, in the picture's style.
+    def linked(p: JsonObject, url: str) -> None:
+        jobj(find(p, "b2s_s000_f0"), "image")["imageProperties"] = {"link": {"url": url}}
+    pres = presentation()
+    linked(pres, "https://example.org")
+    base = base_of(pres)
+    assert surveyed(base, pres, True, None)["edited"] is False  # (the link convert wrote is the base's)
+    def relinked(p: JsonObject) -> None:
+        linked(p, "https://example.com/elsewhere")
+
+    def unlinked(p: JsonObject) -> None:
+        jobj(find(p, "b2s_s000_f0"), "image").pop("imageProperties")
+    for change in (relinked, unlinked):
+        live = copy.deepcopy(pres)
+        live["revisionId"] = "rev2"
+        change(live)
+        found = surveyed(base, live, True, None)
+        assert found["counts"] == {"shape_style": 1}
+        assert jat(found, "slides", 0, "edits") == [{"element": "image/figure/0", "field": "shape_style",
+                                                     "objects": ["b2s_s000_f0"]}]
+    # (a base recorded before pictures carried links reads an unlinked picture as it did)
+    read = jobj(snapshot.read_presentation(as_presentation(presentation())), "slides", 0, "objects", "b2s_s000_f0")
+    assert read["shape_style"] == {"outline": None}
+
+
 def test_added_object_deleted_object_notes_and_background() -> None:
     def change(p: JsonObject) -> None:
         jarr(p, "slides", 0, "pageElements").append(shape("theirs1", (400, 300, 500, 340), "a note of my own", None))

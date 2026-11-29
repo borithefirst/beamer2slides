@@ -221,7 +221,16 @@ def shape_style(e: PageElement) -> JsonObject:
                 "dash": props.get("dashStyle"), "arrows": [props.get("startArrow"), props.get("endArrow")]}
     if image is not None:
         props = part(image.get("imageProperties"), "image.imageProperties")
-        return {"outline": _outline(part(props.get("outline"), "imageProperties.outline"))}
+        out: JsonObject = {"outline": _outline(part(props.get("outline"), "imageProperties.outline"))}
+        # A picture's link (emit's `updateImageProperties`, ir `link`), read as a run's is: a person
+        # who relinked a button or a linked figure edited it, and a sync rewriting the picture put
+        # the source's link back without a word. (Only a picture with a link has the key, so a base
+        # recorded before pictures carried links reads its unlinked pictures as unchanged.)
+        link = part(props.get("link"), "imageProperties.link")
+        if link:
+            out["link"] = link.get("url") or link.get("pageObjectId") or link.get("relativeLink") or \
+                str(link.get("slideIndex"))
+        return out
     return {}
 
 

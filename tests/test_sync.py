@@ -1732,6 +1732,26 @@ def test_image_replaced_in_deck_is_kept():
     assert jat(mplan, "report", "conflicts", 0, "field") == "image"
 
 
+def test_a_picture_relinked_in_the_deck_is_kept_and_said():
+    # (its link is in its read-back style, `snapshot.shape_style`: rewritten for the source's
+    # resize, the picture took the source's link back with no word in the report)
+    base = three_slides()
+    pic: JsonObject = {"id": "p1f0", "kind": "image", "role": "figure", "bbox": [200, 60, 300, 160], "file": None,
+                       "link": "https://example.org"}
+    el = entry("image/figure/0", pic, "b2s_s001_f2")
+    jobj(el, "readback")["b2s_s001_f2"] = {**image_readback([400, 120, 600, 320], "aaa"),
+                                           "shape_style": {"outline": None, "link": "https://example.org"}}
+    jarr(base, "slides", 1, "elements").append(el)
+    ours, theirs = triple(base)
+    jarr(ours, "slides", 1, "elements")[2] = ours_entry("image/figure/0", {**pic, "bbox": [200, 60, 320, 160]})
+    relinked = jobj(theirs, "slides", 1, "objects", "b2s_s001_f2")
+    relinked["shape_style"] = {"outline": None, "link": "https://example.com/mine"}
+    relinked["shape_style_hash"] = "h-relinked"
+    mplan = merge.plan_merge(base, ours, theirs)
+    assert unit(mplan, "results", "image/figure/0")["action"] == "keep"
+    assert [c["field"] for c in jobjs(mplan, "report", "conflicts")] == ["shape_style"]
+
+
 # ---------------------------------------------------------------- slides
 
 def test_slide_added_deleted_and_reordered():
