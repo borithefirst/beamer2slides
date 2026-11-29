@@ -278,7 +278,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   are underlines, and a lone hairline under words stays in the background; overlapped pieces are
   one symbol (`compose_symbols`); an accent over a Greek letter is a hole (`accent_beside`);
   adjacent holes are one, and a cluster of holes' pieces (two `\item[\faTimes]` labels) no figure; icons are never formulas; a bulleted or labelled line is no display
-  however mathy (`math_kind`: `\item $n = 10$`, "2: while lo ≤ hi do"); an item's formula wrapped alone is the item's
+  however mathy (`math_kind`: `\item $n = 10$`, "2: while lo ≤ hi do"); an italic statement's
+  "is", "as" are words, not math letters (`classify_text.italic_word`); an item's formula wrapped alone is the item's
   (`wrapped_formula`) but its own paragraph (`wrapped_formulas_apart`), one hole when it has no
   prose and holds symbols Slides was never measured on (`unmeasured_symbols`; an operator
   written in its measured face, `fonts.written_advance`, is measured, as in `guessed_chars`); a long arrow

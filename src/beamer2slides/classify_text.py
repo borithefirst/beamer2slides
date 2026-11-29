@@ -843,6 +843,47 @@ def prose_share(spans: list[Span]) -> float:
     return words / total if total else 0.0
 
 
+# Two-letter words of prose. Beamer's sans math shares CMSSI10 with an italic theorem's prose (CM
+# serif's CMTI with it likewise), so "is", "as", "we" there look like a product of two math letters:
+# "as we" ran into the formula before it and "If Z is binary," read 0.43 mathy, a display.
+SHORT_WORDS = frozenset((
+    "am", "an", "as", "at", "be", "by", "do", "go", "he", "if", "in", "is", "it", "me", "my", "no", "of", "on",
+    "or", "so", "to", "up", "us", "we",
+))
+ITALIC_WORD_GAP_EM = 0.25  # of the span's size: a word space on its side (a math product has none)
+
+
+def italic_word(s: Span, spans: list[Span]) -> bool:
+    """`s`, an italic span of two letters among a line's `spans`, is a word of prose, not two math
+    letters: a SHORT_WORDS word ("If" may open a sentence), with a word space or the line's edge on
+    each side and no operator there, in a face the line sets words of three letters or more in
+    (the italic prose of a theorem's statement). `$ab$`, `$xy$` are no words; nor "at" in
+    `$x = at$` (a relation beside it) or in `$at^2$` (its script touches it); in an upright line
+    of prose the italic face holds math letters only."""
+    t = s.text.strip()
+    if not (s.info.italic and len(t) == 2 and t.lower() in SHORT_WORDS and t[1:].islower()):
+        return False
+    if not any(o is not s and o.font == s.font and any(sum(ch.islower() for ch in w) >= 3 for w in o.text.split())
+               for o in spans):
+        return False
+    before = [o for o in spans if o is not s and o.text.strip() and o.rect.x1 <= s.rect.x0 + 0.5]
+    after = [o for o in spans if o is not s and o.text.strip() and o.rect.x0 >= s.rect.x1 - 0.5]
+    if any(o is not s and o.text.strip() and o not in before and o not in after for o in spans):
+        return False  # something set over or under it
+    gap = ITALIC_WORD_GAP_EM * s.size
+    if before:
+        left = max(before, key=lambda o: o.rect.x1)
+        if left.text.strip()[-1] in MATH_OPERATORS or \
+                not (s.rect.x0 - left.rect.x1 >= gap or s.text[:1].isspace() or left.text[-1:].isspace()):
+            return False
+    if after:
+        right = min(after, key=lambda o: o.rect.x0)
+        if right.text.strip()[0] in MATH_OPERATORS or \
+                not (right.rect.x0 - s.rect.x1 >= gap or s.text[-1:].isspace() or right.text[:1].isspace()):
+            return False
+    return True
+
+
 SCRIPT_SIZE = 0.85   # of its neighbour's size: a smaller glyph off its baseline is a script
 SCRIPT_SHIFT = 0.1   # em of the larger glyph: how far off its baseline
 

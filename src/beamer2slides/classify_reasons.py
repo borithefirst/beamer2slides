@@ -12,7 +12,7 @@ from .classify_model import (
 from .classify_text import (
     BULLET_GLYPHS, COMPOSED, DISPLAY_WORD_SHARE, ENUM_RE, ENUM_SEP_EM, EQ_NUMBER_RE, LABEL_SEP_EM, MATH_OPERATORS,
     OPERATOR_NAMES, NEGATION, WORD_RE, accent_beside, bullet_shape, cjk_sentence, footnote_mark, full_width, is_code,
-    label_columns, label_of, long_arrow_groups, math_content, prose_share, script_of, unmeasured_symbols,
+    italic_word, label_columns, label_of, long_arrow_groups, math_content, prose_share, script_of, unmeasured_symbols,
 )
 from .classify_figures import FiguresMixin
 from .classify_lines import is_leader
@@ -580,7 +580,7 @@ class ReasonsMixin(FiguresMixin):
             t = s.text.strip()
             return (s.info.family == "math" or bool(script_of(s, line)) or extension_font(s.font)
                     or bool(t) and all(w in OPERATOR_NAMES for w in t.split())  # "lim sup" of a formula
-                    or "�" in s.text or (s.info.italic and len(t) <= 2)
+                    or "�" in s.text or (s.info.italic and len(t) <= 2 and not italic_word(s, spans))
                     # (a text italic's letters with spaces between, "b N" of helvet's math: the
                     # formula went on past them, r2_fonts_helvet s3 held "− " in its hole and
                     # set " b N)" as words, gaps on both sides)
@@ -710,7 +710,8 @@ class ReasonsMixin(FiguresMixin):
         scripts = [s for s in spans if script_of(s, line) and id(s) not in in_fraction]
         math_font = any(s.info.family == "math" for s in spans)
         chars = "".join(s.text for s in spans).replace(" ", "")
-        mathy = sum(len(s.text.strip()) for s in spans if s.info.italic and len(s.text.strip()) <= 2)
+        mathy = sum(len(s.text.strip()) for s in spans
+                    if s.info.italic and len(s.text.strip()) <= 2 and not italic_word(s, spans))
         mathy += sum(ch in MATH_OPERATORS for ch in chars)
         # (a display equation, not prose; nor code: '>>> a + b' is a REPL line, r2_code_v4 s6)
         formula_like = len(chars) > 0 and mathy / len(chars) >= 0.4 and not is_code(line.content)
