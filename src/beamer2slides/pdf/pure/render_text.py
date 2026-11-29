@@ -498,6 +498,31 @@ def _text_face(font: Font) -> GlyphFace:
     return face if font.embedded else _SubstFace(face, font, False)
 
 
+def unicode_glyph_path(font: Font, u: int) -> list[PathPoint] | None:
+    """FPDFFont_GetGlyphPath(font, u): the outline (em units) of the glyph of the code
+    CharCodeFromUnicode finds for u, as GetCharPosList places that one code - the font's own glyph,
+    else its fallback face's for the code - through CFX_Font::LoadGlyphPath (a substitute's at its
+    /Widths width). None where PDFium has none: a Type 3 font (its CFX_Font has no face), an
+    invalid glyph, or a face the port cannot load."""
+    if isinstance(font, Type3Font):
+        return None
+    code = font.code_from_unicode(u)
+    invalid = code < 0                       # CharCodeFromUnicode's -1: no code of a simple font
+    glyph = -1 if invalid else glyph_of(font, code)
+    subst = not font.embedded and font.subtype != "Type0"
+    dest_width = font.char_width(code) if subst else 0
+    try:
+        if _uses_font(font, glyph):
+            face, _ = _face(font)
+            if face is None:
+                return None
+            return _glyph_path(face if font.embedded else _SubstFace(face, font, False), glyph, dest_width)
+        fallback = fallback_face(font)
+        return _glyph_path(fallback, -1 if invalid else fallback_glyph(font, code, fallback), dest_width)
+    except ftoutline.Unported:
+        return None
+
+
 def _chars(obj: PObj, font: Font, face: GlyphFace) -> list[CharPos]:
     """`char_pos_list` of text object `obj` drawn from `face` (`_text_face` of its font)."""
     return char_pos_list(obj, font, face if isinstance(face, _SubstFace) else None)

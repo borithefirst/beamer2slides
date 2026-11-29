@@ -285,9 +285,108 @@ def test_a_joined_letter_keeps_its_own_width(backend: PdfBackend) -> None:
         size = 10.9091
         yeh, alef = sorted(doc[0].chars(), key=lambda c: c.origin[1])
         assert (yeh.c, alef.c) == ("ي", "א")
-        # (the loose box: its ink from -20 to 340, not the isolated form's 1000)
-        assert yeh.exact_advance and yeh.advance == pytest.approx(0.36 * size, abs=0.02)
+        # (the loose box from the origin: its ink reaches 340, past the medial form's 320, and
+        # its 20 left of the origin are no advance; not the isolated form's 1000)
+        assert yeh.exact_advance and yeh.advance == pytest.approx(0.34 * size, abs=0.001)
         assert not alef.exact_advance and alef.advance == pytest.approx(0.6 * size, abs=0.01)
+    finally:
+        doc.close()
+
+
+def overhanging_letters_pdf() -> bytes:
+    """A page of a face as LuaTeX embeds an OpenType one with small capitals, cut down: code 0x41
+    an r (400/1000 em, its ink from 60 to 400, ending at its advance), code 0x42 its small capital
+    r.sc (559, its ink from 65 to 562: Fira Sans Bold's), both U+0072 in the ToUnicode; code 0x43
+    an italic y (440, its ink from -90 to 420: Alegreya Italic's tail left of its origin); codes
+    0x44 and 0x45 two f's, both U+0066 (300 and 330, their hooks 0.12 em past them: the first's ink
+    to 420, the second's to 450). The page draws r.sc, r, two y's a word space of 0.17 em apart
+    and the second f."""
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+    from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
+
+    from beamer2slides.devtools import render_torture_text as T
+
+    def ink(x0: int, y0: int, x1: int, y1: int) -> object:
+        pen = TTGlyphPen(None)
+        pen.moveTo((x0, y0))
+        pen.lineTo((x0, y1))
+        pen.lineTo((x1, y1))
+        pen.lineTo((x1, y0))
+        pen.closePath()
+        return pen.glyph()
+
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder([".notdef", "r", "r.sc", "y", "f", "f.alt"])
+    fb.setupCharacterMap({})
+    fb.setupGlyf({".notdef": ink(0, 0, 100, 100), "r": ink(60, 0, 400, 460), "r.sc": ink(65, 0, 562, 560),
+                  "y": ink(-90, -230, 420, 460), "f": ink(40, 0, 420, 700), "f.alt": ink(45, 0, 450, 700)})
+    fb.setupHorizontalMetrics({".notdef": (500, 0), "r": (400, 60), "r.sc": (559, 65), "y": (440, -90),
+                               "f": (300, 40), "f.alt": (330, 45)})
+    fb.setupHorizontalHeader(ascent=800, descent=-400)
+    fb.setupPost()
+    symbolic = CmapSubtable.newSubtable(4)  # (3, 0): a symbolic font's codes at 0xF000 + code
+    symbolic.platformID, symbolic.platEncID, symbolic.language = 3, 0, 0
+    symbolic.cmap = {0xF041: "r", 0xF042: "r.sc", 0xF043: "y", 0xF044: "f", 0xF045: "f.alt"}
+    fb.font["cmap"].tables = [symbolic]
+    buf = io.BytesIO()
+    fb.font.save(buf)
+    data = buf.getvalue()
+    font = (b"<< /Type /Font /Subtype /TrueType /BaseFont /ABCDEF+FiraSans /FirstChar 65 /LastChar 69"
+            b" /Widths [400 559 440 300 330] /FontDescriptor @1@ /ToUnicode @3@ >>")
+    desc = (b"<< /Type /FontDescriptor /FontName /ABCDEF+FiraSans /Flags 4 /FontBBox [-100 -300 1000 800]"
+            b" /ItalicAngle 0 /Ascent 800 /Descent -400 /CapHeight 700 /StemV 80 /FontFile2 @2@ >>")
+    program = b"<< /Length %d /Length1 %d >>\nstream\n" % (len(data), len(data)) + data + b"\nendstream"
+    cmap = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /T def"
+            b" 1 begincodespacerange <00> <FF> endcodespacerange 5 beginbfchar <41> <0072> <42> <0072>"
+            b" <43> <0079> <44> <0066> <45> <0066> endbfchar endcmap CMapName currentdict /CMap defineresource"
+            b" pop end end")
+    to_unicode = b"<< /Length %d >>\nstream\n" % len(cmap) + cmap + b"\nendstream"
+    spec = T.FontSpec(name="smallcaps", kind="truetype", objects=[font, desc, program, to_unicode],
+                      codes=[0x41, 0x42, 0x43, 0x44, 0x45], two_byte=False)
+    return T.pdf_bytes(b"BT /F0 10.9091 Tf 20 100 Td <42> Tj ET BT /F0 10.9091 Tf 20 60 Td <41> Tj ET"
+                       b" BT /F0 10.9091 Tf 20 20 Td [<43> -170 <43>] TJ ET BT /F0 10.9091 Tf 60 20 Td <45> Tj ET",
+                       [spec])
+
+
+def test_a_glyph_reaching_left_of_its_origin_advances_from_its_origin(backend: PdfBackend) -> None:
+    """PDFium's loose box joins the advance from the origin with the glyph's ink, so an italic y
+    whose tail reaches left of its origin had the tail in its advance (Alegreya Italic's, 0.98 pt
+    at 10.91 pt): the word space after it measured 0.079 em, under JOIN_GAP, and 'Every expert'
+    read 'Everyexpert'. Its advance runs from the origin to the box's far side
+    (api.PageSpace.loose_advance), and the space after it is the 0.17 em the page sets."""
+    from beamer2slides import extract
+
+    doc = backend.open(overhanging_letters_pdf())
+    try:
+        size = 10.9091
+        ys = [c for c in doc[0].chars() if c.c == "y"]
+        assert len(ys) == 2
+        assert ys[0].exact_advance and ys[0].advance == pytest.approx(0.44 * size, abs=0.001)
+        gap = extract._gaps(ys)[1]
+        assert gap is not None and gap == pytest.approx(0.17, abs=0.001)
+    finally:
+        doc.close()
+
+
+def test_a_glyph_the_font_does_not_measure_for_its_unicode_keeps_its_own_width(backend: PdfBackend) -> None:
+    """Where a glyph's ink reaches its loose box's far side, its advance is the font's width for
+    its Unicode value (FPDFFont_GetGlyphWidth), which the font looks up again as the first code its
+    ToUnicode maps to it. LuaTeX writes an OpenType small capital (r.sc) with ToUnicode 'r': with
+    the lowercase r in the subset the small capital was given r's width, 0.400 em for 0.559, and
+    a space read inside each word ('Lear ning', 'shar ing ar e har d'). The font's width is taken
+    only where the glyph it measures lies where the ink does (FPDFFont_GetGlyphPath,
+    api.GLYPH_MATCH); the r itself still takes it. Another glyph's advance is the loose box less
+    what the measured glyph overhangs its own (api.drawn_width): Alegreya's second f, whose hook
+    the loose box took in (0.454 em for 0.330), read 'of the' as 'ofthe'."""
+    doc = backend.open(overhanging_letters_pdf())
+    try:
+        size = 10.9091
+        small, lower = sorted((c for c in doc[0].chars() if c.c == "r"), key=lambda c: c.origin[1])
+        assert small.exact_advance and small.advance == pytest.approx(0.562 * size, abs=0.001)
+        assert not lower.exact_advance and lower.advance == pytest.approx(0.4 * size, abs=0.001)
+        (f,) = [c for c in doc[0].chars() if c.c == "f"]
+        assert f.exact_advance and f.advance == pytest.approx(0.33 * size, abs=0.001)
     finally:
         doc.close()
 

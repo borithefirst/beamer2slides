@@ -385,6 +385,44 @@ def stretch_across(a: float, b: float, c: float, d: float) -> float:
     return stretch if abs(stretch - 1.0) > STRETCHED else 1.0
 
 
+AXIS = 0.999  # a baseline direction this close to a page axis runs along it
+
+# FPDFFont_GetGlyphWidth and FPDFFont_GetGlyphPath take a Unicode value and look a code up for it
+# again (CharCodeFromUnicode: the first code the ToUnicode maps to it), so where a font draws
+# several glyphs for one character they measure the first: LuaTeX writes an OpenType small capital
+# r.sc with ToUnicode 'r', and with the lowercase r in the same subset Fira Sans Bold's r.sc
+# (0.559 em) was given r's width (0.400), the gap after it 0.159 em ('Lear ning', 'shar ing ar e
+# har d'). Over the test decks and every hunt PDF, a glyph's path and its ink (FPDFText_GetCharBox)
+# share their left and right edges within 0.003 em where they are one glyph; two glyphs of one
+# character stood 0.01 em apart or more (a FontAwesome star, a small-capital k 0.027).
+GLYPH_MATCH = 0.005  # em
+
+
+def drawn_width(space: PageSpace, path: Sequence[Point], origin: Point, font_size: float,
+                matrix: tuple[float, float, float, float], ink: Box, size: float, width: float,
+                loose: float) -> float:
+    """The advance of a glyph whose ink reaches its loose box's far side, given the font's
+    `width` for its Unicode (FPDFFont_GetGlyphWidth, stretched as drawn), its `loose` advance
+    from the origin (`PageSpace.loose_advance`) and the path FPDFFont_GetGlyphPath gives for the
+    Unicode (em units, points), drawn at the char's `origin` (PDF user space) in its font size and
+    text matrix [a b c d]. Where that path has the char's ink (page space) on the left and the
+    right, within GLYPH_MATCH of its `size`, it is the glyph drawn and `width` its advance. Else
+    the font draws another glyph for the character, which no backend measures: the loose box,
+    less what the measured glyph's ink reaches past its own advance (two glyphs of one letter
+    overhang alike), and never under `width`. Over every such glyph in the hunt PDFs: small
+    capitals and icons within 0.02 em of their advance (r.sc 0.562 for 0.559, where the loose box
+    alone took Alegreya's second f, whose hook overhangs 0.12 em, 0.454 em for 0.330 and 'of the'
+    read 'ofthe'; the measured f's overhang keeps it at its width, 0.300)."""
+    a, b, c, d = matrix
+    ox, oy = origin
+    xs = [space.point(ox + font_size * (a * px + c * py), oy + font_size * (b * px + d * py))[0] for px, py in path]
+    tol = GLYPH_MATCH * size
+    if abs(min(xs) - ink[0]) <= tol and abs(max(xs) - ink[2]) <= tol:
+        return width
+    overhang = max(xs) - (space.point(ox, oy)[0] + width)
+    return max(width, loose - max(overhang, 0.0))
+
+
 # Scripts whose letters join their neighbours, so a glyph drawn is a contextual form (Unicode's
 # ArabicShaping.txt joining types, block by block): Arabic with its supplements, extensions and
 # presentation forms, Syriac, N'Ko, Mandaic, Mongolian, Phags-pa (not Thaana or Samaritan between
@@ -653,6 +691,31 @@ class PageSpace:
         if self.turn == 3:
             return ink[1] <= loose[1] + 0.01
         return ink[2] >= loose[2] - 0.01
+
+    def loose_advance(self, loose: Box, origin: Point, direction: Point, ink: Box) -> float:
+        """A glyph's advance as its loose box (FPDFText_GetLooseCharBox, PDF user space) gives
+        it, along its baseline `direction` from its `origin` (page space; `ink` its page-space
+        FPDFText_GetCharBox). The loose box is the advance from the origin joined with the ink,
+        so where the ink starts before the origin the box does too: an italic y's tail, 0.98 pt
+        left of its origin in Alegreya Italic at 10.91 pt, made its advance 5.76 pt for 4.78 and
+        the word space after it 0.079 em ('Everyexpert gets manytokens, byanyrule'). There, on a
+        baseline along a page axis, it runs from the origin to the box's far side. Elsewhere it
+        is the box's extent along the baseline: page space's quarter turn swaps the sides and the
+        direction's components alike (a sloped glyph's is its upright box's, `classify_turned`)."""
+        ux, uy = direction
+        l, b, r, t = loose
+        if max(abs(ux), abs(uy)) > AXIS:
+            x0, y0, x1, y1 = self.box(l, b, r, t)
+            ox, oy = origin
+            if ux > AXIS and x0 < ox and ink[0] <= x0 + 0.01:
+                return x1 - ox
+            if ux < -AXIS and x1 > ox and ink[2] >= x1 - 0.01:
+                return ox - x0
+            if uy > AXIS and y0 < oy and ink[1] <= y0 + 0.01:
+                return y1 - oy
+            if uy < -AXIS and y1 > oy and ink[3] >= y1 - 0.01:
+                return oy - y0
+        return abs((r - l) * ux) + abs((t - b) * uy) if self.turn % 2 == 0 else abs((t - b) * ux) + abs((r - l) * uy)
 
     def user_box(self, box: Box) -> Box:
         """A page-space box as the PDF user-space rectangle (left, bottom, right, top) that shows

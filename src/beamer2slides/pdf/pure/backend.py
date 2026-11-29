@@ -25,7 +25,7 @@ from ..api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_
                    glyph_texts, join_surrogates, joins, mul, pixel_bounds, render_matrix, stretch_across, trace,
                    transform_box)
 from ..api import Drawing, ImageInfo, Matrix, Metadata, Point, Rgb, Segment, add_stroke, draws_stroke, dropped_stroke
-from ..api import PageSpace, fill_drawing, image_digest, line_cap, quarter_turns
+from ..api import AXIS, PageSpace, fill_drawing, drawn_width, image_digest, line_cap, quarter_turns
 from .content import FontCache, Parser, PObj
 from .fonts import Font
 from .render import render_page
@@ -139,6 +139,8 @@ class Page:
         self._textpage: TextPage | None = None
         self._fonts: list[Font] = []             # font_id -> Font
         self._font_info: dict[int, FontInfo] = {}   # id(Font) -> what chars reads of it
+        # (id(Font), Unicode value) -> FPDFFont_GetGlyphPath's points, em (`_drawn_width`)
+        self._glyph_paths: dict[tuple[int, int], list[Point]] = {}
         # CPDF_PageImageCache lives as long as the page: a JPEG decoded smaller stays so
         self._image_cache: ImageCache = {}
         self._hairline = 0.0    # pt: the thinnest stroke `render` draws (set_hairline)
@@ -275,16 +277,19 @@ class Page:
             ll, lb, lr, lt = ci.loose
             gl, gb, gr, gt = ci.box  # (FPDFText_GetCharBox)
             ink = self.space.box(gl, gb, gr, gt)
-            advance = loose_advance = (abs((lr - ll) * ux) + abs((lt - lb) * uy) if self.space.turn % 2 == 0
-                                       else abs((lt - lb) * ux) + abs((lr - ll) * uy))
+            advance = loose_advance = self.space.loose_advance(ci.loose, (ox, oy), (ux, uy), ink)
             exact = True
             # (FPDFFont_GetGlyphWidth looks a Unicode value up: a character without one keeps its box,
-            # as does a joined letter, which that width does not measure: api.joins)
-            if ux > 0.999 and ci.type != NOT_UNICODE and not joins(u) \
+            # as does a joined letter, which that width does not measure: api.joins, and one whose
+            # font draws another glyph for its Unicode: pdfium_backend._drawn_width)
+            if ux > AXIS and ci.type != NOT_UNICODE and not joins(u) \
                     and self.space.ends_together(ci.box, ci.loose) and font is not None:
                 width = font.glyph_width(u, size)
                 if width > 0:
-                    advance, exact = width * stretch_across(m[0], m[1], m[2], m[3]), False
+                    font_width = width * stretch_across(m[0], m[1], m[2], m[3])
+                    advance = self._drawn_width(font, u, ci.origin, ci.font_size, (m[0], m[1], m[2], m[3]), ink,
+                                                size, font_width, loose_advance)
+                    exact = advance > font_width
             if obj is not None:  # FPDFText_GetFillColor; without an object, the colour before it
                 color = (obj.fill if obj.fill is not None else 0) & 0xFFFFFF
                 alpha = _alpha255(obj.fill_alpha)
@@ -312,6 +317,21 @@ class Page:
             if any("\ud800" <= u <= "\udfff" for u in ch.c):
                 ch.c = join_surrogates(ch.c)
         return [ch for _, ch in sorted(enumerate(out), key=lambda e: (e[1].obj, e[0]))]
+
+    def _drawn_width(self, font: Font, u: int, origin: Point, font_size: float,
+                     matrix: tuple[float, float, float, float], ink: Box, size: float, width: float,
+                     loose: float) -> float:
+        """pdfium_backend._drawn_width: FPDFFont_GetIsEmbedded, then FPDFFont_GetGlyphPath
+        (`render_text.unicode_glyph_path`) against the ink."""
+        if not font.embedded or font.is_type3:
+            return width
+        key = (id(font), u)
+        path = self._glyph_paths.get(key)
+        if path is None:
+            from .render_text import unicode_glyph_path
+            points = unicode_glyph_path(font, u)
+            path = self._glyph_paths[key] = [(px, py) for px, py, _, _ in points or []]
+        return drawn_width(self.space, path, origin, font_size, matrix, ink, size, width, loose) if path else width
 
     def glyph_widths(self, requests: Sequence[tuple[int, str, float]]) -> list[float | None]:
         out: list[float | None] = []

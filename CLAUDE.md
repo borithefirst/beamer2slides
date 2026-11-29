@@ -68,7 +68,11 @@ decorations) is a picture, or baked into a per-slide background picture.
   pixel of the slide shown 1600 px wide (`render.hairline`, `HAIRLINE_SLIDE_PX`): our 8 px/pt
   crops drew 0.1 pt lines that Slides' downscale washed out. A char without Unicode or of a
   joining script (Arabic...) keeps its loose box as its advance, never the font's width
-  (`api.joins`: that is the isolated form's). A char without Unicode of a Type 1 font reads its
+  (`api.joins`: that is the isolated form's). A loose advance runs from the origin, not from ink
+  left of it (`PageSpace.loose_advance`: an italic y's tail, 'Everyexpert'); the font's width
+  only where the glyph FPDFFont_GetGlyphPath gives for the Unicode lies on the ink, else the
+  loose box less that glyph's overhang (`api.drawn_width`, pure `render_text.unicode_glyph_path`:
+  LuaTeX's r.sc is 'r', 'Lear ning'). A char without Unicode of a Type 1 font reads its
   program's glyph name through glyphtounicode.tex (`api.glyph_texts`, `pdf/tex_glyph_names.py` from
   `tools/tex_glyph_names.py`: lualatex writes no ToUnicode, MSAM10's ▶ bullet was U+FFFD). OT1's
   \l/\L stroke (CM's code 32 `suppress`, U+FFFD) and its letter are ł/Ł (`extract._polish_strokes`);

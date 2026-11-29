@@ -207,6 +207,24 @@ Each of these was a diff against PDFium until it was ported:
     `api.joins`) keeps its loose box too: the font's width for its Unicode value is the first code
     the ToUnicode maps back, the isolated form, while the glyph drawn is the joined one (LuaTeX's
     medial yeh, 3.5 pt drawn, was given 10.91; `test_a_joined_letter_keeps_its_own_width`).
+  - The loose box is the advance from the origin joined with the ink, so a glyph inked left of
+    its origin (an italic y's tail, Alegreya's 0.98 pt) had that ink in its advance and the word
+    space after it shrank to 0.079 em ('Everyexpert'). Both backends measure a loose advance from
+    the origin to the box's far side where the box starts at ink before the origin, on a baseline
+    along a page axis (`PageSpace.loose_advance`; sloped glyphs keep the box's extent,
+    `classify_turned` corrects it). Where the ink reaches the far side, the font's width is taken
+    only if the glyph FPDFFont_GetGlyphPath gives for the char's Unicode - the same lookup
+    FPDFFont_GetGlyphWidth makes, the first code the ToUnicode maps to it - lies on the char's
+    ink within `api.GLYPH_MATCH` (0.005 em), for an embedded font: LuaTeX writes an OpenType
+    small capital r.sc with ToUnicode 'r', and with r in the subset r.sc took r's width ('Lear
+    ning'). Another glyph's advance, which neither backend can ask for (PDFium has no width by
+    code), is the loose box less what the measured glyph's ink overhangs its own width, never
+    under that width (`api.drawn_width`: Alegreya's two f's, the loose box alone 'ofthe'). The
+    pure reader ports that call (`render_text.unicode_glyph_path`: the code's glyph
+    through GetCharPosList, else the fallback face's, LoadGlyphPath). A substitute keeps the
+    font's width without asking: its path is bent to /Widths and the lookup moves the multiple
+    master blend (`test_a_glyph_the_font_does_not_measure_for_its_unicode_keeps_its_own_width`,
+    `test_a_glyph_reaching_left_of_its_origin_advances_from_its_origin`).
   - A char with no Unicode of a Type 1 font reads as the text TeX Live's glyphtounicode.tex gives
     the glyph name its program's own /Encoding says for its code (`api.glyph_texts`, the 351 names
     FreeType's psnames misses in `pdf/tex_glyph_names.py`, written by `tools/tex_glyph_names.py`).
