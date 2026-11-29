@@ -1,16 +1,19 @@
 """Chinese and Japanese text laid out as its PDF sets it, on pages taken from xelatex (xeCJK)
-PDFs, the geometry of the reproducers trimmed to what matters:
+and lualatex (luatexja) PDFs, the geometry of the reproducers trimmed to what matters:
 
 - a sentence of twelve ideographs or fewer beside a drawing was a figure label (counted as
   characters, twelve are a whole sentence of 12 em), baked into the plot's picture, and the
   legend lines above it with it (`assign_reasons`, `short_label`);
 - a paragraph's line opening on a character and a comma that may not start a line ('下，'):
   the character alone seemed to fit where the line above ended, and the paragraph was cut in
-  two there (`continues`, `kinsoku_unit`)."""
+  two there (`continues`, `kinsoku_unit`);
+- luatexja's 11pt Japanese, which its JFM sets at 0.962 of the size (10.497 bp), at metropolis'
+  15.58 pt pitch: 1.484 of the span's size, past a wrapped line's 1.45 em, and each line was a
+  paragraph of its own (`continues`, `tex_size`)."""
 
 from beamer2slides import ir
 from beamer2slides.classify import classify_page
-from beamer2slides.classify_text import kinsoku_unit
+from beamer2slides.classify_text import kinsoku_unit, tex_size
 from beamer2slides.raw_types import DrawingType, PathItem, RawDrawing, RawPage, RawSpan
 
 BODY = 10.909
@@ -105,3 +108,22 @@ def test_what_a_cjk_line_cannot_break_inside():
     assert kinsoku_unit("「大規模」") == 2  # an opening bracket may not end one
     assert kinsoku_unit("しょう") == 2  # nor a small kana start one
     assert kinsoku_unit("言。」と") == 3
+
+
+def test_a_luatexja_paragraph_at_metropolis_pitch_is_one_paragraph():
+    # luatexja-fontspec, IPAexMincho, metropolis: four lines 15.58 pt apart
+    lines = [("本発表では、最新の画像認識モデルについて紹介します。特に、", 112.12, 120.41),
+             ("精度とパラメータ数のトレードオフに注目し、実用的なモデル選", 127.7, 135.99),
+             ("択の指針を示します。また、今後の研究の方向性についても議論", 143.28, 151.57)]
+    words = [(t, "IPAexMincho", 28.35, 332.76, top, base) for t, top, base in lines] + \
+        [("します。", "IPAexMincho", 28.35, 70.33, 158.87, 167.15)]
+    slide = classify_page(page((362.83, 272.13), spans(words, 10.497), []), 10.497)
+    said = texts(slide)
+    assert len(said) == 1 and said[0].endswith("議論します。")
+
+
+def test_the_size_tex_set_a_span_at():
+    assert abs(tex_size(10.497, "本発表") - 10.909) < 0.01  # luatexja's JFM: 0.962 of 11pt
+    assert abs(tex_size(7.669, "注") - 7.97) < 0.01  # \scriptsize
+    assert tex_size(10.909, "本発表") == 10.909  # xeCJK: the size asked for
+    assert tex_size(10.497, "Model") == 10.497  # no CJK, no JFM

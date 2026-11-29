@@ -16,7 +16,7 @@ from .classify_text import (
     family_of, first_word_width, footnote_mark, formula_groups, gap_between, glued, is_code, is_mono, last_word_width,
     line_starts, line_word_width, look, math_family, math_pieces, math_text, negate, on_columns, prime_size,
     prose_spaces, raised_mark, reading_order, script_in_script, script_of, script_size, stretched, thick_spaces,
-    line_break_width, thin_span, unscripted_mark,
+    line_break_width, tex_size, thin_span, unscripted_mark,
     WORD_GAP_MIN_EM, wide_columns, wide_gap, widened, widens_after, with_accent, with_text, word_gap,
 )
 from .classify_lines import LinesMixin, ends_in_leader, leader_line, leader_pitch, overprint_word, prints_over
@@ -515,7 +515,8 @@ class ParagraphsMixin(LinesMixin):
         # and every wrap of a figure credit or a statistics note was a paragraph of its own
         # (talks r_smallpar, bio). The wrap tests below still part lines broken by hand.
         outer = par.size < self.body - 0.5 and OUTER_PITCH[0] * self.body <= pitch <= OUTER_PITCH[1] * self.body
-        if not (0 < pitch <= 1.45 * par.size or outer):
+        # (an em of the size TeX was asked for: luatexja's Japanese reports 0.962 of it, `tex_size`)
+        if not (0 < pitch <= 1.45 * tex_size(par.size, par.first.main.text) or outer):
             return None
         if self.panel_of(line.rect) != self.panel_of(par.rect):
             return None

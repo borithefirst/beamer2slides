@@ -924,6 +924,30 @@ def cjk_sentence(text: str) -> bool:
     return any(c in CJK_SENTENCE_MARKS for c in text)
 
 
+# luatexja's JFMs (jfm-ujis, jfm-min) set a full-width character at zw = 0.962216 of the size
+# asked for, and luatexja loads the face at zw: 11pt Japanese is a 10.497 bp span, its
+# \baselineskip 11pt's (IPAex under metropolis, \scriptsize 7.669, \large 11.503).
+JFM_ZW = 0.962216
+# LaTeX's sizes, \tiny to \Huge of the 10, 11 and 12pt classes and beamer's larger ones, in bp.
+TEX_SIZES = tuple(round(pt * 72 / 72.27, 3) for pt in (5, 6, 7, 8, 9, 10, 10.95, 12, 14.4, 17.28, 20.74, 24.88, 29.86))
+
+
+def tex_size(size: float, text: str) -> float:
+    """The size TeX set `text` of `size` at, its \\baselineskip's: Chinese or Japanese text
+    luatexja's JFM scaled reports 0.962 of it (`JFM_ZW`), told by its size divided out being one
+    of LaTeX's sizes and its own size none. A Japanese paragraph's 11pt lines at metropolis'
+    15.58 pt pitch were 1.484 of their 10.497, past a wrapped line's 1.45 em: each line a
+    paragraph of its own (m_ja_metro); 1.428 of 10.909. xeCJK sets text at the size asked for."""
+    if cjk(text.strip()[:1]) and not tex_known(size) and tex_known(size / JFM_ZW):
+        return size / JFM_ZW
+    return size
+
+
+def tex_known(size: float) -> bool:
+    """Is `size` one of LaTeX's (`TEX_SIZES`), to 0.01 bp."""
+    return any(abs(size - t) <= 0.01 for t in TEX_SIZES)
+
+
 # What may not start a line in Chinese and Japanese (kinsoku shori; UAX #14's CL, CP, EX, IS
 # and NS): closing brackets, stops and commas, small kana, the prolonged sound mark and the
 # iteration marks. xeCJK and luatexja carry the character before one down with it.
