@@ -116,8 +116,10 @@ class PageClassifier(ReasonsMixin):
     def classify(self) -> ir.Slide:
         self.raw = without_page_frame(self.raw)  # (background, as the page's own fill is)
         spans = self.spans()
-        self.text_decorations(spans)
+        # (underscores first: the words of \uline{a\_b c} cover 66% of its rule without their
+        # "_", under text_decorations' 80%, and its pieces made the item a formula picture)
         self.underscores(spans)
+        self.text_decorations(spans)
         self.spans_by_id = {s.id: s for s in spans}
         self.analyse_graphics()
         # (after the braces: a brace's CMEX pieces go with their label, see join_braces)

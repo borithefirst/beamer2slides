@@ -147,7 +147,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   `calibration/tex_fonts.json` from `tools/tex_fonts.py`): ligatures, dashes, weights, TS1, T2A; a Type 3
   font advancing over 8 of its size (Ghostscript's CMMI at 0.12 Tf) is scaled to its line's em (`extract._em_sizes`). OT1's `\_` is a rule, read back as `_` (`classify.underscores`, span
   `drawn`: no page object; a bar only with a baseline under it within `UNDER_RULE_EM`, never the
-  next line's; a rule beside one taken is one, `\_\_init`); an inline icon a line took as its bullet, or the box or ball its number is drawn on
+  next line's; a rule beside one taken is one, `\_\_init`; found before ulem's runs, standing on the
+  baseline, never under it, `UNDERSCORE_SINKS_EM`); an inline icon a line took as its bullet, or the box or ball its number is drawn on
   (`drawn_mark`), is no figure region, and a line wrapped
   under it no label (`wrapped_end` counts the bullet); a CMEX glyph hangs from its origin, so an inline `\sum` between words
   is joined to their line (`join_hanging_operators`) and becomes part of its formula hole, as
@@ -155,6 +156,7 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   two words of prose there, one before it, an item's label or the row in a paragraph's flow, `in_sentence`, else
   a display: a display's \text words are none); an item that is all formula is one hole after its
   bullet, whatever italic words (`dx`) it holds: an item is never a display (`complex_or_item`);
+  an item of icons alone (`\item \faStar`) is its bullet and the icons as holes (`icon_only`, `icon_item`);
   a limit line nearer another line's big operator is that one's (`limit_gap`).
   Text the PDF hides (off the page, outside its clip, under a later opaque fill or image, alpha 0:
   5 of 9 samples) is dropped at extract (`extract.Visibility`, `PageObject.clip`, raw `hidden_text`).
@@ -405,7 +407,7 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   frame panel with it. A `\colorbox` alone on
   its line is a panel, inside a line a highlight padded by no-break spaces.
 - Decorations on words: underline/strike/highlight runs (ulem's pieces chained: \uuline's overlapping
-  ones, \dashuline's at one pitch, `dash_gap`); words on small graphics and complex inline
+  ones, \dashuline's at one pitch, `dash_gap`, its first dash up to a pitch after its words: leaders); words on small graphics and complex inline
   formulas become **holes** (no-break Roboto Mono spaces) with the picture placed over them by
   measurement on scratch slides (`emit.measure_places`), predicted from the measured advances
   before the hole on its PDF line (`emit_holes.slides_hole_x`, the paragraph as its box holds it

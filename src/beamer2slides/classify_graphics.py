@@ -23,6 +23,8 @@ FRAME_RULE_PT = 1.5  # a filled box this thin is a rule (\fcolorbox's \fboxrule,
 FRAME_REACH = 1.5    # how far a frame's rule may lie from the edge of the box it frames
 DECOR_SHORT = 0.12 # em a decoration ends before its span's end for its trailing punctuation to be left out
 PAGE_FRAME_INSET = 0.075  # of the page's width and height: how far in from each edge a border framing the page lies
+KERN_EM = 0.1  # em a gap between two spans is a kern of one word at most (the .06 em before OT1's "_"), never a space
+UNDERSCORE_SINKS_EM = 0.05  # em an underscore's rule may lie under the baseline (it stands on it; ulem's underlines lie 0.14 em or more under it)
 UNDER_RULE_EM = 1.05  # em below a short rule a baseline set under it lies within (`underscores`); the next line lies further
 
 Axis = Literal["h", "v"]
@@ -268,11 +270,9 @@ class GraphicsMixin(TablesMixin):
         just below or through a stretch of words, or a filled box tightly around words and
         touching no other graphics.
         Sets the span attributes and remembers the drawings (they leave the background with
-        the text, and are not graphics)."""
-        self.decor_ids = set()
-        self.decor_rects = {}
+        the text, and are not graphics). After `underscores`, whose rules are taken already."""
         flat = [s for s in spans if s.horizontal and s.text.strip()]
-        drawings = [(d, Rect.of(d["bbox"])) for d in self.raw["drawings"]]
+        drawings = [(d, Rect.of(d["bbox"])) for d in self.raw["drawings"] if d["id"] not in self.decor_ids]
 
         def is_rule(d: RawDrawing, r: Rect) -> bool:
             return r.h <= 1.2 and ((d["type"] == "f" and d["items"] == "re") or (d["type"] == "s" and d["items"] == "l"))
@@ -324,8 +324,14 @@ class GraphicsMixin(TablesMixin):
                 continue
             ops = d["items"]
             if is_rule(d, r):
+                # (\dashuline's dashes are leaders aligned to the enclosing box: the first starts up
+                # to a dash and its gap after the words do, \dashuline{my\_var} 4.26 pt, 0.39 em,
+                # after "my"; refused, the dashes and the "_" made the item a formula picture. Only
+                # a word the first dash lies under: "a \dashuline{b}"'s "a" ends a space before it)
+                lead = dash + Rect.of(d["bbox"]).w if dash else 0.0
+
                 def within(s: Span) -> bool:
-                    return r.x0 - 1 <= s.rect.x0 and s.rect.x1 <= r.x1 + max(1.0, 0.3 * s.size) + (dash or 0.0)  # "out," past the rule
+                    return (r.x0 - 1 <= s.rect.x0 or r.x0 - 1 - lead <= s.rect.x0 and s.rect.x1 > r.x0) and s.rect.x1 <= r.x1 + max(1.0, 0.3 * s.size) + (dash or 0.0)  # "out," past the rule
                 words = sorted((s for s in flat if within(s) and 0 < r.cy - s.baseline <= 0.45 * s.size), key=lambda s: s.rect.x0)
                 # \sout: the rule runs through the middle of the lower-case letters.
                 struck = sorted((s for s in flat if within(s) and 0.12 * s.size <= s.baseline - r.cy <= 0.4 * s.size),
@@ -340,7 +346,10 @@ class GraphicsMixin(TablesMixin):
                     continue
                 size = max(s.size for s in words)
                 gaps = [b.rect.x0 - a.rect.x1 for a, b in zip(words, words[1:])]
-                covered = sum(s.rect.w for s in words)
+                # (a word's own kerns are covered: the .06 em before OT1's "_", or \uline{a\_b c}'s
+                # words covered 79.9% of its rule)
+                covered = sum(s.rect.w for s in words) + sum(g for g in gaps if g <= KERN_EM * size)
+                ruled = r.w + max(0.0, r.x0 - words[0].rect.x0) if dash else r.w
 
                 # (a rule over words below it: an overline, a fraction bar; not the next line of
                 # text under a wrapped underline, whose words run on past the rule)
@@ -352,13 +361,13 @@ class GraphicsMixin(TablesMixin):
                                            and (s.baseline - r.cy < 0.75 * size or r.expand(size).contains(run_of(s).x0, r.cy)
                                                 and r.expand(size).contains(run_of(s).x1, r.cy) and not flush_line(s))
                                            for s in flat)
-                if below or covered < 0.8 * r.w or any(g > 0.6 * size for g in gaps) or \
+                if below or covered < 0.8 * ruled or any(g > 0.6 * size for g in gaps) or \
                         (strike and max(s.baseline for s in words) - min(s.baseline for s in words) > 0.1 * size) or \
-                        abs(words[0].rect.x0 - r.x0) > 0.3 * size or \
+                        not -0.3 * size - lead <= words[0].rect.x0 - r.x0 <= 0.3 * size or \
                         not -0.3 * size <= words[-1].rect.x1 - r.x1 <= (dash or 0.0) + 0.3 * size:
                     continue
                 if dash:  # (dashes stop where the next would not fit: "words" ran 3.5 pt on)
-                    r = r.union(Rect(r.x0, r.y0, words[-1].rect.x1, r.y1))
+                    r = r.union(Rect(words[0].rect.x0, r.y0, words[-1].rect.x1, r.y1))
                 for s in words:
                     if strike:
                         s.strike = True
@@ -422,12 +431,16 @@ class GraphicsMixin(TablesMixin):
         signs = [s for s in flat if s.font.startswith("CMEX") or "√" in s.text]
         flat = [s for s in flat if s not in signs]
         rules = [(d, Rect.of(d["bbox"])) for d in self.raw["drawings"]
-                 if d["id"] not in self.decor_ids and d["bbox"][3] - d["bbox"][1] <= 0.8
+                 if d["bbox"][3] - d["bbox"][1] <= 0.8
                  and ((d["type"] == "s" and d["items"] == "l") or (d["type"] == "f" and d["items"] == "re"))]
         # A doubled underscore (`\texttt{\_\_init\_\_}`) is two rules 0.06 em apart: the outer one
         # of each pair has only its twin beside it ("gets" 0.40 em before `\_\_init`), so a rule
         # beside an underscore already taken is one too, in passes until none joins. Alone, the
         # outer rules made the item's words a formula picture.
+        # The rule stands on the baseline (its middle 0.2 pt over it, 0.02 em), where ulem's
+        # pieces lie under it (\uline 0.29 em, \uuline's upper row 0.14 em) or through the words
+        # (\sout 0.24 em over it): this runs before `text_decorations` chains them, so a piece
+        # under the space after a word, as long as an underscore, is never one.
         made: dict[int, Span] = {}  # by the rule's place in the drawings
         joined = True
         while joined:
@@ -435,7 +448,8 @@ class GraphicsMixin(TablesMixin):
             for k, (d, r) in enumerate(rules):
                 if k in made:
                     continue
-                beside = [s for s in flat + list(made.values()) if 0.2 * s.size <= r.w <= 0.7 * s.size and abs(r.cy - s.baseline) <= 0.12 * s.size
+                beside = [s for s in flat + list(made.values()) if 0.2 * s.size <= r.w <= 0.7 * s.size
+                          and -0.12 * s.size <= r.cy - s.baseline <= UNDERSCORE_SINKS_EM * s.size
                           and (-0.5 <= r.x0 - s.rect.x1 <= 0.25 * s.size or -0.5 <= s.rect.x0 - r.x1 <= 0.25 * s.size)]
                 # (Something set under it stands on a baseline less than an em below it: an overbar's
                 # letter, a denominator, 0.94 em in display style. The line TeX wrapped below stands a

@@ -12,7 +12,9 @@ geometry of review reproducers, trimmed to what matters):
   \\sum \\lambda_i$`, enumerate's "1. tr(A) = ∑ⁿᵢ₌₁ λᵢ"): Slides' runs cannot carry the ∑, so
   the item went into a display picture with its bullet, two numbered items with their numbers
   into one (`math_kind`); the formula is one hole after the bullet. The scripts stacked on the
-  ∑, "n" over "i", had read as the word "ni" (`prose_share`).
+  ∑, "n" over "i", had read as the word "ni" (`prose_share`);
+- an item of an icon alone (`\\item \\faStar`): a figure by its characters, too small for a
+  picture, so the item and its bullet were lost (`icon_only`, `icon_item`).
 
 And a sentence opening on, or running through, an inline matrix (`For $A = \\begin{pmatrix} 2
 & 1 \\\\ 1 & 2 \\end{pmatrix}$, the vector ...`): line building cut its row at the matrix, whose
@@ -415,3 +417,48 @@ def test_pictures_opening_lines_with_no_marker_are_no_holes():
     slide = classify_page(picture_items("none"), BODY)
     assert [e for e in slide["elements"] if e["kind"] == "image" and e["role"] == "math"] == []
     assert all(p["bullet"] is None for p in paragraphs(slide))
+
+
+def icon_only_items(marker: str) -> RawPage:
+    # \item First item with / \item \faStar / \item \faWind / \item Last item with, then an
+    # enumerate's \item \faCheck: Madrid's balls ("ball", the "3" on a 10 pt ball), the plain
+    # theme's ▶ and "3." ("glyph"), or nothing before the icons ("none")
+    x = 50.16 if marker == "glyph" else 32.73
+    lead: list[list[Word]] = [[("▶", "MSAM10", BODY, 36.22, 44.7, y - 10.91, y)] if marker == "glyph" else []
+                              for y in (88.77, 104.06, 120.6, 137.14)]
+    number: list[Word] = {"glyph": [("3.", "CMSS10", BODY, 36.22, 44.7, 182.46, 190.99)],
+                          "ball": [("3", "CMSS8", 5.98, 20.84, 24.01, 185.68, 190.35)]}.get(marker, [])
+    words = spans(lead[0] + [("First", "CMSS10", BODY, x, x + 20.65, 80.24, 88.77),
+                             ("item", "CMSS10", BODY, x + 24.28, x + 44.32, 80.24, 88.77),
+                             ("with", "CMSS10", BODY, x + 47.96, x + 67.58, 80.24, 88.77)] +
+                  lead[1] + [("⋆", ICON, BODY, x, x + 12.27, 95.77, 105.31)] +
+                  lead[2] + [("�", ICON, BODY, x, x + 11.21, 112.3, 121.85)] +
+                  lead[3] + [("Last", "CMSS10", BODY, x, x + 19.26, 129.86, 138.38),
+                             ("item", "CMSS10", BODY, x + 22.89, x + 42.93, 129.86, 138.38),
+                             ("with", "CMSS10", BODY, x + 46.58, x + 66.19, 129.86, 138.38)] +
+                  number + [("✓", ICON, BODY, x, x + 10.91, 181.44, 190.99)])
+    balls: list[RawImage] = [{"id": f"p0i{k}", "bbox": [22.0, y, 28.0, y + 6.0], "px": [6, 6]}
+                             for k, y in enumerate([84.0, 101.0, 117.0, 134.0])] + \
+        [{"id": "p0i4", "bbox": [17.0, 184.0, 27.0, 194.0], "px": [10, 10]}] if marker == "ball" else []
+    return page(words, balls)
+
+
+@pytest.mark.parametrize("marker", ["ball", "glyph"])
+def test_an_item_of_an_icon_alone_keeps_its_bullet_and_the_icon_as_a_hole(marker: str):
+    # (the icon alone, or after its ▶ or number, was a figure by its characters, under
+    # PICTURE_MIN_PT and so left in the background: the item and its bullet were lost; the plain
+    # enumerate's "3." outnumbered its ✓, which was left in the background "unsure")
+    slide = classify_page(icon_only_items(marker), BODY)
+    items = paragraphs(slide)
+    assert [words(p) for p in items] == ["First item with", "", "", "Last item with", ""]
+    assert all(p["bullet"] is not None for p in items[:4])
+    holes = [e for e in slide["elements"] if e["kind"] == "image" and e["role"] == "math"]
+    assert len(holes) == 3  # the star, the wind, the check
+    assert slide["left_in_background"] == []
+
+
+def test_icons_on_lines_of_their_own_with_no_bullet_are_no_items():
+    # the guard: nothing before the icons, no item - they are no holes of a paragraph
+    slide = classify_page(icon_only_items("none"), BODY)
+    assert "" not in [words(p) for p in paragraphs(slide)]
+    assert [e for e in slide["elements"] if e["kind"] == "image" and e["role"] == "math"] == []

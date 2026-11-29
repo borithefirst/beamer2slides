@@ -123,6 +123,40 @@ class ReasonsMixin(FiguresMixin):
         outside = [s for s in words if not any(reg.expand(1).contains(s.rect.cx, s.rect.cy) for reg in self.regions)]
         return len(words) >= 2 and len(outside) >= 1
 
+    def icon_only(self, line: Line) -> bool:
+        """A line of inline icon glyphs alone after at most one span opening it (its bullet or
+        number), each icon's figure region holding nothing but icons: `\\item \\faStar` with no
+        words, which `icon_item` makes an item if `detect_bullet` finds its bullet."""
+        words = [s for s in line.spans if s.text.strip()]
+        icons = [s for s in words if s.info.family == "icon"]
+        rest = [s for s in words if s.info.family != "icon"]
+        if not icons or len(rest) > 1 or any(o.rect.x0 > s.rect.x0 for o in rest for s in icons) or \
+                any(max(s.rect.w, s.rect.h) > 1.6 * line.size for s in icons):
+            return False
+        glyphs = [s.rect for s in self.spans_by_id.values() if s.info.family == "icon"]
+        return all(any(g.contains_rect(o, tol=0.5) for g in glyphs)
+                   for r in self.regions if any(r.intersects(s.rect) for s in icons)
+                   for o in self.graphics if r.contains_rect(o, tol=0.5))
+
+    def icon_item(self, line: Line, figure: bool) -> None:
+        """An `icon_only` line `detect_bullet` found a bullet for is a list item whose words are
+        its icons, each a hole; with none it is the figure its icons' regions make it, if its
+        characters made it one (`figure`).
+        (Madrid's `\\item \\faStar` is the icon alone beside its ball, the plain theme's a ▶ and
+        the icon, an enumerate's \\faCheck a number on its ball and the icon: all three a figure
+        by their characters, under PICTURE_MIN_PT and so left in the background, the item and its
+        bullet lost from the text. The plain enumerate's "3." outnumbers its icon: the item was
+        written, its ✓ left in the background, "unsure".)"""
+        icons = [s for s in line.spans if s.text.strip() and s.info.family == "icon" and s not in line.bullet_spans]
+        if line.bullet is None or not icons or \
+                any(s.text.strip() and s not in line.bullet_spans and s not in icons for s in line.spans):
+            if figure:
+                line.bullet, line.tab, line.reason = None, None, "figure"
+                line.bullet_spans.clear()
+                line.holes.clear()
+            return
+        line.add_holes([[s] for s in icons if not any(s in h for h in line.holes)])
+
     def detect_bullet(self, line: Line) -> None:
         if reads_rtl(line):
             self.detect_rtl_bullet(line)
@@ -785,13 +819,17 @@ class ReasonsMixin(FiguresMixin):
 
     def assign_reasons(self, lines: list[Line]) -> None:
         self.all_lines = lines
+        icon_lines: list[Line] = []  # (figures by their characters until detect_bullet says: icon_item)
         for line in lines:
             if not all(s.horizontal for s in line.spans):
                 line.reason = "rotated"
             elif self.graphic_holes(line):
                 pass  # prose with boxed or circled words
             elif self.inside_figure_share(line) >= 0.5 and not self.prose_under_graphic(line):
-                line.reason = "figure"
+                if self.icon_only(line):
+                    icon_lines.append(line)
+                else:
+                    line.reason = "figure"
             elif line.size <= 0.7 * self.body and (line.rect.y1 <= 0.13 * self.H or line.rect.y0 >= 0.87 * self.H):
                 line.reason = "theme"
             elif line.text.strip() and all(s.id in self.furniture for s in line.spans if s.text.strip()):
@@ -803,6 +841,8 @@ class ReasonsMixin(FiguresMixin):
         for line in lines:
             if line.reason is None:
                 self.detect_bullet(line)
+                if self.icon_only(line):
+                    self.icon_item(line, any(line is o for o in icon_lines))
         self.label_tabs(lines)
 
         # Short labels next to figures (axis ticks, axis labels) belong to the figure, and so does
