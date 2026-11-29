@@ -436,6 +436,14 @@ def literal_list_numbers(slides: list[ir.Slide]) -> None:
             slide["elements"][first_text:first_text] = pictures
 
 
+def upright(texts: list[ir.TextElement]) -> list[ir.TextElement]:
+    """The texts that may be a slide's title: those not turned (`rotated_texts`). A title is the
+    layout's placeholder, which is written upright: \\rotatebox{90}{\\Large Results overview}
+    beside a minipage on an untitled frame (14.35 pt over a 10.91 pt body) was its title, framed
+    in its own turned frame at (-329.2, 47.4), 329 pt off the slide's left edge."""
+    return [e for e in texts if not e.get("rotation")]
+
+
 def mark_title_page(slides: list[ir.Slide], doc_title: str) -> None:
     """On the title page, the box showing the document title (from the PDF metadata, which
     beamer fills as "Title - Subtitle") becomes the slide's title."""
@@ -448,7 +456,7 @@ def mark_title_page(slides: list[ir.Slide], doc_title: str) -> None:
         texts = [e for e in slide["elements"] if e["kind"] == "text"]
         if any(e["role"] == "title" for e in texts):
             continue
-        for e in texts:
+        for e in upright(texts):
             first = norm("".join(r["text"] for r in e["paragraphs"][0]["runs"]))
             if len(first) >= 3 and wanted.startswith(first):
                 e["role"] = "title"
@@ -534,10 +542,14 @@ def shifted_place(keys: list[dict[tuple[str, int, int, str], ir.ThemeText]], lk:
 
 def mark_big_headings(slides: list[ir.Slide], body: float) -> None:
     """Slides without a frame title (section pages, "Thank you!") use their single, clearly
-    largest heading as the title, so it shows up in Slides' outline and navigation."""
+    largest heading as the title, so it shows up in Slides' outline and navigation. A turned
+    heading is none (`upright`)."""
     for slide in slides:
         texts = [e for e in slide["elements"] if e["kind"] == "text"]
         if not texts or any(e["role"] == "title" for e in texts):
+            continue
+        texts = upright(texts)
+        if not texts:
             continue
         sizes = sorted((max(p["size"] for p in e["paragraphs"]), i) for i, e in enumerate(texts))
         size, i = sizes[-1]

@@ -52,9 +52,12 @@ Ground = Callable[[Sequence[float]], str]
 # (a slide is read as `ObjectMap`: sync hands over its own copies, whose values are no `Json` to the checker)
 
 def title_element(slide: ObjectMap) -> int | None:
-    """Index of the element that becomes the slide's title placeholder."""
+    """Index of the element that becomes the slide's title placeholder. Not a turned text
+    (`rotation`): the placeholder is placed upright, in the text's own turned frame, which put a
+    \\rotatebox{90} heading 329 pt off the slide (classify gives a turned text no title role,
+    `classify.upright`; a deck.json from before is written as a turned text box)."""
     for i, el in enumerate(maps_of(slide["elements"], "elements")):
-        if el["kind"] == "text" and el["role"] == "title":
+        if el["kind"] == "text" and el["role"] == "title" and not el.get("rotation"):
             return i
     return None
 
