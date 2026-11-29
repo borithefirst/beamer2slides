@@ -1012,6 +1012,16 @@ class GraphicsMixin(TablesMixin):
         # row (`head_rule`).
         self.table_rules = [part for g in rules.values() for part in stacked_boxes(g, uprights, words, self.body)
                             if len(part) >= 2 or head_rule(part[0].rect, self.raw["spans"])]
+        # (a ruled algorithm float's rules, under half the page wide - an algorithm in a column -
+        # frame pseudocode, no table: hairlines as a wide one's are (`is_decoration`), its words
+        # text. As a table's, its span was one picture: narrow.pdf's algorithm 0 of 74 native)
+        for group in [g for g in self.table_rules if self.frames_pseudocode(g)]:
+            self.table_rules.remove(group)
+            for rule in group:
+                graphics = [g for g in graphics if g is not rule.rect]
+                for i in [i for i, r in self.graphic_drawings.items() if r is rule.rect]:
+                    del self.graphic_drawings[i]
+                self.decorations.append(rule.rect)
         for group in self.table_rules:
             graphics.append(union_all(r.rect for r in group))
         # A short stroke touching other graphics is an arrow shaft or a tick, not a fraction bar.

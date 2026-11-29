@@ -176,3 +176,163 @@ def test_a_tight_ttfamily_tables_columns_stay_apart():
                          rule(18, 103.72, 259.11, 180.42, 0.87)])
     assert kinds(slide) == ["table/table"]
     assert cells(slide) == [row for row, _ in TIGHT]  # the head was ['option', 'short meaning', '']
+
+
+# hunt talks2-1: algorithm + algpseudocode (numbered, \Comment) in beamer 11 pt, algpx.pdf, its
+# rows 1, 2, 3, 6 and 10. The float's ruled style draws three rules of one extent (0.84 W): the
+# gaps after the line numbers (2.0-5.0 em) and before the flush-right comments (12.4, 14.0 em)
+# were cells, the rules a table's (`table_hairlines`), the table refused and the algorithm one
+# picture: 12 of 191 characters native.
+ALGPX: list[Word] = [
+    ("Algorithm", "CMSSBX10", 10.909, 28.35, 77.6, 65.13, 76.04, 73.66),
+    ("1", "CMSSBX10", 10.909, 81.6, 87.6, 65.13, 76.04, 73.66),
+    ("Binary", "CMSS10", 10.909, 91.27, 120.44, 65.13, 76.04, 73.66),
+    ("search", "CMSS10", 10.909, 124.07, 152.23, 65.13, 76.04, 73.66),
+    ("1:", "CMSS9", 8.966, 34.27, 41.43, 81.34, 90.3, 88.34),
+    ("function", "CMSSBX10", 10.909, 46.89, 87.43, 79.82, 90.73, 88.34),
+    ("Search", "CMCSC10", 10.909, 91.09, 129.98, 77.43, 88.34, 88.34),
+    ("2:", "CMSS9", 8.966, 34.27, 41.43, 94.88, 103.85, 101.89),
+    ("lo", "CMSSI10", 10.909, 63.26, 71.31, 93.37, 104.28, 101.89),
+    ("←", "CMSY10", 10.909, 75.07, 85.98, 93.22, 104.13, 101.89),
+    (" 1,", "CMSS10", 10.909, 85.98, 97.48, 93.37, 104.28, 101.89),
+    ("hi", "CMSSI10", 10.909, 101.13, 109.35, 93.37, 104.28, 101.89),
+    ("←", "CMSY10", 10.909, 113.46, 124.37, 93.22, 104.13, 101.89),
+    (" n", "CMSSI10", 10.909, 124.37, 133.03, 93.37, 104.28, 101.89),
+    ("▷", "CMMI10", 10.909, 268.67, 274.12, 93.37, 104.28, 101.89),
+    ("search", "CMSS10", 10.909, 277.76, 305.91, 93.37, 104.28, 101.89),
+    ("range", "CMSS10", 10.909, 309.55, 334.42, 93.37, 104.28, 101.89),
+    ("3:", "CMSS9", 8.966, 34.27, 41.43, 108.43, 117.4, 115.44),
+    ("while", "CMSSBX10", 10.909, 63.26, 88.63, 106.92, 117.82, 115.44),
+    ("lo", "CMSSI10", 10.909, 92.29, 100.34, 106.92, 117.82, 115.44),
+    ("≤", "CMSY10", 10.909, 104.1, 112.57, 106.77, 117.68, 115.44),
+    (" hi", "CMSSI10", 10.909, 112.57, 123.84, 106.92, 117.82, 115.44),
+    ("do", "CMSSBX10", 10.909, 128.55, 140.67, 106.92, 117.82, 115.44),
+    ("6:", "CMSS9", 8.966, 34.27, 41.43, 149.08, 158.05, 156.09),
+    ("return", "CMSSBX10", 10.909, 95.98, 126.32, 147.56, 158.47, 156.09),
+    ("mid", "CMSSI10", 10.909, 129.97, 146.86, 147.56, 158.47, 156.09),
+    ("▷", "CMMI10", 10.909, 299.7, 305.15, 147.56, 158.47, 156.09),
+    ("found", "CMSS10", 10.909, 308.79, 334.46, 147.56, 158.47, 156.09),
+    ("10:", "CMSS9", 8.966, 29.66, 41.42, 203.28, 212.24, 210.29),
+    ("end", "CMSSBX10", 10.909, 46.89, 64.71, 201.76, 212.67, 210.29),
+    ("function", "CMSSBX10", 10.909, 68.34, 108.88, 201.76, 212.67, 210.29),
+]
+
+
+def test_a_numbered_algorithm_in_a_ruled_float_is_text_not_a_picture():
+    slide = page(ALGPX, [rule(16, 28.35, 334.49, 63.69, 0.8), rule(17, 28.35, 334.49, 77.97, 0.4),
+                         rule(18, 28.35, 334.49, 214.66, 0.4)])
+    assert "image/figure" not in kinds(slide) and "table/table" not in kinds(slide)  # was one picture
+    assert slide["left_in_background"] == []
+    assert "2:\tlo ←\u20081, hi ← n" in texts(slide) and "▷ search range" in texts(slide)
+
+
+def test_a_ruled_algorithm_in_a_column_is_text_its_rules_hairlines():
+    """The float in a 0.48 \\textwidth column: its rules (0.41 W) are a table's group in
+    `analyse_graphics` whatever their rows, and its span was one picture. Its rows are numbered
+    (`numbered_lines`) and hold no cells: hairlines, as a wide float's are."""
+    words: list[Word] = [
+        ("Algorithm", "CMSSBX10", 10.909, 22.98, 72.23, 101.88, 112.79, 110.4),
+        ("1", "CMSSBX10", 10.909, 76.24, 82.24, 101.88, 112.79, 110.4),
+        ("Search", "CMSS10", 10.909, 85.9, 115.93, 101.88, 112.79, 110.4),
+        ("1:", "CMSS9", 8.966, 28.9, 36.06, 117.47, 126.44, 124.48),
+        ("lo", "CMSSI10", 10.909, 41.53, 49.58, 115.96, 126.87, 124.48),
+        ("←", "CMSY10", 10.909, 53.34, 64.25, 115.81, 126.72, 124.48),
+        (" 1", "CMSS10", 10.909, 64.25, 72.73, 115.96, 126.87, 124.48),
+        ("▷", "CMMI10", 10.909, 135.93, 141.38, 115.96, 126.87, 124.48),
+        ("range", "CMSS10", 10.909, 145.02, 169.9, 115.96, 126.87, 124.48),
+        ("2:", "CMSS9", 8.966, 28.9, 36.06, 131.02, 139.99, 138.03),
+        ("while", "CMSSBX10", 10.909, 41.53, 66.9, 129.51, 140.41, 138.03),
+        ("lo", "CMSSI10", 10.909, 70.56, 78.61, 129.51, 140.41, 138.03),
+        ("≤", "CMSY10", 10.909, 82.37, 90.85, 129.36, 140.27, 138.03),
+        (" hi", "CMSSI10", 10.909, 90.85, 102.11, 129.51, 140.41, 138.03),
+        ("do", "CMSSBX10", 10.909, 106.82, 118.94, 129.51, 140.41, 138.03),
+        ("3:", "CMSS9", 8.966, 28.9, 36.06, 144.57, 153.54, 151.58),
+        ("mid", "CMSSI10", 10.909, 57.89, 74.78, 143.06, 153.96, 151.58),
+        ("←", "CMSY10", 10.909, 78.86, 89.77, 142.91, 153.82, 151.58),
+        (" lo", "CMSSI10", 10.909, 89.77, 100.85, 143.06, 153.96, 151.58),
+        ("4:", "CMSS9", 8.966, 28.9, 36.06, 158.12, 167.09, 165.13),
+        ("end", "CMSSBX10", 10.909, 41.53, 59.34, 156.6, 167.51, 165.13),
+        ("while", "CMSSBX10", 10.909, 62.97, 88.35, 156.6, 167.51, 165.13),
+        ("5:", "CMSS9", 8.966, 28.9, 36.06, 171.67, 180.64, 178.68),
+        ("return", "CMSSBX10", 10.909, 41.53, 71.86, 170.15, 181.06, 178.68),
+        ("mid", "CMSSI10", 10.909, 75.51, 92.4, 170.15, 181.06, 178.68),
+    ]
+    words += [(t, "CMSS10", 10.909, x0, x1, 87.13, 98.04, 95.66)
+              for t, x0, x1 in (("Binary", 192.91, 222.08), ("search", 225.71, 253.87), ("halves", 257.5, 285.01))]
+    slide = page(words, [rule(16, 22.98, 169.93, 100.44, 0.8), rule(17, 22.98, 169.93, 114.72, 0.4),
+                         rule(18, 22.98, 169.93, 183.05, 0.4)])
+    assert "image/figure" not in kinds(slide) and "table/table" not in kinds(slide)  # was one picture
+    assert slide["left_in_background"] == []
+    assert "3:\tmid ← lo" in texts(slide) and "▷ range" in texts(slide)
+
+
+def test_an_algorithm2e_float_with_comments_is_text_not_a_picture():
+    """algorithm2e [ruled,vlined,linesnumbered] in a 16:9 frame (full.pdf): its line numbers
+    stand left of the rules, and \\tcp*'s comments 13.5 and 16.9 em right of their statements
+    were the cells that made the rules a table's."""
+    words: list[Word] = [
+        ("Algorithm", "CMSSBX10", 10.909, 28.35, 77.6, 64.83, 75.74, 73.36),
+        ("1:", "CMSSBX10", 10.909, 81.6, 90.93, 64.83, 75.74, 73.36),
+        ("Greedy", "CMSS10", 10.909, 94.6, 125.93, 64.83, 75.74, 73.36),
+        ("2", "CMSSBX10", 7.97, 18.51, 22.89, 122.26, 130.23, 128.48),
+        ("while", "CMSSBX10", 10.909, 28.35, 53.72, 119.96, 130.87, 128.48),
+        ("R", "CMSSI10", 10.909, 57.38, 64.41, 119.96, 130.87, 128.48),
+        ("̸", "CMSY10", 10.909, 68.36, 75.32, 119.82, 130.73, 128.48),
+        ("=", "CMSS10", 10.909, 68.36, 76.83, 119.96, 130.87, 128.48),
+        (" ∅", "CMSY10", 10.909, 76.83, 85.33, 119.82, 130.73, 128.48),
+        ("do", "CMSSBX10", 10.909, 88.96, 101.08, 119.96, 130.87, 128.48),
+        ("//", "CMTT10", 10.909, 248.47, 259.93, 120.48, 131.39, 128.48),
+        ("uncovered", "CMTT10", 10.909, 265.65, 317.2, 120.48, 131.39, 128.48),
+        ("elements", "CMTT10", 10.909, 322.93, 368.74, 120.48, 131.39, 128.48),
+        ("remain", "CMTT10", 10.909, 374.47, 408.83, 120.48, 131.39, 128.48),
+        ("3", "CMSSBX10", 7.97, 18.91, 23.29, 135.81, 143.78, 142.03),
+        ("pick", "CMSS10", 10.909, 45.11, 63.5, 133.51, 144.42, 142.03),
+        ("S", "CMSSI10", 10.909, 67.17, 73.22, 133.51, 144.42, 142.03),
+        ("∈ S", "CMSY10", 10.909, 77.26, 94.16, 133.37, 144.28, 142.03),
+        ("maximising", "CMSS10", 10.909, 98.63, 149.27, 133.51, 144.42, 142.03),
+        ("5", "CMSSBX10", 7.97, 18.91, 23.29, 162.9, 170.87, 169.13),
+        ("R", "CMSSI10", 10.909, 45.11, 52.15, 160.61, 171.52, 169.13),
+        ("←", "CMSY10", 10.909, 56.09, 67.0, 160.47, 171.37, 169.13),
+        (" R", "CMSSI10", 10.909, 67.0, 77.06, 160.61, 171.52, 169.13),
+        ("\\", "CMSY10", 10.909, 80.4, 85.86, 160.47, 171.37, 169.13),
+        (" S", "CMSSI10", 10.909, 85.86, 94.34, 160.61, 171.52, 169.13),
+        (";", "CMSS10", 10.909, 95.35, 98.37, 160.61, 171.52, 169.13),
+        ("//", "CMTT10", 10.909, 282.84, 294.29, 161.13, 172.04, 169.13),
+        ("update", "CMTT10", 10.909, 300.02, 334.38, 161.13, 172.04, 169.13),
+        ("the", "CMTT10", 10.909, 340.11, 357.29, 161.13, 172.04, 169.13),
+        ("residual", "CMTT10", 10.909, 363.02, 408.84, 161.13, 172.04, 169.13),
+    ]
+    raw: RawPage = {"index": 0, "label": "1", "size": [453.54, 255.12], "spans": spans(words), "images": [],
+                    "drawings": [rule(16, 28.35, 425.2, 63.39, 0.8), rule(17, 28.35, 425.2, 77.87, 0.8),
+                                 rule(20, 28.35, 425.2, 193.41, 0.8)],
+                    "links": [], "frame_label": None}
+    slide = classify_page(raw, 10.909)
+    assert "image/figure" not in kinds(slide) and "table/table" not in kinds(slide)  # was one picture
+    assert any(t.startswith("// uncovered") for t in texts(slide))
+
+
+RANKS: list[tuple[list[str], float]] = [(["Rank", "Model", "Score"], 108.37), (["1", "Ours", "0.91"], 127.55),
+                                        (["2", "Baseline", "0.85"], 141.1), (["3", "Prior", "0.80"], 154.65)]
+
+
+def ranks(first: list[str]) -> list[Word]:
+    return [(t, "CMSS10", 10.909, x0, x0 + 5.0 * len(t), base - 8.53, base + 2.38, base)
+            for (row, base), head in zip(RANKS, first) for t, x0 in zip([head, *row[1:]], [104.28, 150.0, 229.49])]
+
+
+def test_ruled_tables_numbered_down_their_first_column_stay_tables():
+    """Guards for `pseudocode_rows`: a booktabs table of ranks (1, 2, 3) or of references ([1],
+    [2], [3]) is a table, under half the page wide or over it."""
+    wide = [rule(16, 28.35, 334.49, 95.3, 0.87), rule(17, 28.35, 334.49, 114.65, 0.55),
+            rule(18, 28.35, 334.49, 161.09, 0.87)]
+    for first in (["Rank", "1", "2", "3"], ["Ref.", "[1]", "[2]", "[3]"]):
+        assert kinds(page(ranks(first), BOOKTABS)) == ["table/table"]
+        assert kinds(page(ranks(first), wide)) == ["table/table"]
+
+
+def test_a_ruled_table_of_one_gap_per_row_stays_a_table():
+    words: list[Word] = [(t, "CMSS10", 10.909, x0, x0 + 5.0 * len(t), base - 8.53, base + 2.38, base)
+                         for row, base in ((["Method", "Score"], 108.37), (["Ours", "0.91"], 127.55),
+                                           (["Baseline", "0.85"], 141.1), (["Prior", "0.80"], 154.65))
+                         for t, x0 in zip(row, [104.28, 229.49])]
+    assert kinds(page(words, BOOKTABS)) == ["table/table"]

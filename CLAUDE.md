@@ -369,7 +369,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   widths come from measured Slides advances (`emit.slides_width`, `fit_columns`) so no cell wraps
   and the table does not grow over its caption; classify cuts a spanning chunk at word gaps when it
   lines up with the other rows. Rules wider than half the page with rows of cells between them are
-  a table's, not theme decoration (`table_hairlines`); boxes stacked with a wordless gap closed
+  a table's, not theme decoration (`table_hairlines`), a ruled algorithm float's never (gaps after
+  "n:" line numbers or before ▷ // comments are no cells; under half the page its rules are hairlines,
+  `pseudocode_rows`); boxes stacked with a wordless gap closed
   by uprights are two tables (`classify_graphics.stacked_boxes`); a lone \hline under a head row of
   cells over two rows standing under them is the table's (`head_rule`). A monospaced cell's words are
   one column apart, on their font's grid (`word_space`, `on_grid`: \tabcolsep is off it); an icon glyph with no

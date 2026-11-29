@@ -54,7 +54,8 @@ class TablesMixin(PageState):
         """Rules of a table wider than half the page, which `is_decoration` would take for theme
         hairlines: two or more rules of one extent, touching no page edge, with rows of text
         between them (or between side rules running on past them: `sides_run_on`) - at least two
-        rows, one of them cells set more than an em apart - and no text running out past their
+        rows, one of them cells set more than an em apart (`cells_apart`: pseudocode's gaps after
+        its line numbers and before its comments are none) - and no text running out past their
         ends. (A \\centering booktabs table in a 4:3 frame is often
         0.55-0.7 of the page wide; left as decoration its rules stayed in the background and its
         cells became text boxes that overlapped and reflowed across columns.)"""
@@ -87,22 +88,32 @@ class TablesMixin(PageState):
             # (a longtable's ruled head over rows between side rules running on: its rows count)
             run_on = self.sides_run_on(Rect(x0, y0, x1, y1))
             y0, y1 = run_on.y0, run_on.y1
-            inside = [s for s in self.raw["spans"] if s["text"].strip() and y0 < (s["bbox"][1] + s["bbox"][3]) / 2 < y1
-                      and s["bbox"][0] < x1 and x0 < s["bbox"][2]]
-            if not inside or any(s["bbox"][0] < x0 - 1 or s["bbox"][2] > x1 + 1 for s in inside):
-                continue
-            rows: list[list[RawSpan]] = []
-            for s in sorted(inside, key=lambda s: s["origin"][1]):
-                if rows and abs(rows[-1][0]["origin"][1] - s["origin"][1]) <= 0.3 * s["size"]:
-                    rows[-1].append(s)
-                else:
-                    rows.append([s])
-            def cells_apart(row: list[RawSpan]) -> bool:
-                row = sorted(row, key=lambda s: s["bbox"][0])
-                return any(b["bbox"][0] - a["bbox"][2] >= max(a["size"], b["size"]) for a, b in zip(row, row[1:]))
+            rows = self.rows_between(Rect(x0, y0, x1, y1))
             if len(rows) >= 2 and any(map(cells_apart, rows)):
                 out |= {i for i, _ in group}
         return out
+
+    def rows_between(self, frame: Rect) -> list[list[RawSpan]]:
+        """The words between a group of rules' first and last (frame: their extent), by row,
+        each row left to right; none when no word lies there or one runs out past the rules'
+        ends (prose under a rule, no table's)."""
+        x0, y0, x1, y1 = frame.as_list()
+        inside = [s for s in self.raw["spans"] if s["text"].strip() and y0 < (s["bbox"][1] + s["bbox"][3]) / 2 < y1
+                  and s["bbox"][0] < x1 and x0 < s["bbox"][2]]
+        if any(s["bbox"][0] < x0 - 1 or s["bbox"][2] > x1 + 1 for s in inside):
+            return []
+        rows: list[list[RawSpan]] = []
+        for s in sorted(inside, key=lambda s: s["origin"][1]):
+            if rows and abs(rows[-1][0]["origin"][1] - s["origin"][1]) <= 0.3 * s["size"]:
+                rows[-1].append(s)
+            else:
+                rows.append([s])
+        return [sorted(row, key=lambda s: s["bbox"][0]) for row in rows]
+
+    def frames_pseudocode(self, group: list[Rule]) -> bool:
+        """A group of rules (`table_rules`) is a ruled algorithm float's (`pseudocode_rows`)."""
+        frame = union_all(r.rect for r in group)
+        return pseudocode_rows(self.rows_between(frame))
 
     def fill_grid(self, c: Rect) -> list[Rect]:
         """Opaque rectangles tiling a grid inside c, edge to edge: the \\cellcolor / \\rowcolor
@@ -668,13 +679,58 @@ DASH_MAX_PT = 6.0  # the longest dash of a dashed rule (\dashuline 0.3 em: 3.25 
 LISTING_NUMBER = re.compile(r"\d{1,3}:")
 
 
+def numbered_lines(firsts: list[str]) -> bool:
+    """The texts opening a block's rows number its lines: "1:", "2:", "3:" ... on three rows or
+    more, one after the other (rows without a number between them: a wrapped statement)."""
+    numbers = [int(text[:-1]) for text in (t.strip() for t in firsts) if LISTING_NUMBER.fullmatch(text)]
+    return len(numbers) >= 3 and numbers == list(range(numbers[0], numbers[0] + len(numbers)))
+
+
 def numbered_listing(rows: list[list[Span]]) -> bool:
     """An algorithm between rules (algpseudocode's line numbers "1:", "2:", ... left of every
     line, the lines indented by nesting) is no table: its cells came out centred, the numbers a
-    column of their own and the nesting lost (defense, slide 35). It stays a picture."""
-    numbers = [int(text[:-1]) for row in rows
-               for text in [min(row, key=lambda s: s.rect.x0).text.strip()] if LISTING_NUMBER.fullmatch(text)]
-    return len(numbers) >= 3 and numbers == list(range(numbers[0], numbers[0] + len(numbers)))
+    column of their own and the nesting lost (defense, slide 35). (A float whose rows hold no
+    cells no longer reaches here: its rules are hairlines, `pseudocode_rows`.)"""
+    return numbered_lines([min(row, key=lambda s: s.rect.x0).text for row in rows])
+
+
+# What a pseudocode statement's comment opens on, set off flush right after the statement:
+# algorithmicx's \Comment (\hfill$\triangleright$), algorithm2e's \tcp* (//) and \tcc* (/*).
+PSEUDOCODE_COMMENTS = ("▷", "⊳", "//", "/*")
+
+
+def pseudocode_gap(row: list[RawSpan], k: int) -> bool:
+    """The gap before row[k] (the row left to right) is pseudocode's, not a table's: after the
+    row's line number ("2:", `LISTING_NUMBER`, the statement indented by its nesting: 2.0, 3.5,
+    5.0 em in algpx.pdf; a table's "[2]" or "2" opening a row is a cell) or before a comment
+    (`PSEUDOCODE_COMMENTS`: 12.4 em before '▷ search range', 13.5 em before '// uncovered
+    elements remain')."""
+    return (k == 1 and bool(LISTING_NUMBER.fullmatch(row[0]["text"].strip()))) or \
+        row[k]["text"].lstrip().startswith(PSEUDOCODE_COMMENTS)
+
+
+def cell_gaps(row: list[RawSpan]) -> list[int]:
+    """The indices of a row's words (left to right) set more than an em after the word before."""
+    return [k for k in range(1, len(row))
+            if row[k]["bbox"][0] - row[k - 1]["bbox"][2] >= max(row[k - 1]["size"], row[k]["size"])]
+
+
+def cells_apart(row: list[RawSpan]) -> bool:
+    """The row (left to right) holds cells: words set more than an em apart, where the gap is no
+    pseudocode's (`pseudocode_gap`)."""
+    return any(not pseudocode_gap(row, k) for k in cell_gaps(row))
+
+
+def pseudocode_rows(rows: list[list[RawSpan]]) -> bool:
+    """Rows between rules (left to right) that are an algorithm, not a table: no row holds cells
+    (`cells_apart`), and the rows are numbered (`numbered_lines`) or set a comment off
+    (`pseudocode_gap`). An algorithm float's ruled style (algorithm + algorithmicx, algorithm2e
+    [ruled]) draws three rules of one extent, a table's: as a table's frame its span was one
+    picture (hunt talks2-1: algpx.pdf 12 of 191 characters native, full.pdf 15 of 196), where the
+    same algorithmic outside a float was native text."""
+    return bool(rows) and not any(map(cells_apart, rows)) and (
+        numbered_lines([row[0]["text"] for row in rows])
+        or any(pseudocode_gap(row, k) for row in rows for k in cell_gaps(row)))
 
 
 class TableRows:
