@@ -570,7 +570,8 @@ class LinesMixin(GraphicsMixin):
         (`formula_holes`).
 
         Only in a sentence: two words of prose on the row (a display's lead "I₃ =" has none, and
-        stays a display, its pieces joined by `same_formula`)."""
+        stays a display, its pieces joined by `same_formula`), one before the matrix or the row in
+        a paragraph's flow (`in_sentence`: a display's \\text words after it are none)."""
         out = list(lines)
         k = 0
         while k < len(out):
@@ -616,7 +617,8 @@ class LinesMixin(GraphicsMixin):
                               and -0.5 <= min(s.rect.x0 for s in o.spans) - d2.rect.x1 <= 1.5 * size), None)
                 around = host.spans + (after.spans if after is not None else [])
                 words = [w for s in around if LinesMixin.prose_word(s) for w in WORD_RE.findall(s.text) if w not in OPERATOR_NAMES]
-                if len(words) < 2:
+                gone = members + ([after] if after is not None else [])
+                if len(words) < 2 or not LinesMixin.in_sentence(host, box, gone, lines):
                     continue
 
                 def rank(s: Span) -> tuple[int, float, float]:
@@ -627,8 +629,27 @@ class LinesMixin(GraphicsMixin):
                 line = new_line(before + sorted(held, key=rank) + sorted(rest + (after.spans if after is not None else []),
                                                                          key=lambda s: s.rect.x0))
                 line.tab = host.tab
-                return line, members + ([after] if after is not None else [])
+                return line, gone
         return None
+
+    @staticmethod
+    def in_sentence(host: Line, box: Rect, gone: list[Line], lines: list[Line]) -> bool:
+        """Whether the matrix in `box` after a word of `host` is in a sentence (`matrix_joined`),
+        `gone` the lines that would join it: a word of prose before it on its row ("For A =",
+        "... is the matrix B ="), or its row flush with a line of words a line pitch or two above
+        or below (a paragraph's line opening on its formula, "A = (M) is symmetric"). Not a
+        display's \\text words after it (`\\[ M = (M) \\quad\\text{for all real numbers } a, b \\]`):
+        its row has no word before the matrix and is centred, 28 and 30 pt from the paragraph
+        lines around it, which start 61 pt left of it; joined, the display became a centred box
+        of its words with the matrix a hole in it."""
+        lead = [s for s in host.spans if s.rect.x1 <= box.x0 + 0.5 and LinesMixin.prose_word(s)
+                and any(w not in OPERATOR_NAMES for w in WORD_RE.findall(s.text))]
+        if lead:
+            return True
+        size = host.size
+        return any(o is not host and not any(o is g for g in gone) and abs(o.x0 - host.x0) <= 1.5
+                   and 0.8 * size <= abs(o.baseline - host.baseline) <= 2.2 * size
+                   and any(LinesMixin.prose_word(s) and WORD_RE.search(s.text) for s in o.spans) for o in lines)
 
     @staticmethod
     def join_turned_glyphs(lines: list[Line]) -> list[Line]:

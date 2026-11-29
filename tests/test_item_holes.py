@@ -242,6 +242,39 @@ def matrix_mid_sentence() -> RawPage:
         ("eigenvalues.", "CMSS10", BODY, 81.78, 135.68, 133.56, 142.08)]), [])
 
 
+def matrix_display() -> RawPage:
+    # We define the matrix below. / \[ M = \begin{pmatrix} a & b \\ c & d \end{pmatrix}
+    # \quad\text{for all real numbers } a, b \] / And then continue. (review codereview3 c4 s1)
+    return page(spans([
+        ("We", "CMSS10", BODY, 28.35, 43.18, 97.1, 105.62), ("define", "CMSS10", BODY, 46.83, 73.62, 97.1, 105.62),
+        ("the", "CMSS10", BODY, 77.25, 91.66, 97.1, 105.62), ("matrix", "CMSS10", BODY, 95.3, 124.48, 97.1, 105.62),
+        ("below.", "CMSS10", BODY, 128.12, 157.12, 97.1, 105.62),
+        ("M", "CMSSI10", BODY, 89.12, 98.67, 125.33, 133.86), ("=", "CMSS10", BODY, 102.58, 111.06, 125.33, 133.86),
+        ("�", "CMEX10", BODY, 114.09, 122.12, 117.79, 118.48), ("a", "CMSSI10", BODY, 122.33, 127.57, 118.54, 127.06),
+        ("b", "CMSSI10", BODY, 138.19, 143.82, 118.54, 127.06), ("c", "CMSSI10", BODY, 122.12, 126.97, 132.09, 140.61),
+        ("d", "CMSSI10", BODY, 137.85, 143.47, 132.09, 140.61), ("�", "CMEX10", BODY, 144.52, 152.55, 117.79, 118.48),
+        ("for", "CMSS10", BODY, 165.27, 177.47, 125.33, 133.86), ("all", "CMSS10", BODY, 181.1, 191.53, 125.33, 133.86),
+        ("real", "CMSS10", BODY, 195.18, 211.57, 125.33, 133.86), ("numbers", "CMSS10", BODY, 215.2, 253.8, 125.33, 133.86),
+        ("a", "CMSSI10", BODY, 257.55, 262.78, 125.33, 133.86), (",", "CMMI10", BODY, 262.9, 265.92, 125.33, 133.86),
+        (" b", "CMSSI10", BODY, 265.92, 273.37, 125.33, 133.86),
+        ("And", "CMSS10", BODY, 28.35, 46.87, 155.68, 164.21), ("then", "CMSS10", BODY, 50.5, 70.54, 155.68, 164.21),
+        ("continue.", "CMSS10", BODY, 74.19, 115.77, 155.68, 164.21)]), [])
+
+
+def test_a_display_matrix_with_text_words_stays_a_display():
+    # the \text words after a display's matrix are no sentence it is in: "M = (M)" stays the
+    # display's picture where TeX set it, its words text beside it (were one centred box, the
+    # matrix a hole in it)
+    slide = classify_page(matrix_display(), BODY)
+    assert [" ".join(words(p).split()) for p in paragraphs(slide)] == [
+        "We define the matrix below.", "for all real numbers a, b", "And then continue."]
+    assert not any("hole" in r for p in paragraphs(slide) for r in p["runs"])
+    pictures = [e for e in slide["elements"] if e["kind"] == "image"]
+    assert [e["role"] for e in pictures] == ["math"]
+    assert 87 <= pictures[0]["bbox"][0] and pictures[0]["bbox"][2] <= 160  # "M =" and the matrix
+    assert slide["left_in_background"] == []
+
+
 def test_a_sentence_opening_on_an_inline_matrix_keeps_its_words():
     slide = classify_page(matrix_sentence(True), BODY)
     # (was one display picture of the whole sentence)
