@@ -135,9 +135,9 @@ class PageClassifier(ReasonsMixin):
         self.spans_by_id = {s.id: s for s in spans}
         self.analyse_graphics()
         # (after the braces: a brace's CMEX pieces go with their label, see join_braces)
-        lines = self.split_line_numbers(self.join_inline_pictures(self.join_turned_glyphs(
+        lines = self.split_line_numbers(self.join_inline_formulas(self.join_inline_pictures(self.join_turned_glyphs(
             self.join_hanging_delimiters(self.join_inline_matrices(self.join_hanging_operators(
-                self.join_braces(self.build_lines(spans))))))))
+                self.join_braces(self.build_lines(spans)))))))))
         self.read_lines(lines, spans)
         self.assign_reasons(lines)
         # The deck's furniture is theme text even where a figure drawn down to the page foot

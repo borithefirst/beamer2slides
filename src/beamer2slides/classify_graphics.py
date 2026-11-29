@@ -28,15 +28,20 @@ KERN_EM = 0.1  # em a gap between two spans is a kern of one word at most (the .
 UNDERSCORE_SINKS_EM = 0.05  # em an underscore's rule may lie under the baseline (it stands on it; ulem's underlines lie 0.14 em or more under it)
 UNDER_RULE_EM = 1.05  # em below a short rule a baseline set under it lies within (`underscores`); the next line lies further
 BOND_GAP_EM = 0.28  # em (of the body) a bond may end short of its atom: chemfig's bond offset is 2 pt, a word space 0.33 em
-BOND_CLEAR_EM = 0.8  # em above and below a bond no word stands over it (a fraction's parts, \overline's words, a struck word)
+BOND_CLEAR_EM = 0.4  # em above and below a bond no word stands over it (a fraction's parts, \overline's words, a struck word; the line above is 0.68 em off)
 BOND_RAISED_EM = 0.15  # em over its atom's baseline a bond lies at least (an underscore's rule stands on it)
 ELEMENTS = frozenset((
     "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr "
     "Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt "
-    "Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr R").split())
-"""Element symbols, and R for a residue: what an atom of a structural formula is written in."""
-ATOM_RE = re.compile(r"(?:[A-Z][a-z]?\d*)+[+\-\u2212\u2295\u2296]*")
-ATOM_SYMBOL_RE = re.compile(r"[A-Z][a-z]?")
+    "Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr "
+    # the groups organic formulas abbreviate, and placeholders: residues, halides, nucleophiles, ligands
+    "Me Et Pr Bu Ph Bn Bz Ac Ts Ms Tf Tr Boc Cbz Fmoc Piv Tbs Tms Nu Ar Het Lg R X Y Z L M E").split())
+"""What a structural formula's atom is written in: element symbols and the groups chemists
+abbreviate (Ph, Me, Et, Ts, Nu, R, X...)."""
+ATOM_RE = re.compile(r"\d*(?:[inst]?[A-Z][a-z]{0,3}[\u2032\u2033\u2034']*\d*[\u2032\u2033\u2034']*)+[+\-\u2212\u2295\u2296]*")
+"""An atom's words: a mass number (13C), then symbols each with its primes and count (R', R″, CH2;
+iPr, tBu), then a charge."""
+ATOM_SYMBOL_RE = re.compile(r"[A-Z][a-z]{0,3}")
 
 Axis = Literal["h", "v"]
 Piece = tuple[float, float, float]
@@ -204,46 +209,62 @@ def box_edge(r: Rect, uprights: list[Rect]) -> bool:
 
 
 def atom_text(text: str) -> bool:
-    """Words written as a formula's atom: element symbols with their counts and a charge (C, OH,
-    H3C, CH2, NH3+). Words of prose (Berlin, Paris) and a timeline's years are none."""
+    """Words written as a formula's atom (`ELEMENTS`, `ATOM_RE`): C, OH, H3C, CH2, NH3+, Ph, R′,
+    13CH3. Words of prose (Berlin, Paris) and a timeline's years are none; without the
+    abbreviations Ph-CH2-OH, R'-O-Ts and X-CH2-Nu were torn again into loose words."""
     return ATOM_RE.fullmatch(text) is not None and all(e in ELEMENTS for e in ATOM_SYMBOL_RE.findall(text))
+
+
+def atom_groups(words: list[RawSpan]) -> list[tuple[Rect, list[RawSpan]]]:
+    """The spans abutting each other on one line (H, 3, C of H3C; CH, 2), each run one box with
+    its spans, where its words are written as an atom (`atom_text`)."""
+    groups: list[tuple[Rect, list[RawSpan]]] = []
+    for s in sorted(words, key=lambda s: s["bbox"][0]):
+        r = Rect.of(s["bbox"])
+        k = next((k for k, (g, _) in enumerate(groups) if r.y0 < g.cy < r.y1 and max(r.x0 - g.x1, g.x0 - r.x1) <= 1.0), None)
+        if k is None:
+            groups.append((r, [s]))
+        else:
+            groups[k] = (groups[k][0].union(r), groups[k][1] + [s])
+    return [(g, parts) for g, parts in groups if atom_text("".join(p["text"].strip() for p in parts))]
 
 
 def chemical_bonds(bars: list[Rect], spans: list[RawSpan], lines: list[Rect], body: float) -> tuple[list[Rect], list[Rect]]:
     """The short level strokes of `bars` that are a structural formula's bonds (chemfig), and
-    their atoms. A bond runs from a word to a word, ending within `BOND_GAP_EM` of each (the 2 pt
-    of chemfig's bond offset), across their letters' height above the baseline, with no word over
-    or under it (a fraction's bar has its parts there, \\overline and a strike-out their words);
-    and it is one of a chain: an atom of it is another such bond's atom, or meets another stroke
-    (a vertical or slanted bond). An atom is its end's word with the spans abutting it (H, 3, C
-    of H3C), written in element symbols (`atom_text`). As fraction bars a bond 20.8 pt long (under 3 em) stayed in the background and its
-    atoms were loose text boxes, "H3 C", "CH2" and "OH" with their bonds left behind; the acetic
-    acid's two horizontal bonds, 5.9 pt clear of the vertical one, tore it into two pictures and
-    a native "H". (A rule set between words a word space off them, or alone between two, is no
-    bond; nor are TikZ dashes chaining words, Berlin\\dash Paris\\dash Rome, nor a timeline's lines
-    between its years 2 pt off them: as bonds the line's first words went into the background.)"""
+    each formula's box. A bond runs from an atom to an atom, ending within `BOND_GAP_EM` of each
+    (the 2 pt of chemfig's bond offset), across their letters' height above the baseline, with no
+    word over or under it (a fraction's bar has its parts there, \\overline and a strike-out their
+    words); and it is one of a chain: an atom of it is another such bond's atom, or meets another
+    stroke (a vertical or slanted bond), or both its atoms are compounds (`compound`: 13CH3-OH).
+    An atom is a run of abutting spans written as one (`atom_groups`: H, 3, C of H3C; R and its
+    prime). The line above a bond's row stands 0.68 em off it, a fraction's parts touch it
+    (`BOND_CLEAR_EM`): at 0.8 em a formula under another line's atoms had no bonds. A formula is its bonds, the strokes under 4 em meeting them
+    or its atoms, and the atoms meeting those, gathered from stroke to atom and stroke to stroke
+    (never atom to atom: a word beside an atom is prose). As fraction bars a bond 20.8 pt long
+    (under 3 em) stayed in the background and its atoms were loose text boxes, "H3 C", "CH2" and
+    "OH" with their bonds left behind; the acetic acid's two horizontal bonds, 5.9 pt clear of
+    the vertical one, tore it into two pictures and a native "H". (A rule set between words a
+    word space off them, or alone between two, is no bond; nor are TikZ dashes chaining words,
+    Berlin\\dash Paris\\dash Rome, nor a timeline's lines between its years 2 pt off them: as
+    bonds the line's first words went into the background.)"""
     words = [s for s in spans if s["text"].strip()]
+    if not bars or not words:
+        return [], []
     gap = BOND_GAP_EM * body
+    groups = atom_groups(words)
 
     def atom(bar: Rect, side: Literal["left", "right"]) -> Rect | None:
-        end = [s for s in words if s["bbox"][1] < bar.cy < s["origin"][1] - BOND_RAISED_EM * s["size"]
-               and (-0.5 <= bar.x0 - s["bbox"][2] <= gap if side == "left" else -0.5 <= s["bbox"][0] - bar.x1 <= gap)]
-        if not end:
-            return None
-        got = Rect.of(end[0]["bbox"])
-        pieces = [end[0]]
-        grown = True
-        while grown:
-            grown = False
-            for s in words:
-                r = Rect.of(s["bbox"])
-                if not got.contains_rect(r, tol=0.01) and r.y0 < got.cy < r.y1 and \
-                        max(r.x0 - got.x1, got.x0 - r.x1) <= 1.0:
-                    got = got.union(r)
-                    pieces.append(s)
-                    grown = True
-        text = "".join(s["text"].strip() for s in sorted(pieces, key=lambda s: s["bbox"][0]))
-        return got if atom_text(text) else None
+        # (its edge at the bond, a letter of it across the bond's height: R′'s prime ends it)
+        for g, parts in groups:
+            if (-0.5 <= bar.x0 - g.x1 <= gap if side == "left" else -0.5 <= g.x0 - bar.x1 <= gap) and \
+                    any(s["bbox"][1] < bar.cy < s["origin"][1] - BOND_RAISED_EM * s["size"] for s in parts):
+                return g
+        return None
+
+    def compound(g: Rect) -> bool:
+        """An atom no word could be: two symbols or a count (OH, CH3, 13C), not X or In."""
+        text = next("".join(p["text"].strip() for p in parts) for o, parts in groups if o is g)
+        return len(ATOM_SYMBOL_RE.findall(text)) >= 2 or any(ch.isdigit() for ch in text)
 
     found: list[tuple[Rect, Rect, Rect]] = []
     for b in bars:
@@ -253,16 +274,41 @@ def chemical_bonds(bars: list[Rect], spans: list[RawSpan], lines: list[Rect], bo
         if clear and left is not None and right is not None:
             found.append((b, left, right))
     atoms = [a for _, left, right in found for a in (left, right)]
-    bonds: list[Rect] = []
-    held: list[Rect] = []
-    for b, left, right in found:
-        chained = any(sum(1 for a in atoms if a == mine) >= 2 or any(
+    bonds = [b for b, left, right in found if compound(left) and compound(right) or any(
+        sum(1 for a in atoms if a is mine) >= 2 or any(
             not line.contains(mine.cx, mine.cy) and line.intersects(mine.expand(gap)) for line in lines)
-            for mine in (left, right))
-        if chained:
-            bonds.append(b)
-            held += [a for a in (left, right) if not any(a == h for h in held)]
-    return bonds, held
+        for mine in (left, right))]
+    # each formula, gathered from its bonds
+    strokes = bonds + [r for r in lines if max(r.w, r.h) <= 4 * body]
+    boxes = [g for g, _ in groups]
+    seen_strokes = [False] * len(strokes)
+    seen_atoms = [False] * len(boxes)
+    formulas: list[Rect] = []
+    for k in range(len(bonds)):
+        if seen_strokes[k]:
+            continue
+        seen_strokes[k] = True
+        todo = [strokes[k]]
+        box = strokes[k]
+        while todo:
+            r = todo.pop()
+            near = r.expand(gap)
+            for i, o in enumerate(strokes):
+                if not seen_strokes[i] and near.intersects(o):
+                    seen_strokes[i] = True
+                    todo.append(o)
+                    box = box.union(o)
+            for i, a in enumerate(boxes):
+                if not seen_atoms[i] and near.intersects(a) and not a.contains(r.cx, r.cy):
+                    seen_atoms[i] = True
+                    box = box.union(a)
+                    for j, o in enumerate(strokes):
+                        if not seen_strokes[j] and a.expand(gap).intersects(o) and not o.contains(a.cx, a.cy):
+                            seen_strokes[j] = True
+                            todo.append(o)
+                            box = box.union(o)
+        formulas.append(box)
+    return bonds, formulas
 
 
 def arrow_shaft(d: RawDrawing, drawings: list[RawDrawing]) -> bool:
@@ -976,9 +1022,9 @@ class GraphicsMixin(TablesMixin):
         # and labels are (`chemical_bonds`).
         strokes = {d["id"] for d in drawings if d["type"] == "s"}
         lines = [r for i, r in self.graphic_drawings.items() if i in strokes]
-        bonds, atoms = chemical_bonds(self.bars, self.raw["spans"], lines, self.body)
+        bonds, self.formulas = chemical_bonds(self.bars, self.raw["spans"], lines, self.body)
         self.bars = [b for b in self.bars if not any(b is o for o in bonds)]
-        graphics += bonds + atoms
+        graphics += bonds + self.formulas
         touching += bonds
         self.graphic_drawings.update((i, r) for i, r in bar_ids if any(r is t for t in touching))
         rasters: list[Rect] = []

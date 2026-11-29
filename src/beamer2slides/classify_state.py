@@ -160,6 +160,8 @@ class PageState:
         figure's size join into one figure only where they touch (`figures`)."""
         self.bars: list[Rect] = []
         """Fraction bars and radical overbars."""
+        self.formulas: list[Rect] = []
+        """The boxes of structural formulas: bonds, strokes and atoms (`chemical_bonds`)."""
         self.small_images: list[tuple[RawImage, Rect]] = []
         self.decorations: list[Rect] = []
         self.graphics: list[Rect] = []

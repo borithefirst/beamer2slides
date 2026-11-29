@@ -680,18 +680,28 @@ class ReasonsMixin(FiguresMixin):
         if self._word_graphics is None:
             # (an \fbox's top and bottom rules look like a table of one line)
             frames = [f for f in (union_all(r.rect for r in g).expand(1) for g in self.table_rules) if f.h > 2.5 * self.body]
-            self._word_graphics = [c for c in cluster_rects(self.graphics, gap=0.5)
-                                   if not any(f.contains_rect(c, tol=0.5) for f in frames)] if self.graphics else []
+            # (a structural formula is one graphic, whatever its strokes: two set on lines one
+            # above the other touch, and as one cluster neither was a formula)
+            loose = [g for g in self.graphics if not any(f.contains_rect(g, tol=0.5) for f in self.formulas)]
+            self._word_graphics = [c for c in cluster_rects(loose, gap=0.5)
+                                   if not any(f.contains_rect(c, tol=0.5) for f in frames)] if loose else []
+            self._word_graphics += self.formulas
         groups: list[tuple[list[Span], Rect]] = []
         for g in self._word_graphics:
-            if g.h > 2.2 * size or not line.baseline - size <= g.cy <= line.baseline + 0.4 * size:
+            # (a structural formula set in the line, its bonds wider than its atoms and an atom
+            # raised over them as tall as it needs: `chemical_bonds`)
+            formula = any(g.contains_rect(f, tol=0.5) and f.contains_rect(g, tol=0.5) for f in self.formulas)
+            if not formula and (g.h > 2.2 * size or not line.baseline - size <= g.cy <= line.baseline + 0.4 * size):
                 continue
             touched = [s for s in spans if min(s.rect.x1, g.x1) - max(s.rect.x0, g.x0) > 0.3 * s.rect.w]
+            if formula and not any(g.contains_rect(s.rect, tol=0.5) and abs(s.baseline - line.baseline) <= 0.3 * size
+                                   for s in touched):
+                continue  # (no atom of it on this line)
             # (a frame closed around its words may be wider: \framebox[2.5cm]; one hugging them
             # as wide as it needs, a \boxed formula over half the page: real_beamer-monodromy s12)
             held = union_all(s.rect for s in touched) if touched else None
             framed = held is not None and g.contains_rect(held, tol=0.5) and (g.w <= 0.5 * self.W or g.w <= held.w + size)
-            if not touched or (g.w > sum(s.rect.w for s in touched) + 2 * size and not framed):
+            if not touched or (g.w > sum(s.rect.w for s in touched) + 2 * size and not framed and not formula):
                 continue  # nothing on it, or a rule or frame reaching well past the words
             if touched == (spans[-1:] if reads_rtl(line) else spans[:1]):
                 continue  # a label on a box at the line start: a list number (detect_bullet)

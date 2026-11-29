@@ -1049,6 +1049,49 @@ class LinesMixin(GraphicsMixin):
             self.inline_pictures[stand.id] = im["id"]
         return out
 
+    def join_inline_formulas(self, lines: list[Line]) -> list[Line]:
+        """A structural formula set in a line of prose (`Ethanol is \\chemfig{H_3C-CH_2-OH} in
+        the lab.`, `chemical_bonds`) and the line around it are one line, its atoms a hole of
+        it (`graphic_holes`): its bonds, 20 pt gaps between atoms, cut the sentence into pieces
+        that were a figure's labels, the whole sentence one picture, or joined the lines above
+        and below as wrapped lines ("An ester Et Tosyl R′"). The line's pieces are those with a
+        word in the formula's box or ending or starting within `INLINE_PICTURE_GAP_EM` of it,
+        level with an atom of it on the formula's row; an atom raised off that row (the =O of an
+        ester) joins as the hole's. A formula with no prose beside it (one set alone or centred)
+        stays a figure."""
+        out = list(lines)
+        for f in self.formulas:
+            def words(l: Line) -> list[Span]:
+                return [s for s in l.spans if s.text.strip()]
+            inside = [l for l in out if words(l) and all(f.contains_rect(s.rect, tol=0.5) for s in words(l))]
+            atoms = [s for l in out for s in words(l) if f.contains_rect(s.rect, tol=0.5)]
+            if not atoms:
+                continue
+
+            def level(l: Line) -> bool:
+                return any(abs(s.baseline - a.baseline) <= 0.3 * a.size for s in words(l) for a in atoms)
+
+            def beside(l: Line) -> bool:
+                ws = words(l)
+                if any(f.contains_rect(s.rect, tol=0.5) for s in ws):
+                    return True
+                size = max(s.size for s in ws)
+                return -0.5 <= f.x0 - max(s.rect.x1 for s in ws) <= INLINE_PICTURE_GAP_EM * size or \
+                    -0.5 <= min(s.rect.x0 for s in ws) - f.x1 <= INLINE_PICTURE_GAP_EM * size
+            prose = [l for l in out if words(l) and not any(l is i for i in inside) and level(l) and beside(l)]
+            if not prose:
+                continue
+            parts = [l for l in out if any(l is p for p in prose + inside)]
+            joined = new_line(sorted([s for p in parts for s in p.spans], key=lambda s: s.rect.x0))
+            joined.tab = min(parts, key=lambda p: p.rect.x0).tab
+            joined.holes = [h for p in parts for h in p.holes]
+            joined.hole_pads = [g for p in parts for g in p.hole_pads]
+            joined.limits = [lim for p in parts for lim in p.limits]
+            out[out.index(parts[0])] = joined
+            for p in parts[1:]:
+                out.remove(p)
+        return out
+
     def item_marker(self, r: Rect, right: Span, b: Line, before: list[tuple[Span, Line]], lines: list[Line]) -> list[Line] | None:
         """The lines holding the list marker before an item's picture (`\\item
         \\includegraphics[height=1.1em]{logo} Launch ...`), the picture set between the marker and

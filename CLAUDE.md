@@ -311,9 +311,10 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   is the part its overbar lies in, a part ending on an italic letter may end 0.2 em short); hanging
   CMEX/√ signs go to the line below (`drop_hanging_glyphs`); `extension_font` names every
   math-extension font. A structural formula's level bonds (a word at each end within `BOND_GAP_EM`, none
-  over or under, chained to another bond or stroke) are one picture with their atoms (element
-  symbols, `atom_text`: TikZ dashes between words are none), no fraction bars
-  (`classify_graphics.chemical_bonds`: chemfig). A glyph a picture
+  over or under, chained to another bond or stroke, or between two compounds) are one picture with
+  their atoms (element symbols and Ph, Me, Ts, R′, 13C..., `atom_text`: TikZ dashes between words
+  are none), no fraction bars (`classify_graphics.chemical_bonds`: chemfig); set in a sentence, a
+  hole of its line (`join_inline_formulas`, `formulas` in `graphic_holes`). A glyph a picture
   owns stays for its crop (`render.owned_by`), as does one a span left in the background owns
   inside a native line's band; a much smaller span off the baseline is a script, never a word
   (`classify_text.scripted`), and no overlay crosses a math line; a figure takes the glyphs its box holds and ignores
