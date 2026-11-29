@@ -29,9 +29,9 @@ from .classify_model import (
 )
 from .classify_model import Paragraph, box_outline, new_span, upright_ellipse  # noqa: F401 (callers take these from here)
 from .classify_graphics import without_page_frame
-from .classify_paragraphs import FURNITURE_BAND
+from .classify_paragraphs import FURNITURE_BAND, TITLE_STEP
 from .classify_reasons import ReasonsMixin
-from .classify_text import body_size, math_text
+from .classify_text import TITLE_BAND, body_size, math_text
 from .classify_text import (  # noqa: F401 (callers take these from here)
     bullet_shape, card_text, compose_accents, first_word_width, gap_between, hyphen_cut, label_of, math_family,
     math_pieces, negate, span_runs, type3_symbol,
@@ -113,6 +113,17 @@ class PageClassifier(ReasonsMixin):
             [r for r in self.regions if r.distance(line.rect) <= 0.8 * line.size]
         return bool(holders) and all(r.y1 <= top or r.y0 >= foot for r in holders)
 
+    def under_title(self, line: Line, lines: list[Line]) -> bool:
+        """Whether `line` stands in the top `TITLE_BAND` right under a line a size step above the
+        body (`TITLE_STEP`), starting where that line starts: a \\framesubtitle under its frame
+        title (as `paragraphs` makes it a subtitle), set at the theme's title inset, not at the
+        text margin. Warsaw's 8.97 pt subtitle at x 13.19, the body taken to be 9 pt, set the
+        margin there instead of at the items' 28.35, the measure came out 15 pt too wide, and a
+        wrapped item's next word seemed to fit ('(Fiorina and' | 'Abrams, 2008).', r_bodysize)."""
+        return line.rect.y0 < TITLE_BAND * self.H and any(
+            o.size >= TITLE_STEP * self.body and o.size > line.size and abs(o.x0 - line.x0) <= 2
+            and 0 < line.baseline - o.baseline <= 2 * o.size for o in lines)
+
     def classify(self) -> ir.Slide:
         self.raw = without_page_frame(self.raw)  # (background, as the page's own fill is)
         spans = self.spans()
@@ -137,7 +148,8 @@ class PageClassifier(ReasonsMixin):
                     and not self.logo_words(line):
                 line.reason = "theme"
         plain_tables = self.plain_tables(lines)
-        body_lines = [l for l in lines if l.reason is None and abs(l.size - self.body) < 1]
+        body_lines = [l for l in lines if l.reason is None and abs(l.size - self.body) < 1
+                      and not self.under_title(l, lines)]
         self.text_margin = min((l.rect.x0 for l in body_lines), default=0.08 * self.W)
         if self.text_margin > 0.2 * self.W:
             # Nothing at the body size starts on the left (a frame of smaller items, and the

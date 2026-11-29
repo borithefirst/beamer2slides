@@ -131,7 +131,9 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   advance there, `script_space`, `script_tail`, added spaces read as nothing) and Unicode,
   links (a \url wrapped after its '/' joins with no space, `link_continues`), code. Frame titles use the layout's TITLE placeholder (the body size counts the top
   `TITLE_BAND` of a page only when nothing else has words, repeated words before it,
-  `classify_text.body_size`: a diagram page's letters are mostly its title's; a title is 1.15x
+  `classify_text.body_size`: a diagram page's letters are mostly its title's; the size most pages
+  are written in beats one dense page of \footnotesize references, `page_vote`, ties to the larger;
+  a \framesubtitle sets no text margin, `under_title`; a title is 1.15x
   the body, or a size step, 1.05x, as the largest words of a full-width bar at the page top,
   `in_title_bar`: metropolis at 11pt). Hanging labels are `label<TAB>text` (labels of one width
   start together like prose: they hang as numbers, codes or in a look their text lacks, set off

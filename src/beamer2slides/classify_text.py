@@ -10,6 +10,7 @@ from typing import Literal, Protocol, TypedDict
 
 from . import bidi
 from .classify_model import ACCENTS, OUTLINE_MIN, Line, Paragraph, Rect, Span, column_x0
+from .extract import FURNITURE_BAND
 from .fonts import MATH_ITALIC_RE, font_info, google_font, written_advance
 from .ir import BulletShape, CardBox, Family, Label, Script
 from .ir import Paragraph as ParagraphJson
@@ -1471,7 +1472,9 @@ def body_size(raw: RawDoc) -> float:
     titles repeats, the repeated words stand for the body before the titles do: a deck whose
     frames say one sentence under different titles (the hunt's r_deftitle, "Backfill skips
     rows." under three titles) measured its 14.35 pt titles against themselves, and none was a
-    title; against the 10.9 pt sentence they are 1.32x."""
+    title; against the 10.9 pt sentence they are 1.32x.
+
+    A few pages set all in a smaller size do not decide it either (`page_vote`)."""
     def key(s: RawSpan) -> tuple[str, int, int, float]:
         return s["text"].strip(), round(s["bbox"][0]), round(s["bbox"][1]), round(s["size"], 1)
     frames_of: dict[tuple[str, int, int, float], set[str | None]] = {}
@@ -1482,14 +1485,43 @@ def body_size(raw: RawDoc) -> float:
     counts: Counter[float] = Counter()
     titles: Counter[float] = Counter()
     furniture: Counter[float] = Counter()
+    votes: Counter[float] = Counter()
     for page in raw["pages"]:
+        height = page["size"][1]
+        inner: Counter[float] = Counter()  # (the page's words outside its header and footer bands)
         for s in page["spans"]:
             if font_info(s["font"]).family != "math":
                 repeated = frames >= 3 and len(frames_of[key(s)]) >= max(3, 0.5 * frames)
-                top = s["bbox"][1] < TITLE_BAND * page["size"][1]
+                top = s["bbox"][1] < TITLE_BAND * height
                 (furniture if repeated else titles if top else counts)[round(s["size"], 1)] += len(s["text"].strip())
-    counts = counts or furniture or titles
-    return counts.most_common(1)[0][0] if counts else 10.0
+                if not repeated and not top and s["bbox"][1] < (1 - FURNITURE_BAND) * height:
+                    inner[round(s["size"], 1)] += len(s["text"].strip())
+        if inner:
+            votes[inner.most_common(1)[0][0]] += 1
+    if not counts:
+        counts = furniture or titles
+        return counts.most_common(1)[0][0] if counts else 10.0
+    return page_vote(counts.most_common(1)[0][0], counts, votes)
+
+
+def page_vote(most: float, chars: Counter[float], votes: Counter[float]) -> float:
+    """The body size: `most`, the size most of the deck's characters are set in (`chars`), unless
+    another is the size most of its pages are written in (`votes`: the size of most of each
+    page's characters outside its title, header and footer bands, a page one vote) by more pages
+    than `most` is, and holds half `most`'s characters at least. One page of references set
+    \\footnotesize decided the deck: the hunt's academic d6 (Warsaw, natbib) had 591 characters
+    at 9 pt, 527 of them its bibliography's page, and 585 at 10.9 pt, four pages' size, so the 8.97 pt
+    \\framesubtitle was a body line, its 13.2 pt frame-title inset the text margin, and every
+    wrapped item split ("(Fiorina and" | "Abrams, 2008)."); a \\scriptsize code page (912
+    characters at 8 pt) outvoted four 10.9 pt pages (588) the same way, and a \\tiny page or a
+    one-frame footline gave decks a 6 pt body. Pages tied go to the larger size: a frame is set
+    smaller to make room, never larger (hunt i1: two \\footnotesize frames of numbered items, two
+    normal ones, a \\scriptsize one whose 225 characters were the most). Where the small pages
+    are most of the deck (a frame of items and a two-page bibliography) they are its body."""
+    if not votes:
+        return most
+    best = max(votes, key=lambda size: (votes[size], size))
+    return best if votes[best] > votes[most] and chars[best] >= 0.5 * chars[most] else most
 
 
 TITLE_BAND = 0.2  # share of a page's height from its top where frame titles stand (`paragraphs`' title gate too)
