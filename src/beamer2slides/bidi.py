@@ -39,6 +39,7 @@ deck.json and `emit` writes it as the API's `direction`.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import unicodedata
 from collections.abc import Iterable, Sequence
 from typing import Literal, Protocol, TypeVar
@@ -632,6 +633,8 @@ def logical_spans(items: Sequence[PlacedT]) -> list[PlacedT]:
 # into CFX_BidiChar segments and writes the right-to-left ones backwards, every character of them
 # mirrored - a neutral one too while the last strong letter was right to left: '(' after a Hebrew
 # cell comes back ')' though an English word follows it. `visual_chars` undoes both.
+# (CFX_BidiChar's classes over PDFium's own table: a Hebrew point is LEFT_WEAK there, 3, written
+# forwards and ending no run, and so are some Arabic marks; others are RIGHT)
 _PDFIUM_NEUTRAL, _PDFIUM_LEFT, _PDFIUM_RIGHT = 0, 1, 2
 
 
@@ -681,69 +684,185 @@ def _is_mark(c: str) -> bool:
     return bool(c) and all(unicodedata.combining(u) for u in c)
 
 
-def _left_to_right(line: list[Char], spaces: list[float]) -> list[Char]:
+def _rtl_mark(c: str) -> bool:
+    """A mark of a right-to-left script: Hebrew, Arabic and their neighbours (U+0590-U+08FF),
+    or the Hebrew and Arabic presentation forms' (U+FB1E-U+FDFF)."""
+    return 0x0590 <= ord(c[0]) < 0x0900 or 0xFB1E <= ord(c[0]) < 0xFE00
+
+
+def _letter(text: str) -> bool:
+    return any(_class(c) in (LEFT, RIGHT) for c in text)
+
+
+@functools.lru_cache(maxsize=None)
+def _decompositions() -> frozenset[str]:
+    """The texts PDFium's text page writes for one right-to-left glyph it decomposes: an Arabic
+    ligature's letters (U+FEFC lam-alef is 'لا'), a Hebrew presentation form's letter and point."""
+    from .pdf.pure.unicode_data import PIECES, direction  # PDFium's own tables (imported late: pure is big)
+    return frozenset("".join(map(chr, pieces)) for pieces in PIECES.values()
+                     if len(pieces) > 1 and any(direction(p) == _PDFIUM_RIGHT for p in pieces))
+
+
+def _glyph_spaces(chars: list[Char]) -> set[int]:
+    """The spaces PDFium's text page put into a right-to-left run at a glyph's origin, the glyph's
+    own object drawing them (indices into `chars`): 14 in two XeTeX lines of pointed Hebrew, mostly
+    before points, LuaTeX's 2 before shin dots, XeTeX's before a lam-alef standing alone (FreeSerif,
+    Noto Sans Arabic). They say nothing of where words end - the gaps do (`extract.spans`) -
+    but they are in the runs the text page turned (`_drawn_order`)."""
+    return {i for i, ch in enumerate(chars) if ch.c == " " and any(
+        0 <= k < len(chars) and chars[k].c != " " and chars[k].obj == ch.obj and chars[k].origin == ch.origin
+        for k in (i - 1, i + 1))}
+
+
+def _as_shown(text: str, turned: bool) -> str:
+    """One glyph's letters as it shows them, left to right, on a line whose letters the text page
+    gave from the right (`turned`, as XeTeX's) or left to right (as LuaTeX's Arabic).
+
+    A glyph PDFium decomposes (`_decompositions`) holds its letters in reading order on every
+    line - the text page writes the pieces after turning the run around them
+    (AddCharInfoByRLDirection) - so it turns round on both: on LuaTeX's lines it did not, and
+    U+FEFC lam-alef read 'السالم' for السلام, 'الخالصة' for الخلاصة. Letters at one origin that
+    are no such glyph come as the text page wrote their run: turned round where it gave the line
+    from the right (XeTeX's two glyphs of Noto Naskh's lam-alef), as they are where it gave the
+    line left to right (Noto Naskh's lam-alef under LuaTeX: 'ال')."""
+    if len(_clusters(text)) > 1 and has_rtl(text) and (turned or text in _decompositions()):
+        return "".join(text[a:b] for a, b in reversed(_clusters(text)))
+    return text
+
+
+def _drawn_order(line: list[Char]) -> list[int]:
+    """The line's characters in the order the page draws them (indices into `line`), from the
+    order PDFium's text page gives them: CloseTempLine cuts a line into runs of one direction and
+    writes each right-to-left run, and each neutral one after it, backwards; the runs keep their
+    order, so turning those runs back gives the content stream's. Runs are read unit by unit and
+    object by object (the backend keeps each text object's characters together)."""
+    from .pdf.pure.unicode_data import direction  # PDFium's own table (imported late: pure is big)
+    units = [(n, ch.obj, direction(ord(u)) if ord(u) < 0x10000 else _PDFIUM_NEUTRAL)
+             for n, ch in enumerate(line) for u in ch.c]
+    order: list[int] = []
+    seen: set[int] = set()
+    current = _PDFIUM_LEFT
+    i = 0
+    while i < len(units):
+        j = i
+        while j < len(units) and units[j][1:] == units[i][1:]:
+            j += 1
+        run = units[i:j]
+        d = units[i][2]
+        if d == _PDFIUM_RIGHT or d == _PDFIUM_NEUTRAL and current == _PDFIUM_RIGHT:
+            run.reverse()
+            current = _PDFIUM_RIGHT
+        elif d == _PDFIUM_LEFT:  # (a weak one, a Hebrew point, changes nothing)
+            current = _PDFIUM_LEFT
+        for n, _, _ in run:
+            if n not in seen:
+                seen.add(n)
+                order.append(n)
+        i = j
+    return order
+
+
+def _mark_bases(line: list[Char], order: list[int]) -> dict[int, int]:
+    """The letter each combining mark of the line is drawn on: {mark: letter}, indices into `line`.
+
+    A writer draws a cluster's marks next to its letter: LuaTeX draws a right-to-left word as it
+    is read, each letter then its marks, XeTeX as it shows, from the left, each cluster's marks
+    first. Either way a right-to-left mark's letter is the one of the two letters drawn on either
+    side of it (`order`, `_drawn_order`) that stands further right. Geometry cannot say it (the
+    holam of אֱלֹהִים is drawn at 259.29 pt, inside the he's advance, 253.88-260.72; its lamed
+    starts at 260.72), nor the text page's order, which gives a LuaTeX line's points after their
+    letters' runs (שָֹׁלוֲם עלֵֶיכם for שָׁלוֹם עֲלֵיכֶם, each mark hung on the letter before it). A
+    mark of a left-to-right script is drawn after its letter."""
+    rank = {n: r for r, n in enumerate(order)}
+    letters = [n for n in order if _letter(line[n].c)]
+    out: dict[int, int] = {}
+    for n, ch in enumerate(line):
+        if not _is_mark(ch.c):
+            continue
+        before = next((k for k in reversed(letters) if rank[k] < rank[n]), None)
+        after = next((k for k in letters if rank[k] > rank[n]), None)
+        if _rtl_mark(ch.c):
+            sides = [k for k in (before, after) if k is not None and has_rtl(line[k].c)]
+            if sides:
+                out[n] = max(sides, key=lambda k: _along(line[k]))
+                continue
+        if before is not None:
+            out[n] = before
+        elif after is not None:
+            out[n] = after
+    return out
+
+
+def _clustered(line: list[Char], bases: dict[int, int]) -> list[list[Char]]:
+    """The line's characters as clusters, in the line's order: each letter with the marks drawn
+    on it (`_mark_bases`), in the order they are drawn."""
+    hung: dict[int, list[int]] = {}
+    for mark, base in bases.items():
+        hung.setdefault(base, []).append(mark)
+    return [[ch] + [line[k] for k in hung.get(n, [])] for n, ch in enumerate(line) if n not in bases]
+
+
+def _left_to_right(line: list[Char], clusters: list[list[Char]], spaces: list[float]) -> list[Char]:
     """A line's characters left to right, where it draws right-to-left letters leftwards (XeTeX,
     whose words PDFium's reversal leaves with their letters at falling x; LuaTeX, which draws
-    each word as it is read). A mark goes with its letter. The spaces are left out - XeTeX's are
-    the text page's, at the next word's origin over its letters - and the gaps say where words
-    end (`extract.spans`). One glyph for several letters holds them in reading order; turned
-    round, it reads as the page shows it too.
+    each word as it is read): its clusters (`_clustered`) put in order. The spaces are left out -
+    XeTeX's are the text page's, at the next word's origin over its letters - and the gaps say
+    where words end (`extract.spans`).
 
     A letter drawn leftwards right after another, with no space on the line between them (the
     text page's own, `spaces`: where along the line it put one), touches it: its advance is
     the distance between their origins. PDFium gives Arabic glyphs of a font with no widths for
     them one advance, 0.21 em for every letter, and the gaps that left split words into letters."""
-    clusters: list[list[Char]] = []
-    drawn: dict[int, int] = {}
-    for n, ch in enumerate(line):
-        if clusters and _is_mark(ch.c):
-            clusters[-1].append(ch)
-            continue
-        text = ch.c.strip(" ")
-        if not text:
-            continue
-        if len(text) > 1 and has_rtl(text):
-            text = "".join(text[a:b] for a, b in reversed(_clusters(text)))
-        drawn[len(clusters)] = n
-        clusters.append([ch if text == ch.c else _with_text(ch, text)])
-    turn = sorted(range(len(clusters)), key=lambda k: _along(clusters[k][0]))
+    position = {id(ch): n for n, ch in enumerate(line)}
+    kept = [cluster for cluster in clusters if cluster[0].c.strip()]
+    turn = sorted(range(len(kept)), key=lambda k: _along(kept[k][0]))
     for left, right in zip(turn, turn[1:]):
-        a, b = clusters[left][0], clusters[right][0]
+        a, b = kept[left][0], kept[right][0]
         gap = _along(b) - _along(a) - a.advance
-        if drawn[right] == drawn[left] - 1 and a.obj == b.obj and a.font == b.font and has_rtl(a.c) and \
+        if position[id(b)] == position[id(a)] - 1 and a.obj == b.obj and a.font == b.font and has_rtl(a.c) and \
                 has_rtl(b.c) and 0 < gap < 0.5 * max(a.size, 0.01) and \
                 not any(_along(a) < s < _along(b) for s in spaces):
-            clusters[left][0] = dataclasses.replace(a, advance=_along(b) - _along(a))
-    return [ch for k in turn for ch in clusters[k]]
+            kept[left][0] = dataclasses.replace(a, advance=_along(b) - _along(a))
+    return [ch for k in turn for ch in kept[k]]
 
 
 def _with_text(ch: Char, text: str) -> Char:
-    return dataclasses.replace(ch, c=text)
+    return ch if ch.c == text else dataclasses.replace(ch, c=text)
 
 
 def visual_chars(chars: list[Char]) -> list[Char]:
     """The page's characters with each line that holds right-to-left letters as the page shows it:
-    the characters PDFium's text page mirrored given back their own text, and a line whose
-    letters do not run left to right put so (`_left_to_right`) - which is what `logical_line`
-    reads. A page without right-to-left letters comes back as it was."""
+    the characters PDFium's text page mirrored given back their own text, each glyph's own text
+    as it shows (`_as_shown`, none of the text page's spaces at a glyph's origin), every mark after the letter it is drawn on
+    (`_mark_bases`), and a line whose letters do not run left to right put so (`_left_to_right`)
+    - which is what `logical_line` reads. A page without right-to-left letters comes back as it
+    was."""
     if not any(has_rtl(ch.c) for ch in chars):
         return chars
     out = list(chars)
     result: list[Char] = []
-    gaps = [ch for ch in out if not ch.c.strip()]
+    placed = _glyph_spaces(out)
+    gaps = [ch for i, ch in enumerate(out) if not ch.c.strip() and i not in placed]
     for idx in _line_groups(out):
         if not any(has_rtl(out[i].c) for i in idx):
             result += [out[i] for i in idx]
             continue
+        drawn = _drawn_order([out[i] for i in idx])  # (of the text as PDFium wrote it: its runs)
         for i, text in _unmirrored(out, idx).items():
             out[i] = _with_text(out[i], text)
-        line = [out[i] for i in idx]
+        kept = {n: k for k, n in enumerate(n for n, i in enumerate(idx) if i not in placed)}
+        order = [kept[n] for n in drawn if n in kept]
+        line = [out[i] for i in idx if i not in placed]
         placed = [ch for ch in line if ch.c.strip() and not _is_mark(ch.c)]
-        if any(_along(b) < _along(a) - 0.05 * max(a.size, 0.01) for a, b in zip(placed, placed[1:])):
+        turned = any(_along(b) < _along(a) - 0.05 * max(a.size, 0.01) for a, b in zip(placed, placed[1:]))
+        line = [_with_text(ch, _as_shown(ch.c, turned)) for ch in line]
+        clusters = _clustered(line, _mark_bases(line, order))
+        if turned:
             first = line[0]
             ux, uy = first.dir
-            line = _left_to_right(line, [_along(s) for s in gaps if s.dir == first.dir and abs(
+            result += _left_to_right(line, clusters, [_along(s) for s in gaps if s.dir == first.dir and abs(
                 (s.origin[0] - first.origin[0]) * uy - (s.origin[1] - first.origin[1]) * ux)
                 <= 0.3 * max(first.size, 0.01)])
-        result += line
+        else:
+            result += [ch for cluster in clusters for ch in cluster]
     return result

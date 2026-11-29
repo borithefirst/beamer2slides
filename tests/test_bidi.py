@@ -9,7 +9,9 @@ The deck the defect was measured on is `hebrew-lesson` in the adopt corpus, whos
 came out 'רופיסב' with the geometry perfectly right and no check in this project able to see it.
 """
 
-from beamer2slides import bidi, classify
+import unicodedata
+
+from beamer2slides import bidi, classify, extract
 from beamer2slides.fonts import font_info
 
 ALEF, BET, GIMEL, DALET = "א", "ב", "ג", "ד"
@@ -293,6 +295,8 @@ def test_a_cell_of_a_hebrew_line_that_starts_with_latin_is_marked_right_to_left(
 
 from beamer2slides.pdf import Char, char_box  # noqa: E402
 
+from .test_span_joining import Page, Shown  # noqa: E402
+
 
 def char(c: str, x: float, advance: float = 5.0, obj: int = 1, font: str = "Frank") -> Char:
     return Char(c=c, font=font, size=10.0, color=0, alpha=255, origin=(x, 50.0),
@@ -334,3 +338,96 @@ def test_a_space_on_the_line_still_ends_a_word():
     advances = {ch.c: round(ch.advance, 2) for ch in out}
     assert advances["م"] == 2.26, "the space between the words keeps them apart"
     assert advances["ح"] == 5.0 and advances["ة"] == 5.0
+
+
+# ---------------------------------------------------------------- letters and marks as written
+# The geometry of four frames compiled under both engines (babel bidi=basic, Noto Sans Arabic /
+# Hebrew, DejaVu Sans; 10.91 pt): LuaTeX draws a right-to-left word as it is read and the text
+# page gives its line left to right; XeTeX draws it as it shows and the text page turns its runs,
+# putting spaces of its own at glyphs' origins.
+
+BODY = 10.909
+
+
+def glyph(c: str, x: float, y: float, advance: float, obj: int) -> Char:
+    return Char(c=c, font="NotoSans", size=BODY, color=0, alpha=255, origin=(x, y),
+                box=char_box(x, y, 1.0, 0.0, advance, BODY, 1.07, -0.3), dir=(1.0, 0.0), obj=obj, font_id=1,
+                advance=advance, synthetic=False, ascent=1.07, descent=-0.3, exact_advance=True)
+
+
+def line_of(pieces: list[tuple[str, float, float]], y: float, obj: int) -> list[Char]:
+    return [glyph(c, x, y, advance, obj) for c, x, advance in pieces]
+
+
+def shown(text: str) -> str:
+    """A right-to-left line's letters as the page shows them, left to right, marks on their letters
+    (canonically ordered), without its spaces."""
+    return unicodedata.normalize("NFC", "".join(text[a:b] for a, b in reversed(bidi._clusters(text)))).replace(" ", "")
+
+
+def as_shown(chars: list[Char]) -> str:
+    return unicodedata.normalize("NFC", "".join(ch.c for ch in bidi.visual_chars(chars))).replace(" ", "")
+
+
+LUA_SALAM = line_of([("م", 280.63, 6.68), ("ك", 286.76, 6.09), ("ي", 292.3, 4.61), ("ل", 296.37, 3.82),
+                     ("ع", 299.64, 5.49), ("م", 307.97, 5.28), ("لا", 313.25, 7.08), ("س", 319.78, 9.82),
+                     ("ل", 329.06, 2.84), ("ا", 331.89, 2.6)], 123.02, 17)
+XE_LA = line_of([("ذ", 162.08, 5.2), ("ل", 159.24, 2.84), ("ك", 149.18, 10.6), (" ", 170.12, 3.15),
+                 ("ف", 178.14, 4.88), ("ي", 170.12, 8.57), (" ", 185.86, 3.15), ("ش", 195.92, 8.55),
+                 ("ك", 185.86, 10.6), (" ", 207.3, 3.15), ("لا", 207.3, 6.35)], 136.57, 18)
+LUA_SHALOM = line_of([("ש", 326.52, 7.96), ("ָ", 329.0, 2.49), (" ", 332.4, 10.91), ("ׁ", 332.4, 1.21),
+                      ("ו", 317.55, 3.28), ("ל", 320.83, 5.69), ("ֹ", 318.55, 1.21), ("ע", 300.78, 6.47),
+                      ("ם", 310.19, 7.46), ("ֲ", 301.8, 3.51), ("ל", 295.08, 5.69), ("ֵ", 296.29, 2.33),
+                      ("כ", 286.33, 5.62), ("י", 291.87, 3.22), ("ֶ", 286.82, 2.39), ("ם", 278.86, 7.46)], 121.4, 17)
+XE_SHALOM = line_of([("ם", 153.61, 7.46), ("ֶ", 161.55, 2.39), ("י", 166.61, 3.22), ("כ", 161.07, 5.62),
+                     (" ", 171.02, 6.55), ("ֵ", 171.02, 2.33), ("ל", 169.83, 5.69), ("ֲ", 176.54, 3.51),
+                     ("ע", 175.52, 6.47), (" ", 184.93, 6.55), ("ם", 184.93, 7.46), (" ", 193.28, 6.55),
+                     ("ֹ", 193.28, 1.21), ("ל", 195.57, 5.69), ("ו", 192.29, 3.28), (" ", 203.73, 6.55),
+                     ("ָ", 203.73, 2.49), (" ", 207.14, 6.55), ("ׁ", 207.14, 1.21), ("ש", 201.27, 7.96)], 121.4, 17)
+SHALOM = "שָׁלוֹם עֲלֵיכֶם"
+# אֱלֹהִים under LuaTeX: its holam is drawn at 259.29, left of its lamed (260.72) and inside the he
+LUA_ELOHIM = line_of([("א", 266.35, 6.89), ("ֱ", 267.66, 3.48), ("ל", 260.72, 5.69), ("ֹ", 259.29, 1.21),
+                      ("ה", 253.88, 6.84), ("ִ", 256.23, 1.21), ("ם", 243.53, 7.46), ("י", 250.66, 3.22)], 134.95, 18)
+ELOHIM = "אֱלֹהִים"
+# كتابٌ under LuaTeX (DejaVu Sans): the tanween is an object of its own, drawn after the word
+LUA_KITABUN = line_of([("ب", 312.4, 10.27), ("ا", 322.67, 3.43), ("ت", 326.01, 3.5), ("ك", 329.3, 5.29)],
+                      134.85, 20) + line_of([("ٌ", 314.48, 4.29)], 135.91, 21)
+
+
+def test_a_lam_alef_on_a_line_the_text_page_gave_left_to_right_reads_as_written():
+    # U+FEFC is one glyph PDFium writes as its letters in reading order: on LuaTeX's line, which
+    # nothing else turns, السلام read 'السالم'
+    assert as_shown(LUA_SALAM) == shown("السلام عليكم")
+
+
+def test_a_lam_alef_on_a_line_xetex_drew_from_the_left_is_turned_once():
+    out = bidi.visual_chars(XE_LA)
+    assert as_shown(XE_LA) == shown("لا شك في ذلك")
+    assert [round(ch.advance, 2) for ch in out if ch.c == "ال"] == [6.35]
+
+
+def test_hebrew_points_stay_on_their_letters_under_both_engines():
+    # LuaTeX's text page gives each point after its letter's run (שָֹׁלוֲם עלֵֶיכם, hung on the
+    # letter before it); XeTeX draws a cluster's points before its letter
+    assert as_shown(LUA_SHALOM) == shown(SHALOM)
+    assert as_shown(XE_SHALOM) == shown(SHALOM)
+    assert as_shown(LUA_ELOHIM) == shown(ELOHIM)
+
+
+def test_the_text_pages_spaces_at_a_glyphs_origin_are_no_characters():
+    assert [ch.c for ch in bidi.visual_chars(LUA_SHALOM) if not ch.c.strip()] == []
+    assert [ch.c for ch in bidi.visual_chars(XE_SHALOM) if not ch.c.strip()] == []
+
+
+def test_a_tanween_drawn_after_its_word_goes_on_the_letter_it_stands_on():
+    # drawn right after the word's last letter, the ba (312.4), not on the kaf the text page wrote
+    # before it (329.3): 'ك \u2003ٌتاب' in the deck
+    assert as_shown(LUA_KITABUN) == shown("كتابٌ")
+
+
+def test_a_point_drawn_back_past_its_letters_start_stays_in_its_word():
+    # the holam stands 0.13 em left of the lamed's origin, 0.65 em back from where the lamed ends:
+    # BACK_GAP from the pen began a span of its own there, and 'אֱֹלהִים' read its point on the alef
+    chars = bidi.visual_chars(LUA_ELOHIM)
+    found = [s.text for s in extract.spans(Page(chars, {}), Shown(), False, chars, {})]
+    assert [unicodedata.normalize("NFC", t) for t in found] == [shown(ELOHIM)]

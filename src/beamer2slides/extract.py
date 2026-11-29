@@ -1268,7 +1268,11 @@ def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
             # 'THE' over 'END' 0.75 em apart): joined, the span read 'THEEND' on one baseline. An
             # accent goes back and up, a TeX under-accent's dot or bar a quarter em down at most.
             dropped = gap < 0 and (ch.origin[1] - py) * ux - (ch.origin[0] - px) * uy > DROPPED_LINE * size
-            new_line = ch.dir != prev.dir or offset > NEW_BASELINE or gap > NEW_LINE_GAP or gap < BACK_GAP or dropped
+            # A combining mark is drawn on the letter before it, anywhere along it: the pen goes
+            # back to that letter's start at most (the holam of אֱלֹהִים stands at its lamed's
+            # left edge, 0.65 em back from the lamed's end, and began a span of its own there).
+            back = gap + prev.advance / size if combining_mark(ch.c) else gap
+            new_line = ch.dir != prev.dir or offset > NEW_BASELINE or gap > NEW_LINE_GAP or back < BACK_GAP or dropped
             # (on a tight line a word space is read against the tracking: TIGHT_JOIN)
             join = tight[k] + TIGHT_JOIN if k in tight else JOIN_GAP
             kerned = not new_line and gap < -KERNED_BACK and round(ch.size, 3) != round(prev.size, 3)

@@ -284,7 +284,8 @@ class Page:
             box = char_box(ox, oy, ux, uy, advance, size, ascent, descent)
             oid = self._ids.get(id(obj), NO_OBJECT) if obj is not None else NO_OBJECT
             prev = out[-1] if out else None
-            if prev and prev.obj == oid and prev.origin == (ox, oy):
+            # (a space at a glyph's origin is no part of it: pdfium_backend)
+            if prev and prev.obj == oid and prev.origin == (ox, oy) and " " not in (prev.c, text):
                 prev.c = LIGATURES.get(prev.c + text, prev.c + text)
                 prev.advance = max(prev.advance, loose_advance)
                 prev.exact_advance = True

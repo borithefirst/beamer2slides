@@ -409,9 +409,12 @@ class Page:
             box = char_box(ox, oy, ux, uy, advance, size, ascent, descent)
             oid = self._ids.get(_addr(obj), NO_OBJECT) if obj else NO_OBJECT
             prev = out[-1] if out else None
-            if prev is not None and prev.obj == oid and prev.origin == (ox, oy):
+            if prev is not None and prev.obj == oid and prev.origin == (ox, oy) and " " not in (prev.c, text):
                 # One glyph for several characters (a ligature): PDFium repeats the glyph's
-                # position and box for each of them. The glyph's advance is the loose box.
+                # position and box for each of them. The glyph's advance is the loose box. A
+                # space the text page put into a right-to-left run at a glyph's origin is no part
+                # of it: merged, ' ׁ' (a shin dot) and ' لا' took the space's 10.91 and 6.55 pt for
+                # their advances, and the word space after لا was gone (`bidi.visual_chars` drops it).
                 prev.c = LIGATURES.get(prev.c + text, prev.c + text)
                 prev.advance = max(prev.advance, loose_advance)
                 prev.exact_advance = True

@@ -133,7 +133,10 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   mirrored alignment: a line is read whole (`classify.read_lines`, `bidi.logical_line`: the logical
   text whose UAX#9 display is the page, LRM/RLM where needed, the page's direction for mixed
   lines, `bidi.page_direction`), after PDFium's reversal and mirroring are undone
-  (`bidi.visual_chars`); an RTL item's bullet hangs right of its words (`detect_rtl_bullet`; lists
+  (`bidi.visual_chars`: a lam-alef's letters shown on XeTeX's and LuaTeX's lines alike,
+  `_as_shown`; a point or haraka on the drawn neighbour further right, `_mark_bases`; the text
+  page's spaces at a glyph's origin no characters, `_glyph_spaces`, never merged into it by the
+  backends); an RTL item's bullet hangs right of its words (`detect_rtl_bullet`; lists
   join, nest and wrap by the right edge); bidi marks take no room (`bidi.MARKS`). Type 3 EC/LH/TC bitmap fonts are named by their TFM widths (`type3.py`,
   `calibration/tex_fonts.json` from `tools/tex_fonts.py`): ligatures, dashes, weights, TS1, T2A; a Type 3
   font advancing over 8 of its size (Ghostscript's CMMI at 0.12 Tf) is scaled to its line's em (`extract._em_sizes`). OT1's `\_` is a rule, read back as `_` (`classify.underscores`, span
