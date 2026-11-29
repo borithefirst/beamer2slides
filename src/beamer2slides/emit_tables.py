@@ -16,14 +16,16 @@ from . import bidi
 from .emit_metrics import (ASCENT_EM, BASELINE_A, LINE_EM, PAD_X, SLIDE_W, FontMapper, letter_face_style,
                            letter_faces, u16)
 from .emit_model import (
-    CellGrid, JsonMap, ObjectMap, PptxTable, SetRun, SetTable, columns_of, set_table, table_of,
+    CellGrid, JsonMap, ObjectMap, PptxTable, SetRun, SetTable, box_of, columns_of, set_table, table_of,
 )
-from .emit_text import LINE_MARGIN, baseline_offset, extra_above, in_sentence_of, run_sizes_of
+from .emit_text import (
+    HOLE_FONT, LINE_MARGIN, baseline_offset, extra_above, hole_run_of, in_sentence_of, run_sizes_of,
+)
 from .emit_widths import (
-    WRAP_MARGIN, set_runs_of, slides_width_of, wrap_joins_of, wrap_window_of, wrapped_width_of,
+    WRAP_MARGIN, held_width_of, set_runs_of, wrap_joins_of, wrap_window_of, wrapped_width_of,
 )
 from .google_types import (
-    SlidesParagraphStyle, SlidesRequest, SlidesTableCellLocation, slides_text_style,
+    SlidesParagraphStyle, SlidesRequest, SlidesTableCellLocation, SlidesTextStyle, slides_text_style,
 )
 from .gslides import EMU_PER_PT, emu, pt, rgb_color, text_color
 from .ir import Align
@@ -333,7 +335,7 @@ def table_columns_of(t: SetTable, cells: CellGrid, scale: float, fonts: FontMapp
         if rc in window:
             least = window[rc]
             return None if least is None else least[0]
-        return slides_width_of(runs, scale, fonts)
+        return held_width_of(runs, scale, fonts)  # (an icon's hole: exactly its width)
 
     cell_width: dict[tuple[int, int], float | None] = {
         (r, c): width_of((r, c), runs) for r, row in enumerate(cells) for c, runs in enumerate(row) if runs}
@@ -593,6 +595,82 @@ def table_fits(el: ObjectMap, page_w: float) -> bool:
     return table_layout_of(table_of(el), SLIDE_W / page_w, _fit_fonts(), True, page_w).fits
 
 
+def cell_picture_shifts(elements: Sequence[JsonMap], scale: float, fonts: FontMapper, page_w: float) -> dict[str, float]:
+    """PDF-point x offsets, by picture id, of the icon pictures set over a table's cells
+    (classify's `ReadTable`: an icon glyph alone in its cell, or over its hole in the cell's words,
+    `icon_cell`): each goes where Slides sets its cell (`icon_shift`), not where the PDF has it.
+    Those of 0.2 pt or more. (Left at the PDF's place, the icons of a centred status table sat
+    1.8 pt right of their holes, against the words after them: the table grew 3.5 pt in Slides
+    and moved to stay centred, talks-1.) `page_w`: see `table_layout`."""
+    out: dict[str, float] = {}
+    icons = [(e["id"], box_of(e["bbox"], "bbox")) for e in elements
+             if e.get("kind") == "image" and e.get("role") == "icon"]
+    for el in elements:
+        if el.get("kind") != "table":
+            continue
+        tx0, ty0, tx1, ty1 = box_of(el["bbox"], "bbox")
+        over = [(i, b) for i, b in icons
+                if isinstance(i, str) and tx0 <= b[0] and b[2] <= tx1 and ty0 <= b[1] and b[3] <= ty1]
+        if not over:
+            continue
+        t = table_of(el)
+        lay = table_layout_of(t, scale, fonts, True, page_w)
+        starts = hole_starts(el["cells"])
+        for i, b in over:
+            shift = icon_shift(t, lay, starts, b, scale, fonts)
+            if abs(shift) >= 0.2:
+                out[i] = shift
+    return out
+
+
+def hole_starts(cells: Json) -> dict[tuple[int, int, int], float]:
+    """(row, col, run) -> where the PDF has that hole of a table dict's cells (`hole_x0`)."""
+    out: dict[tuple[int, int, int], float] = {}
+    for r, row in enumerate(cells if isinstance(cells, list) else []):
+        for c, cell in enumerate(row if isinstance(row, list) else []):
+            for k, run in enumerate(cell if isinstance(cell, list) else []):
+                x0 = run.get("hole_x0") if isinstance(run, dict) else None
+                if isinstance(x0, (int, float)) and not isinstance(x0, bool):
+                    out[(r, c, k)] = float(x0)
+    return out
+
+
+def icon_shift(t: SetTable, lay: TableLayout, starts: Mapping[tuple[int, int, int], float], b: Sequence[float],
+               scale: float, fonts: FontMapper) -> float:
+    """How far (PDF pt) an icon picture `b` over a cell of `t` moves to where Slides sets that cell
+    (`lay`). Over a hole (`icon_cell`) it follows the hole: a flush column's words start (or end)
+    where the PDF's do, moved with the table (`table_shift`, `squeezed_columns`: table_requests'
+    indents), a centred cell's are centred in its column as Slides has it, and the hole lies past
+    the Slides width of the words before it. Over an empty cell it moves with its column."""
+    bounds = t.bounds or tuple([t.frame[0]] + [(p.x1 + q.x0) / 2 for p, q in zip(t.columns, t.columns[1:])] +
+                               [t.frame[2]])
+    cx = (b[0] + b[2]) / 2
+    c = min(len(t.columns) - 1, sum(1 for x in bounds[1:-1] if x <= cx))
+    col = _moved(t.columns[c], lay.dx, lay.moved[c])
+    middle = (lay.bounds[c] + lay.bounds[c + 1]) / 2
+    r = next((r for r, y in enumerate(t.row_baselines) if b[1] <= y <= b[3] + 1), None)
+    runs = lay.cells[r][c] if r is not None and c < len(lay.cells[r]) else ()
+    # (the hole under it: the picture is the icon's box grown 0.5 pt, the hole from its left edge
+    # to the word, or from the word to its right edge)
+    holes = [(k, x0) for k, run in enumerate(runs) if run.hole for x0 in [starts.get((r or 0, c, k))]
+             if x0 is not None and x0 - 1 <= b[0] + 0.5 and b[2] - 0.5 <= x0 + run.hole + 1]
+    k, hole_x0 = holes[0] if holes else (0, 0.0)
+    whole, before = held_width_of(runs, scale, fonts), held_width_of(runs[:k], scale, fonts)
+    if not holes or whole is None or before is None:
+        return middle - (t.columns[c].x0 + t.columns[c].x1) / 2 if col.align == "center" else lay.dx + lay.moved[c]
+    inset = (TABLE_CELL_PAD - PAD_X) / scale  # (the indent puts a flush cell's text there)
+    match col.align:
+        case "left":
+            start = max(col.x0 + inset, lay.bounds[c] + TABLE_CELL_PAD / scale)
+        case "right":
+            start = min(col.x1 - inset, lay.bounds[c + 1] - TABLE_CELL_PAD / scale) - whole / scale
+        case "center":
+            start = middle - whole / scale / 2
+        case _:
+            assert_never(col.align)
+    return start + before / scale - hole_x0
+
+
 @functools.lru_cache(maxsize=1)
 def _fit_fonts() -> "FontMapper":
     return FontMapper()
@@ -787,8 +865,13 @@ def table_requests_of(t: SetTable, slide_id: str, object_id: str, scale: float, 
               and (r, c) not in hidden and not (r == 0 and col.head is not None) and r not in centred]
         spare.append(max(0.0, widths[c] - 2 * TABLE_CELL_PAD - WRAP_MARGIN - max(ws)) if ws else None)
     for r, row in enumerate(lay.cells):
-        for c, runs in enumerate(row):
-            text = "".join(run.text for run in runs).strip()
+        for c, laid in enumerate(row):
+            # An icon's hole (classify `icon_cell`) is its no-break spaces, which no edge of the
+            # cell's text loses: the picture over it sits where they are.
+            runs = [hole_run_of(run, run.hole, scale, fonts) if run.hole else run for run in laid]
+            holed = any(run.hole for run in runs)
+            text = "".join(run.text for run in runs)
+            text = text.strip(" \t\n") if holed else text.strip()
             loc: SlidesTableCellLocation = {"rowIndex": r, "columnIndex": c}
             if not text:
                 if (r, c) in hidden or first_run is None:
@@ -812,16 +895,19 @@ def table_requests_of(t: SetTable, slide_id: str, object_id: str, scale: float, 
                 continue
             reqs.append({"insertText": {"objectId": object_id, "cellLocation": loc, "text": text}})
             start = 0
-            for run, z in zip(runs, run_sizes_of(runs, scale, fonts)):
+            for run, z in zip(runs, run_sizes_of(laid, scale, fonts)):
                 piece = run.text.strip() if len(runs) == 1 else run.text
-                if start == 0:
+                if start == 0 and not run.hole:
                     piece = piece.lstrip()
                 if not piece:
                     continue
                 font, fields = fonts.style_of(run, scale)
-                style = slides_text_style(font, "a cell run's font (FontMapper.style_of)")
+                style: SlidesTextStyle = slides_text_style(font, "a cell run's font (FontMapper.style_of)")
                 if "fontSize" in style:
                     style["fontSize"] = pt(z)  # (a subscript no larger than its text: run_sizes)
+                if run.hole_size:
+                    style = {"fontFamily": HOLE_FONT, "fontSize": pt(run.hole_size), "bold": False, "italic": False}
+                    fields = ["fontFamily", "fontSize", "bold", "italic"]
                 style["smallCaps"] = run.smallcaps
                 style["foregroundColor"] = text_color(run.color)
                 style["baselineOffset"] = baseline_offset(run.script)

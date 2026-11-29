@@ -523,7 +523,8 @@ class _TableKeys(TypedDict):
     role: Literal["table"]
     bbox: Box
     cells: list[list[list[Run]]]
-    """Rows of cells, each cell its runs."""
+    """Rows of cells, each cell its runs: a hole the room under an icon's picture set over the
+    cell (`classify_tables.icon_cell`), no formula's."""
     frame: Box
     """The table's outer edges: emit places the table by them."""
     size: float

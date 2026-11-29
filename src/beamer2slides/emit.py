@@ -52,7 +52,7 @@ from .emit_pptx import TEMPLATE_LAYOUTS, api_error, batch, build_pptx, shape_ele
 from .emit_pptx import shape_requests, template_key  # noqa: F401 (callers take these from here)
 from .emit_pptx import _add_table, _add_template_shapes, _add_text_shell  # (DeckPlan.contain tries what the .pptx carries)
 from .emit_pptx import NO_TABLE_STYLE, NS_A, VARIANT  # noqa: F401 (callers take these from here)
-from .emit_tables import pptx_table_of, table_element_requests
+from .emit_tables import cell_picture_shifts, pptx_table_of, table_element_requests
 from .emit_tables import (  # noqa: F401 (callers take these from here)
     TABLE_CELL_PAD, TABLE_MARGIN, TABLE_MIN_SHRINK, TABLE_TEXT_TOP, fit_columns, pptx_table, squeezed_columns,
     table_columns, table_fits, table_layout, table_requests,
@@ -788,7 +788,8 @@ class DeckPlan:
                                        for k in element_template_keys_on(e, scale, _bounds(s, page_width, scale))))
         self.uses_templates = {_page(s): any(element_template_keys_on(e, scale, _bounds(s, page_width, scale))
                                              for e in _elements(s)) for s in fitted}
-        self.shifts = {_page(s): formula_shifts(s, scale, fonts) for s in fitted}
+        self.shifts = {_page(s): {**formula_shifts(s, scale, fonts),
+                                  **cell_picture_shifts(_elements(s), scale, fonts, SLIDE_W / scale)} for s in fitted}
         self.overlays = {_page(s): overlay_boxes(s, scale, fonts) for s in fitted}
 
     def slides(self) -> list[JsonObject]:
@@ -1236,7 +1237,8 @@ def _slide_plan(slide: JsonObject, scale: float, fonts: FontMapper, pptx_tables:
     plan.pptx_tables, plan.scale, plan.fonts = pptx_tables, scale, fonts
     plan.deck = {"slides": [slide]}
     plan.keys, plan.uses_templates = keys, {n: bool(keys)}
-    plan.shifts = {n: formula_shifts(slide, scale, fonts)}
+    plan.shifts = {n: {**formula_shifts(slide, scale, fonts),
+                       **cell_picture_shifts(_elements(slide), scale, fonts, SLIDE_W / scale)}}
     plan.overlays = {n: overlay_boxes(slide, scale, fonts)}
     plan.page_slide = page_slide
     plan.contained = []

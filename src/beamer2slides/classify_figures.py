@@ -370,7 +370,7 @@ class FiguresMixin(ParagraphsMixin):
                 taken = {sid for e in [read.table, *read.pictures] for sid in e["spans"]}
                 label_spans = [s for s in label_spans if s.id not in taken]
         table_frames = [Rect.of(t["bbox"]) for t in out if t["kind"] == "table"]
-        regions = [r for r in self.regions if not any(f.expand(0.5).contains_rect(r, tol=0.5) for f in table_frames)]
+        regions = [part for r in self.regions for part in self.beside_tables(r, table_frames)]
         if not regions:
             return out
         # Cluster word by word: one "line" of labels can span two neighbouring figures.
@@ -470,6 +470,21 @@ class FiguresMixin(ParagraphsMixin):
                 el["bbox"], el["image"] = list(bare["bbox"]), bare["id"]
             out.append(el)
         return out
+
+    def beside_tables(self, region: Rect, frames: list[Rect]) -> list[Rect]:
+        """What of a figure region lies outside the native tables read on the page (`frames`,
+        their boxes): nothing for a region inside one, the region itself for one clear of them,
+        and for a region a table's rules and icons joined to graphics beside it the clusters of
+        those graphics. (A legend line of status icons 1 pt under a table's bottom rule was one
+        region with the table: left whole, it became a picture of the whole table over the
+        native one, r_alt.)"""
+        if any(f.expand(0.5).contains_rect(region, tol=0.5) for f in frames):
+            return []
+        if not any(f.intersects(region) for f in frames):
+            return [region]
+        rest = [g for g in self.graphics if region.contains_rect(g, tol=0.01)
+                and not any(f.expand(0.5).contains_rect(g, tol=0.5) for f in frames)]
+        return cluster_rects(rest, gap=3.0) if rest else []
 
     def bare_image(self, c: Rect) -> RawImage | None:
         """The raster image a figure region consists of, if it consists of nothing else: one

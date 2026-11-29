@@ -8,8 +8,8 @@ from typing import Literal
 
 from .classify_model import SMALL_IMAGE_PT, Fraction, Line, Rect, Span, union_all
 from .classify_state import Fill, PageState, Rule
-from .classify_text import (BULLET_GLYPHS, FRACTION_SLASH, cell_runs, is_mono, justified_cells, line_end, span_runs,
-                            with_text)
+from .classify_text import (BULLET_GLYPHS, FRACTION_SLASH, cell_runs, family_of, is_mono, justified_cells, line_end,
+                            span_runs, with_text)
 from .fonts import font_info
 from .ir import Align, Border, Column, DiagramElement, ImageElement, Merge, Run, TableElement, element_json
 from .raw_types import RawSpan
@@ -37,8 +37,10 @@ class Ruling:
 class ReadTable:
     """A native table (`TablesMixin.table_from`) and the pictures set over its cells: glyphs of
     an icon font with no Unicode (fontawesome5's \\faTimes reads U+FFFD where its \\faCheck reads
-    '✓'), each alone in its cell, which is left empty. Refused for that one glyph, a status
-    table of words and ticks was one picture (engtalk-1)."""
+    '✓'), each alone in its cell, which is left empty, or opening or closing its words, over a
+    hole in them (`icon_cell`). Refused for that one glyph, a status table of words and ticks was
+    one picture (engtalk-1, talks-1). emit moves each where Slides sets its cell
+    (`emit_tables.cell_picture_shifts`)."""
     table: TableElement
     pictures: list[ImageElement]
 
@@ -164,8 +166,14 @@ class TablesMixin(PageState):
             return None
         spans = sorted(spans + balls, key=lambda s: s.baseline)
         icons = [s for s in spans if s.info.family == "icon" and "�" in s.text]
+        # (an icon beside words in its cell - "✓ done": a hole in the cell's text, `icon_cell`;
+        # alone in its cell, it leaves the cell empty)
+        words = [s for s in spans if s not in icons]
+        beside = [s for s in icons if words and beside_words(s, words, max(o.size for o in words))]
+        icons = [s for s in icons if s not in beside]
         spans = [s for s in spans if s not in icons]
-        if not spans or any(not s.horizontal or s.font.upper().startswith("CMEX") or "�" in s.text for s in spans) or \
+        if not words or any(not s.horizontal or s.font.upper().startswith("CMEX") or
+                            ("�" in s.text and s not in beside) for s in spans) or \
                 any(box.contains_rect(b, tol=0.5) for b in self.bars):  # big operators, fractions: keep the picture
             return None
         # (a cell's \sqrt{x}: its sign on the row, its bar no rule of the table's)
@@ -179,9 +187,6 @@ class TablesMixin(PageState):
             return None
         rows.find_items(horizontal)
         size = rows.size
-        if any(o.rect.x0 - 0.5 * size < s.rect.x1 and s.rect.x0 < o.rect.x1 + 0.5 * size
-               and abs(o.baseline - s.baseline) <= 0.5 * size for s in icons for o in spans):
-            return None  # (an icon beside words in its cell: Slides would set them over its picture)
         # (a cell's inline fraction: its bar is no rule of the table's)
         fractions = cell_fractions(horizontal, spans, size)
         horizontal = [h for h in horizontal if not any(h.rect is f[0] for f in fractions)]
@@ -211,12 +216,18 @@ class TablesMixin(PageState):
         heights = row_heights(baselines, cells.last_line, cells.row_lines, size)
         bottom = slides_bottom(baselines, heights, cells.row_lines, size, self.W)
         grown = Rect(frame.x0, frame.y1, frame.x1, bottom)
-        if bottom > self.H - 2 or any(t.intersects(grown) for t in text_rects) or \
-                any(reg.intersects(grown) and not c.expand(0.5).contains_rect(reg, tol=0.5) for reg in self.regions):
+        # (a table Slides sets shorter than the PDF's grows over nothing: upside down, `grown`
+        # met a region reaching from the table's rules into a legend of icons 1 pt under them,
+        # and the table was a picture, talks-2)
+        if bottom > self.H - 2 or bottom > frame.y1 and (
+                any(t.intersects(grown) for t in text_rects) or
+                any(reg.intersects(grown) and not c.expand(0.5).contains_rect(reg, tol=0.5) for reg in self.regions)):
             return None
 
-        cell_text = [[square_bullets(cell_runs(fraction_slashes(lines, fractions))) for lines in row]
-                     for row in cells.cell_lines]
+        held = [[icon_cell(lines, fractions) for lines in row] for row in cells.cell_lines]
+        if any(None in row for row in held):
+            return None  # (an icon between a cell's words, or in a wrapped cell: kept a picture)
+        cell_text = [[cell for cell in row if cell is not None] for row in held]
         page_color = next((d["fill"].lower() for d in self.raw["drawings"] if d["type"] == "f" and d["fill"]
                            and Rect.of(d["bbox"]).w * Rect.of(d["bbox"]).h >= 0.95 * self.W * self.H), "#ffffff")
         # [row, col, where each line after the first starts in the cell's text]: emit makes the
@@ -257,19 +268,20 @@ class TablesMixin(PageState):
                       for rr, b in enumerate(baselines) if f.rect.y0 <= b <= f.rect.y1
                       for cc in range(n_cols) if f.rect.x0 <= (bounds[cc] + bounds[cc + 1]) / 2 <= f.rect.x1],
             **({"bands": bands} if bands else {}),
-            "spans": [s.id for s in spans if not any(s is b for b in balls)],
+            "spans": [s.id for s in spans if not any(s is b for b in balls) and s not in beside],
         }
         # A table Slides cannot set on the page, its columns closed up to their words and its
         # text at emit.TABLE_MIN_SHRINK (an overfull table far wider than the page), stays a
         # picture: native, it ran off the slide's edge and lost its last columns.
         from .emit import table_fits  # (emit imports this module)
+        pictured = sorted(icons + beside, key=lambda s: (s.baseline, s.rect.x0))
         if not table_fits(element_json(table), self.W) or \
-                any(not bounds[0] <= s.rect.cx <= bounds[-1] for s in icons):
+                any(not bounds[0] <= s.rect.cx <= bounds[-1] for s in pictured):
             return None
         # (on top of the table: a picture can join no group a table is in)
         pictures: list[ImageElement] = [{"id": f"{table['id']}i{k}", "kind": "image", "role": "icon",
                                          "bbox": s.rect.expand(0.5).as_list(), "spans": [s.id]}
-                                        for k, s in enumerate(icons)]
+                                        for k, s in enumerate(pictured)]
         return ReadTable(table=table, pictures=pictures)
 
     def sides_run_on(self, frame: Rect) -> Rect:
@@ -1135,6 +1147,46 @@ def fraction_slashes(lines: list[list[Span]], fractions: list[Fraction]) -> list
 # and txfonts' are discs).
 SQUARE_BULLET_FONT = re.compile(r"LMSans\d+-")
 SQUARE_BULLET = "▪"
+
+
+def beside_words(icon: Span, words: list[Span], size: float) -> bool:
+    """An icon glyph within half an em of a word on its baseline: in that word's cell."""
+    return any(o.rect.x0 - 0.5 * size < icon.rect.x1 and icon.rect.x0 < o.rect.x1 + 0.5 * size
+               and abs(o.baseline - icon.baseline) <= 0.5 * size for o in words)
+
+
+def icon_cell(lines: list[list[Span]], fractions: list[Fraction]) -> tuple[list[Run], list[int]] | None:
+    """A cell's runs and line starts (`cell_runs`), each icon glyph with no Unicode that opens or
+    closes its words (fontawesome5's `\\faCheckCircle\\ done`, U+FFFD) a hole: no-break spaces
+    as wide as the icon and the gap to the word beside it, under the icon's picture (`ReadTable`;
+    a word space the word's span starts with stays the word's). A left column's words then start
+    where the PDF's do, after the icon, and a centred or right one's are about as wide as the
+    PDF's. None for an icon between words or in a wrapped cell: no hole we
+    could place there. (Refused, a status table of "✓ done", "⚠ at risk" was one picture,
+    talks-1.)"""
+    icons = [s for line in lines for s in line if s.info.family == "icon" and "�" in s.text]
+    if not icons:
+        return square_bullets(cell_runs(fraction_slashes(lines, fractions)))
+    words = sorted((s for s in lines[0] if s not in icons), key=lambda s: s.rect.x0)
+    if len(lines) > 1 or not words:
+        return None
+    lead = [s for s in icons if s.rect.x1 <= words[0].rect.x0 + 0.5]
+    tail = [s for s in icons if s.rect.x0 >= words[-1].rect.x1 - 0.5]
+    if len(lead) + len(tail) < len(icons):
+        return None
+    runs, starts = square_bullets(cell_runs(fraction_slashes([words], fractions)))
+    first, last = words[0], words[-1]
+
+    def hole(x0: float, x1: float, beside: Span) -> Run:
+        return {"text": " ", "font": beside.font, "family": family_of(beside), "size": round(beside.size, 2),
+                "bold": False, "italic": False, "smallcaps": False, "color": beside.color, "link": None,
+                "script": None, "underline": False, "highlight": None, "hole": round(x1 - x0, 2),
+                "hole_x0": round(x0, 2), "before": [], "next_x0": None}
+    if lead:
+        runs = [hole(min(s.rect.x0 for s in lead), first.rect.x0, first)] + runs
+    if tail:
+        runs = runs + [hole(last.rect.x1, max(s.rect.x1 for s in tail), last)]
+    return runs, starts
 
 
 def square_bullets(cell: tuple[list[Run], list[int]]) -> tuple[list[Run], list[int]]:

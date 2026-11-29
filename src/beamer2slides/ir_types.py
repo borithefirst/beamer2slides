@@ -485,7 +485,9 @@ class TableElement:
     """A native table. JSON kind `table`, role `table`."""
     id: str
     bbox: Box
-    cells: tuple[tuple[tuple[Run, ...], ...], ...]
+    cells: tuple[tuple[tuple[AnyRun, ...], ...], ...]
+    """Per row, per column, the cell's runs: a hole the room under an icon picture set over the
+    cell (`classify_tables.icon_cell`)."""
     frame: Box
     size: float
     row_baselines: tuple[float, ...]
@@ -908,10 +910,10 @@ def run(v: object, at: At) -> AnyRun:
 
 
 def plain_run(v: object, at: At) -> Run:
-    """A run of a table cell or a diagram label: never a hole."""
+    """A run of a diagram label: never a hole."""
     r = run(v, at)
     if isinstance(r, HoleRun):
-        at.fail("is a hole run, which a table cell or a diagram label never holds")
+        at.fail("is a hole run, which a diagram label never holds")
     return r
 
 
@@ -1199,7 +1201,7 @@ def _table(f: Fields) -> TableElement:
     f.const("kind", "table")
     f.const("role", "table")
     return TableElement(
-        id=f.req("id", string), bbox=f.req("bbox", box), cells=f.req("cells", tuple_of(tuple_of(tuple_of(plain_run)))),
+        id=f.req("id", string), bbox=f.req("bbox", box), cells=f.req("cells", tuple_of(tuple_of(tuple_of(run)))),
         frame=f.req("frame", box), size=f.req("size", number), row_baselines=f.req("row_baselines", tuple_of(number)),
         row_heights=f.req("row_heights", tuple_of(number)), columns=f.req("columns", tuple_of(column)),
         rules=f.req("rules", tuple_of(rule)), spans=f.req("spans", tuple_of(string)),
