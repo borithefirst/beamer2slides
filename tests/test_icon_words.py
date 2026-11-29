@@ -5,7 +5,9 @@ theme; the geometry of review reproducers, trimmed to what matters):
   \\faPhone\\ +1 555 0100`): the number's digits are mathish, and with the icon's tofu they were
   one complex formula, the number a picture with the icon (`formula_holes`). An icon is a hole
   of its own and the number words; so with one word before it ("Tel. \\faPhone\\ +1 555 0100"),
-  which read as a display and became one picture, its word with it."""
+  which read as a display and became one picture, its word with it.
+- an `\\item[\\faUser]` list whose labels are right-aligned: the wider \\faUsers starts 2.6 pt left
+  of the list's box, and the list came apart into two boxes there (`joins_box`, `labels_flush`)."""
 
 from beamer2slides import ir
 from beamer2slides.classify import classify_page
@@ -101,3 +103,55 @@ def test_digits_in_a_simple_formula_stay_runs():
     assert [sorted(h) for h in holes(slide, words)] == [["2", "k", "n"]]
     [text] = texts(slide)
     assert text.startswith("The value x2") and "grows with" in text
+
+
+def icon_list(words_x0: list[float], icons: list[tuple[float, float]]) -> list[Word]:
+    """\\item[\\faUser] Dana --- field lead / \\item[\\faUsers] Three students from the lab /
+    \\item[\\faMapMarker*] Sites in Kenya and Peru / \\item[\\faCalendar] Next visit: June: each
+    item's (icon x0, x1) and the x0 its words start at."""
+    items = [["Dana", "—", "field", "lead"], ["Three", "students", "from", "the", "lab"],
+             ["Sites", "in", "Kenya", "and", "Peru"], ["Next", "visit:", "June"]]
+    tops = [99.72, 116.26, 132.8, 149.34]
+    words: list[Word] = []
+    for ws, x0, (i0, i1), top in zip(items, words_x0, icons, tops):
+        base = top + 9.55
+        words.append((TOFU, ICON, BODY, i0, i1, top, base))
+        x = x0
+        for w in ws:
+            words.append((w, "CMSS10", BODY, x, x + 5.0 * len(w), top + 1.02, base))
+            x += 5.0 * len(w) + 3.64
+    return words
+
+
+def test_an_icon_list_whose_labels_end_together_is_one_box():
+    # \faUsers is wider: 31.07 where \faUser starts at 35.17, the labels all end at 44.71
+    words = icon_list([50.17] * 4, [(35.17, 44.71), (31.07, 44.71), (36.53, 44.71), (35.17, 44.71)])
+    slide = classify_page(page(words), BODY)
+    [box] = [e for e in slide["elements"] if e["kind"] == "text"]
+    assert [p["runs"][0]["text"].split()[0] for p in box["paragraphs"]] == ["Dana", "Three", "Sites", "Next"]
+
+
+def test_an_outdented_item_is_still_its_own_box():
+    # the guard: an item whose label and words both start 6 pt left of the list's is not the list's
+    words = icon_list([50.17, 44.17, 50.17, 50.17], [(35.17, 44.71), (25.07, 38.71), (36.53, 44.71), (35.17, 44.71)])
+    slide = classify_page(page(words), BODY)
+    assert len([e for e in slide["elements"] if e["kind"] == "text"]) > 1
+
+
+def test_an_enumerate_under_an_itemize_is_its_own_box():
+    # the guard: \begin{itemize} two ▶ items \end{itemize} \begin{enumerate} from 10: the labels
+    # all end at 44.70 and the words start at 50.17, but numbered labels under unnumbered ones
+    # are another list (in one box the level code set the ▶ items a level in)
+    words: list[Word] = []
+    for k, (label, font, x0, text) in enumerate([("▶", "MSAM10", 36.23, "First point"), ("▶", "MSAM10", 36.23, "Second point"),
+                                                 ("10.", "CMSS10", 31.98, "Tenth step"), ("11.", "CMSS10", 31.98, "Eleventh step")]):
+        top = 99.72 + 16.54 * k
+        base = top + 9.55
+        words.append((label, font, BODY, x0, 44.70, top + (0 if font == "MSAM10" else 1.02), base))
+        x = 50.17
+        for w in text.split():
+            words.append((w, "CMSS10", BODY, x, x + 5.0 * len(w), top + 1.02, base))
+            x += 5.0 * len(w) + 3.64
+    slide = classify_page(page(words), BODY)
+    boxes = [[p["runs"][0]["text"].split()[0] for p in e["paragraphs"]] for e in slide["elements"] if e["kind"] == "text"]
+    assert ["First", "Second"] in boxes

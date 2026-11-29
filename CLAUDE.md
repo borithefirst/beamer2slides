@@ -122,7 +122,7 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   text shell (`emit_text.shell_route`), its other bullets their presets' own glyphs, which draw
   alike (`emit_metrics.PRESET_CHARS`, `tools/probe_shell_bullets.py`); a ball keeps its label's parentheses unless they reach its rim, `BALL_RIM`; numbers after nested
   glyph items are literal, emit making one list per preset; beamer's right-aligned numbers are
-  placed by their right edge, "10." among "9." (`classify_paragraphs.numbers_flush`); a mark
+  placed by their right edge, "10." among "9." (`classify_paragraphs.numbers_flush`; any item label ending with a sibling's, its words with theirs, `labels_flush`); a mark
   outlined in another colour is a picture),
   inline math as runs with scripts (down from 0.10 em, up from 0.12 em, beside \tiny words 0.85-0.95
   of their size raised 0.3 em, `script_of`; a glyph of one style half an em above or below the pen

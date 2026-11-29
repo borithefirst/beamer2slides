@@ -115,6 +115,24 @@ def numbers_flush(a: LineBullet | None, b: LineBullet | None) -> bool:
         and abs(a["bbox"][2] - b["bbox"][2]) <= NUMBER_FLUSH
 
 
+def labels_flush(a: Paragraph, b: Paragraph) -> bool:
+    """Are `a` and `b` items whose labels of one kind end together (NUMBER_FLUSH) and whose words
+    start together? \\item[...] sets its label right-aligned as an enumerate's numbers are: in
+    `\\item[\\faUser]`, `\\item[\\faUsers]`, `\\item[\\faMapMarker*]` the icons end at 44.71 and
+    start at 35.17, 31.07 and 36.53, their words all at 50.17. By its left edge the wider icon's
+    item was 2.6 pt left of the list's box, and the list came apart into two boxes there.
+
+    Labels of any kind (a \\ding{43} icon under a ▶ glyph in one itemize, 1.8 pt further left),
+    but not one numbered and one not: an itemize's 4.85 pt squares then an enumerate's numbered
+    squares under them, starting 3.1 pt further left (a ball theme's 6 pt balls and its 10 pt
+    numbered balls, 4 pt), are two lists, and in one box the level code put the itemize's items
+    a level in (numbers of more digits are `numbers_flush`'s)."""
+    def numbered(bullet: LineBullet) -> bool:
+        return any(ch.isalnum() for ch in bullet["text"])
+    return a.bullet is not None and b.bullet is not None and numbered(a.bullet) == numbered(b.bullet) \
+        and abs(a.bullet["bbox"][2] - b.bullet["bbox"][2]) <= NUMBER_FLUSH and abs(a.x0 - b.x0) <= NUMBER_FLUSH
+
+
 def link_continues(prev: Span, span: Span, tail: str, text: str) -> bool:
     """Does `span`, first on its line, carry on the address `prev` ended the line before on - both
     one link's, and the last word of `tail` (the runs so far) joined to the first of `text` an
@@ -1098,8 +1116,9 @@ class ParagraphsMixin(LinesMixin):
             x = min(par.rect.x0, par.bullet["bbox"][0]) if par.bullet else par.rect.x0
             tabbed = par.first.tab is not None and any(abs(p.first.tab.rect.x0 - par.first.tab.rect.x0) <= 0.6
                                                         for p in box if p.first.tab is not None)
-            # (a number of more digits, right-aligned with the list's: numbers_flush)
-            flush = any(numbers_flush(p.bullet, par.bullet) for p in box)
+            # (a number of more digits, right-aligned with the list's: numbers_flush; any wider
+            # label ending where a sibling's does, its words where theirs start: labels_flush)
+            flush = any(numbers_flush(p.bullet, par.bullet) or labels_flush(p, par) for p in box)
             # (or the item of a label too wide for the list's label column, which starts left of
             # the column, beside the list's tabbed items: `over_wide_label`)
             tabbed = tabbed or any(over_wide_label(par.first, p.first) or over_wide_label(p.first, par.first) for p in box)
