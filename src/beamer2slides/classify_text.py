@@ -901,6 +901,29 @@ def text_weight(text: str) -> int:
     return sum(1000 if cjk(c) else _WIDTHS.get(c, 556) for c in text)
 
 
+# A Chinese or Japanese sentence's stop and commas: a line holding one is prose, never a label.
+CJK_SENTENCE_MARKS = frozenset("。，、")
+
+
+def full_width(text: str) -> int:
+    """How many of `text`'s characters are full width (East Asian Width W or F: ideographs,
+    kana, Hangul, fullwidth punctuation), each an em where a Latin letter is about half one."""
+    return sum(unicodedata.east_asian_width(c) in ("W", "F") for c in text)
+
+
+def label_columns(text: str) -> int:
+    """`text`'s length without its spaces, a full-width character counting two: what a figure
+    label's shortness is judged by. Counted as characters, twelve were a whole Chinese sentence
+    of 12 em ('可以看出模型没有过拟合。' beside a plot went into its picture, and the legend lines
+    above it, '训练集上的损失函数', with it), where twelve Latin letters are some 6 em."""
+    return len(text.replace(" ", "")) + full_width(text.replace(" ", ""))
+
+
+def cjk_sentence(text: str) -> bool:
+    """Whether `text` holds a Chinese or Japanese sentence's stop or comma (。，、)."""
+    return any(c in CJK_SENTENCE_MARKS for c in text)
+
+
 def first_word_width(span: Span, hyphens: bool) -> float:
     """Width of a span's first word: a span can hold one word or a whole line of them. In Chinese
     or Japanese a line can break after any character, so a word there is one character. With

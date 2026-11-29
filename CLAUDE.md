@@ -239,7 +239,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   (`classify.bare_image`, `render.image_file`); one wider than 0.6 W is an image panel only with
   words set on it; pictures of a figure's size (`PICTURE_MIN_PT`) join only touching
   (`cluster_apart`, `PHOTO_TOUCH`, `photo_regions`), or through a drawing or label between them. A chart's tick rows and centred titles belong to its
-  picture (`tick_row`, `axis_titles`, `axis_label_column`, `release_stranded_labels`); a caption
+  picture (`tick_row`, `axis_titles`, `axis_label_column`, `release_stranded_labels`; a label is
+  12 columns, an ideograph two, with no 。，、, `short_label`); a caption
   ("Figure:") stays text, and a short line beside a photo is no label (rasters with no drawing
   within `PHOTO_CLEAR_EM`, `raster_regions`: its labels are its pixels). A legend box is never a
   highlight; a drawn frame is a panel (`box_outline`); a chart's bar series are not panels. A

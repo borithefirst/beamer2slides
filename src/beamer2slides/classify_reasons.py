@@ -11,8 +11,8 @@ from .classify_model import (
 )
 from .classify_text import (
     BULLET_GLYPHS, COMPOSED, DISPLAY_WORD_SHARE, ENUM_RE, ENUM_SEP_EM, EQ_NUMBER_RE, LABEL_SEP_EM, MATH_OPERATORS,
-    OPERATOR_NAMES, NEGATION, WORD_RE, accent_beside, bullet_shape, footnote_mark, is_code, label_of, long_arrow_groups, math_content,
-    prose_share, script_of, unmeasured_symbols,
+    OPERATOR_NAMES, NEGATION, WORD_RE, accent_beside, bullet_shape, cjk_sentence, footnote_mark, full_width, is_code,
+    label_columns, label_of, long_arrow_groups, math_content, prose_share, script_of, unmeasured_symbols,
 )
 from .classify_figures import FiguresMixin
 from .classify_lines import is_leader
@@ -809,7 +809,7 @@ class ReasonsMixin(FiguresMixin):
             changed = False
             for line in lines:
                 if line.reason is not None or line.bullet or line.tab is not None or line.size > 1.15 * self.body or \
-                        not (len(line.text.replace(" ", "")) <= 12 or self.tick_row(line)) or self.wrapped_end(line, lines):
+                        not (self.short_label(line.text) or self.tick_row(line)) or self.wrapped_end(line, lines):
                     continue
                 words = [s for s in line.content if s.text.strip() and not TICK_NUMBER_RE.fullmatch(s.text.strip())]
                 nearby = [reg for reg in regions if reg.distance(line.rect) <= 0.8 * line.size] + \
@@ -985,6 +985,13 @@ class ReasonsMixin(FiguresMixin):
         return out
 
     @staticmethod
+    def short_label(text: str) -> bool:
+        """Short enough for a figure's label: 12 columns, a full-width character two of them
+        (`label_columns`: '月份', '损失' still label their axes), and no sentence's stop or comma
+        ('可以看出模型没有过拟合。' is prose, `cjk_sentence`)."""
+        return label_columns(text) <= 12 and not cjk_sentence(text)
+
+    @staticmethod
     def tick_row(line: Line) -> bool:
         """Short pieces far more than a word space apart: tick labels. Three or more, most of
         them apart by 0.8 em (not all: centred ticks close up where a label is wider, "800
@@ -1045,9 +1052,12 @@ class ReasonsMixin(FiguresMixin):
         for line in lines:
             text = line.text.strip()
             turned = line.reason == "rotated"  # a y axis title, read bottom to top
+            # (up to six words; Chinese and Japanese set no spaces, and their words are two
+            # characters or so: twelve ideographs are six words, '随着训练的进行，…。' a sentence)
             if (line.reason is not None and not turned) or line.bullet or line.tab is not None or not text or \
-                    len(text.split()) > 6 or line.size > 1.3 * self.body or CAPTION_RE.match(text) or \
-                    (text.endswith(".") and len(text.split()) >= 4) or self.in_label_row(line, lines):
+                    len(text.split()) + full_width(text) / 2 > 6 or line.size > 1.3 * self.body or \
+                    CAPTION_RE.match(text) or (text.endswith(".") and len(text.split()) >= 4) or \
+                    cjk_sentence(text) or self.in_label_row(line, lines):
                 continue
             r = line.rect
             for reg, box in plots:
