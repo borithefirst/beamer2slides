@@ -88,14 +88,20 @@ LINK_SHARE = 0.5  # of a picture's area a link covers, and of the link's area th
 def picture_link(rect: Rect, links: Sequence[PageLink]) -> str | None:
     """Where a picture links to: the link it and only it fills, each covering at least half of the
     other (`\\href{..}{\\includegraphics..}`, `\\hyperlink{x}{\\beamerbutton{..}}`: hyperref's
-    rectangle is the picture's box, 30 x 12 pt over a 30 x 10 pt hole picture). A picture holding
-    several links (four stacked buttons, each a quarter of it) or lying inside a long linked line
-    takes none of them."""
+    rectangle is the picture's box, 30 x 12 pt over a 30 x 10 pt hole picture), or the link that
+    holds it and is as wide: hyperref's rectangle is its line's height and depth, and beside a
+    taller object on the line (a 2 cm `\\href{..}{\\includegraphics..}` before
+    `\\hyperlink{x}{\\beamergotobutton{Jump}}`) the goto button's 29.6 x 10 pt pill lay in a 29.6 x
+    58.7 pt link, a sixth of it: a figure with no link. A picture holding several links (four
+    stacked buttons, each a quarter of it) or lying inside a long linked line takes none of them."""
     area = rect.w * rect.h
     for lr, uri in links:
         shared = overlap(rect, lr)
         if area > 0 and shared >= LINK_SHARE * area and shared >= LINK_SHARE * lr.w * lr.h:
             return uri
+        across = min(rect.x1, lr.x1) - max(rect.x0, lr.x0)
+        if area > 0 and lr.contains_rect(rect, tol=1.0) and across >= LINK_SHARE * lr.w:
+            return uri  # (the link of its line's height)
     return None
 
 

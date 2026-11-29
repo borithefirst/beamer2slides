@@ -19,7 +19,7 @@ from beamer2slides.google_types import SlidesRequest
 from beamer2slides.json_types import JsonObject
 from beamer2slides.raw_types import PathItem, RawDrawing, RawLink, RawPage, RawSpan
 
-from .json_reads import jstr
+from .json_reads import jnum, jstr
 
 W, H = 362.83, 272.13
 BODY = 10.909
@@ -170,6 +170,25 @@ def test_a_picture_takes_a_link_only_when_each_fills_half_the_other() -> None:
     links = [(Rect.of(lk["bbox"]), "#page=1") for lk in STACK_LINKS]
     assert len(link_pieces(stack, pieces, links)) == 4
     assert link_pieces(stack, pieces + [Rect(60.0, 140.0, 75.0, 150.0)], links) == [stack]  # (unlinked art)
+
+
+def test_a_button_beside_a_taller_picture_takes_its_line_high_link() -> None:
+    # The review's c1 slide 6: `\href{https://example.com}{\includegraphics[width=2cm]{cloud}}
+    # \hyperlink{target}{\beamergotobutton{Jump}}` on one line. hyperref's rectangles are the
+    # line's height, 58.7 pt, the 2 cm picture's: the pill's 29.6 x 10 pt box is a sixth of its
+    # link, which "each covers half the other" refused - a figure with no link.
+    raw = page(spans([("Jump", "CMSS8", 5.978, "#ffffff", 132.16, 148.88, 146.75, 153.55)]),
+               [pill(16, 123.2, 147.57, 150.75, 155.54), arrow(17, 127.68, 150.05, 129.69, 153.05)],
+               [{"bbox": [27.35, 97.85, 86.04, 156.54], "uri": "https://example.com"},
+                to_page(6, 122.2, 97.85, 151.75, 156.54)])
+    raw["images"] = [{"id": "p0i0", "bbox": [28.35, 98.85, 85.04, 155.54], "px": [256, 256]}]
+    pictures = elements(classify_page(raw, BODY), "image")
+    figures = sorted((p for p in pictures if p.get("role") != "math"), key=lambda p: jnum(p, "bbox", 0))
+    assert [p.get("link") for p in figures] == ["https://example.com", "#page=6"]  # was None for the pill
+    # the rule itself: a link holding the picture and as wide as it, however much taller
+    assert picture_link(Rect(122.2, 146.57, 151.75, 156.54), [(Rect(122.2, 97.85, 151.75, 156.54), "x")]) == "x"
+    # (a picture far narrower than the link holding it is in a linked line or block, not its own)
+    assert picture_link(Rect(122.2, 146.57, 151.75, 156.54), [(Rect(50.0, 97.85, 300.0, 156.54), "x")]) is None
 
 
 def image_ir(eid: str, link: str) -> JsonObject:

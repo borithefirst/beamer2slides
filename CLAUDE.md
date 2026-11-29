@@ -297,7 +297,7 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   label (`enumerated_beside`): "3. März 2027" set off by a space is a date.
   A figure crop over words the layout carries (`on_layout`) is see-through where it paints
   nothing (`render.crop_ground` `in_place`, `clear_in_place`): the footline shows through it.
-  Links: a picture a link fills (each half the other) carries it (ir `link`,
+  Links: a picture a link fills (each half the other), or one as wide holds (its line's height), carries it (ir `link`,
   `classify_model.picture_link`; emit's `updateImageProperties`, deck_ir's `TargetImage.link`), a
   hole and its run its glyphs' (`common_link`); a cluster whose pieces each lie in a link is one
   picture per link (`link_pieces`: stacked beamer buttons), and one under `PICTURE_MIN_PT` a link
