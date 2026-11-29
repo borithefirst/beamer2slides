@@ -1,0 +1,174 @@
+"""The deck's furniture off the header and footer bands, on synthetic pages modelled on the
+template hunt's reproducers: a PaloAlto sidebar whose sections are set at \\small (9.96 pt of a
+10.91 pt body, over the 0.78 share the page takes as theme by size), and a background template's
+watermark drawn under every frame's words ('CONFIDENTIAL' at 42.83 pt). Both were a body text box
+on every slide; the watermark's was made after the items, over them."""
+
+from beamer2slides import classify as C
+from beamer2slides.ir import TextElement, deck_json, slide_of
+from beamer2slides.json_types import JsonObject
+from beamer2slides.raw_types import RawDoc, RawDrawing, RawPage, RawSpan
+
+from .json_reads import jobj, jobjs, jstr
+
+W, H = 362.83, 272.13
+SANS = "SFSS1000"
+BODY = 10.91
+SIDEBAR = (0.0, 44.8, 44.8, 272.13)  # PaloAlto's sidebar panel under the headline's corner
+SECTIONS = ["Background", "Field trial", "Conclusion"]
+CHAR = 0.46  # em per character
+
+
+class Page:
+    def __init__(self, index: int) -> None:
+        self.index = index
+        self.spans: list[RawSpan] = []
+        self.drawings: list[RawDrawing] = []
+
+    def words(self, text: str, x0: float, baseline: float, size: float, color: str) -> list[RawSpan]:
+        """A line of words a word space apart, one span each, drawn after what the page holds."""
+        out: list[RawSpan] = []
+        for word in text.split():
+            w = len(word) * CHAR * size
+            s: RawSpan = {"id": f"p{self.index}s{len(self.spans)}", "text": word, "font": SANS, "size": size,
+                          "color": color, "alpha": 255, "origin": [x0, baseline],
+                          "bbox": [x0, baseline - 0.75 * size, x0 + w, baseline + 0.25 * size],
+                          "dir": [1.0, -0.0], "smallcaps": False}
+            self.spans.append(s)
+            out.append(s)
+            x0 += w + 0.33 * size
+        return out
+
+    def fill(self, box: tuple[float, float, float, float], color: str) -> None:
+        x0, y0, x1, y1 = box
+        self.drawings.append({
+            "id": f"p{self.index}d{len(self.drawings)}", "type": "f", "items": "re", "bbox": [x0, y0, x1, y1],
+            "fill": color, "stroke": None, "width": None, "fill_opacity": 1.0, "stroke_opacity": 1.0,
+            "soft_mask": False, "corners": {}, "path": [("re", [[x0, y0], [x1, y1]])]})
+
+    def raw(self) -> RawPage:
+        return {"index": self.index, "label": str(self.index + 1), "size": [W, H], "spans": self.spans, "images": [],
+                "drawings": self.drawings, "links": [], "frame_label": None}
+
+
+def doc(pages: list[Page]) -> RawDoc:
+    return {"version": 1, "source": {"pdf": "", "producer": "", "pages": len(pages), "title": ""},
+            "pages": [p.raw() for p in pages]}
+
+
+def texts(d: JsonObject, page: int) -> list[TextElement]:
+    out: list[TextElement] = []
+    for e in slide_of(jobj(d, "slides", page))["elements"]:
+        if e["kind"] == "text":
+            out.append(e)
+    return out
+
+
+def words_of(e: TextElement) -> str:
+    return " | ".join("".join(r["text"] for r in p["runs"]) for p in e["paragraphs"])
+
+
+def layout_words(d: JsonObject) -> list[str]:
+    return ["".join(jstr(r, "text") for r in jobjs(t, "paragraphs", 0, "runs")) for t in jobjs(d, "layout_texts")]
+
+
+# ---------------------------------------------------------------- a sidebar at \small
+
+def sidebar_frame(n: int, current: int, sections: list[str], panel: bool) -> tuple[Page, list[str]]:
+    """A PaloAlto frame: the sidebar's sections at 9.96 pt (the current one white, the others
+    pale), then the frame's title and two body lines; returns the page and its sidebar's span
+    ids. With no `panel` the same sections stand in the body area: a
+    \\tableofcontents[currentsection] repeated on section pages."""
+    page = Page(n)
+    page.fill((0.0, 0.0, W, H), "#ffffff")
+    page.fill((0.0, 0.0, W, 44.8), "#3333b3")
+    x = 3.0 if panel else 120.0
+    if panel:
+        page.fill(SIDEBAR, "#3333b3")
+    side: list[str] = []
+    for k, section in enumerate(sections):
+        color = "#ffffff" if k == current else "#8585d1"
+        side += [s["id"] for s in page.words(section, x, 100.0 + 25.0 * k, 9.96, color)]
+    page.words(f"Frame number {n + 1}", 53.0, 26.0, 14.35, "#ffffff")
+    page.words("Twelve base stations in two cities, one cache each.", 59.0 if panel else 30.0, 190.0, BODY, "#000000")
+    page.words("The hit ratio was about one half of all requests.", 59.0 if panel else 30.0, 204.0, BODY, "#000000")
+    return page, side
+
+
+def test_sidebar_sections_as_large_as_small_are_furniture() -> None:
+    # (9.96 / 10.91 = 0.913, over the 0.78 theme share: 'Background | Field trial | Conclusion'
+    # was a body box on every slide, the current section's white the only difference)
+    built = [sidebar_frame(n, min(n, 2), SECTIONS, True) for n in range(4)]
+    found = C.furniture(doc([p for p, _ in built]), BODY)
+    for n, (_, side) in enumerate(built):
+        assert set(side) <= found[n], n
+    d = deck_json(C.classify(doc([p for p, _ in built])))
+    for n, (_, side) in enumerate(built):
+        els = texts(d, n)
+        assert not any(sid in e["spans"] for e in els for sid in side), [words_of(e) for e in els]
+        assert any("Twelve base stations" in words_of(e) for e in els)
+
+
+def test_sections_repeated_in_the_body_area_are_no_furniture() -> None:
+    # (no side artwork under them: a \tableofcontents[currentsection] on each section page stays
+    # the page's list)
+    built = [sidebar_frame(n, min(n, 2), SECTIONS, False) for n in range(4)]
+    found = C.furniture(doc([p for p, _ in built]), BODY)
+    assert not any(sid in found[n] for n, (_, side) in enumerate(built) for sid in side)
+
+
+def test_a_sidebar_on_two_frames_is_no_furniture() -> None:
+    built = [sidebar_frame(n, n, SECTIONS, True) for n in range(2)]
+    assert C.furniture(doc([p for p, _ in built]), BODY) == {}
+
+
+# ---------------------------------------------------------------- a background template's watermark
+
+ITEMS = [["Revenue grew by 12% over the last quarter", "Two new customers signed in September"],
+         ["Supply delays could push the launch to January.", "We keep a second supplier on standby."],
+         ["Approve the hiring plan", "Pick the launch city"]]
+
+
+def stamped(n: int, under: bool) -> tuple[Page, list[str]]:
+    """A default-theme frame with 'CONFIDENTIAL' at 42.83 pt in light grey across its middle,
+    drawn first (the background template, `under`) or last; its title and items, the items over
+    the word's box. Returns the page and the watermark's span ids."""
+    page = Page(n)
+    page.fill((0.0, 0.0, W, H), "#ffffff")
+
+    def mark() -> list[str]:
+        return [s["id"] for s in page.words("CONFIDENTIAL", 13.5, 149.6, 42.83, "#e6e6e6")]
+    stamp: list[str] = mark() if under else []
+    page.words(["Quarterly numbers", "Risks", "Decisions needed"][n], 8.5, 20.5, 14.35, "#3333b3")
+    for k, item in enumerate(ITEMS[n]):
+        page.words(item, 50.2, 111.4 + 16.6 * k, BODY, "#000000")
+    return page, stamp if under else mark()
+
+
+def test_a_watermark_drawn_under_every_frame_is_layout_text() -> None:
+    built = [stamped(n, True) for n in range(3)]
+    found = C.furniture(doc([p for p, _ in built]), BODY)
+    for n, (_, stamp) in enumerate(built):
+        assert set(stamp) <= found[n], n
+    d = deck_json(C.classify(doc([p for p, _ in built])))
+    for n, (_, stamp) in enumerate(built):
+        assert not any(sid in e["spans"] for e in texts(d, n) for sid in stamp), [words_of(e) for e in texts(d, n)]
+    assert "CONFIDENTIAL" in layout_words(d)
+
+
+def test_a_stamp_drawn_over_the_words_stays_the_slides() -> None:
+    # (drawn after the items it lies over the frame: no layout text under the slide's words)
+    built = [stamped(n, False) for n in range(3)]
+    found = C.furniture(doc([p for p, _ in built]), BODY)
+    assert not any(sid in found[n] for n, (_, stamp) in enumerate(built) for sid in stamp)
+
+
+def test_a_frame_title_repeated_on_every_frame_is_no_underlay() -> None:
+    # (drawn first where no headline is drawn, and larger than the body, but no word over it)
+    pages: list[Page] = []
+    for n in range(4):
+        page = Page(n)
+        page.words("Worked example", 8.5, 20.5, 14.35, "#3333b3")
+        page.words(f"Step {n + 1} of the proof goes here in words", 30.0, 140.0, BODY, "#000000")
+        pages.append(page)
+    assert not any(C.furniture(doc(pages), BODY).values())

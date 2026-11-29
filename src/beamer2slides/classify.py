@@ -542,60 +542,131 @@ def mark_big_headings(slides: list[ir.Slide], body: float) -> None:
 
 
 FurnitureKey = tuple[str, int, float]
-"""A run of band words (`furniture`): its words, its top (rounded) and its size."""
+"""A run of furniture words (`furniture`): its words, its top (rounded) and its size."""
+
+WordRun = tuple[FurnitureKey, float, list[RawSpan]]
+"""A run of words (`word_runs`): its key, where it starts, its spans."""
+
+SIDEBAR_SHARE = 0.5  # of the page: a sidebar runs down more than this of its height, over no more of its width
+
+
+def side_artwork(page: RawPage) -> list[tuple[float, float, float, float]]:
+    """The page's artwork running down a side: a fill or a picture against its left or right
+    edge, taller than `SIDEBAR_SHARE` of the page and no wider than that share of it - PaloAlto's
+    and Berkeley's sidebar panels (44.8 to 79.4 pt wide, 210 to 239 pt of 255 to 283 tall),
+    Marburg's shaded strip on the right (a picture 58 pt wide). No page ground, nor a picture
+    over the page's middle (`text_ground`)."""
+    width, height = page["size"]
+    boxes = [d["bbox"] for d in page["drawings"] if d["type"] != "s" and d["fill"] is not None] + \
+        [im["bbox"] for im in page["images"]]
+    return [(x0, y0, x1, y1) for x0, y0, x1, y1 in boxes
+            if (x0 <= 1 or x1 >= width - 1) and y1 - y0 > SIDEBAR_SHARE * height and x1 - x0 <= SIDEBAR_SHARE * width]
 
 
 def furniture(raw: RawDoc, body: float) -> dict[int, frozenset[str]]:
     """Page index -> its spans that are the deck's furniture: text no larger than the body drawn
-    in the header or footer band at the same place, in the same words and size, on at least half
-    the frames (and three of them) - a custom footline's institute and date, a headline's section
-    navigation. Size alone did not say so in a deck whose body is \\tiny (a 5 pt footline under
-    6 pt items, real_africa-remote-sens-30): the footline was read as words of the page, joined
-    to the list above it, and where the author's overfull block ran over it, its words were set
-    between the block's. (`body_size` counts the same text as furniture.) What repeats is a
-    run of words - spans of one size on one baseline, no more than 1.5 em apart - whole: one
-    word that recurs in frame titles ("CMYK and greyscale", "Alpha and palette") is no
-    furniture. "The same place" is within half an em across: centred furniture shifts with
-    what shares its box (the author's name moved 2 pt once the frame number had two digits)."""
+    in the header or footer band, or on artwork running down a side (`side_artwork`), at the
+    same place, in the same words and size, on at least half the frames (and three of them) - a
+    custom footline's institute and date, a headline's section navigation, a sidebar's. Size
+    alone did not say so in a deck whose body is \\tiny (a 5 pt footline under 6 pt items,
+    real_africa-remote-sens-30): the footline was read as words of the page, joined to the list
+    above it, and where the author's overfull block ran over it, its words were set between the
+    block's. Nor in a sidebar set at \\small or larger (PaloAlto's sections at 9.96 pt of a
+    10.91 pt body, over the 0.78 share `assign_reasons` takes as theme: 'Background | Field |
+    trial | Conclusion' was a body box on every slide; at \\normalsize the sidebar's 'Edge
+    caching | M. Okafor' was the title page's title). The current section's highlight changes
+    only its colour, which the key leaves out. (`body_size` counts the same text as furniture.)
+    What repeats is a run of words - spans of one size on one baseline, no more than 1.5 em
+    apart - whole: one word that recurs in frame titles ("CMYK and greyscale", "Alpha and
+    palette") is no furniture. "The same place" is within half an em across: centred furniture
+    shifts with what shares its box (the author's name moved 2 pt once the frame number had two
+    digits). (A \\tableofcontents[currentsection] repeated on section pages lies on no side's
+    artwork: it stays the page's.)
+
+    So is a run repeated so, at any size and anywhere, that the frame's words are drawn over
+    (`underlay`): a background template's watermark."""
     def in_band(s: RawSpan, height: float) -> bool:
         return s["bbox"][3] <= FURNITURE_BAND * height or s["bbox"][1] >= (1 - FURNITURE_BAND) * height
 
-    def word_runs(page: RawPage) -> list[tuple[FurnitureKey, float, list[RawSpan]]]:
-        """The page's runs of band words: (words, top, size), where the run starts, its spans."""
-        spans = sorted((s for s in page["spans"] if s["text"].strip() and s["size"] <= body + 0.05
-                        and in_band(s, page["size"][1])), key=lambda s: (round(s["size"], 1), s["origin"][1]))
-        # (rows by baseline: a caption overprinting the footline a few tenths higher is a row
-        # of its own, not words between the footline's)
-        rows: list[list[RawSpan]] = []
-        for s in spans:
-            if rows and round(rows[-1][-1]["size"], 1) == round(s["size"], 1) and s["origin"][1] - rows[-1][-1]["origin"][1] <= 0.1:
-                rows[-1].append(s)
-            else:
-                rows.append([s])
-        runs: list[list[RawSpan]] = []
-        for row in rows:
-            runs.append([])
-            for s in sorted(row, key=lambda s: s["bbox"][0]):
-                if runs[-1] and s["bbox"][0] - runs[-1][-1]["bbox"][2] > 1.5 * s["size"]:
-                    runs.append([])
-                runs[-1].append(s)
-        return [((" ".join(s["text"].strip() for s in run), round(run[0]["bbox"][1]), round(run[0]["size"], 1)),
-                 run[0]["bbox"][0], run) for run in runs]
-    seen: dict[FurnitureKey, list[tuple[str | None, float]]] = {}
-    for page in raw["pages"]:
-        for key, x0, _ in word_runs(page):
-            seen.setdefault(key, []).append((page.get("label"), x0))
+    def placed(page: RawPage) -> list[RawSpan]:
+        """The page's words furniture may be: no larger than the body, in a band or on a side's artwork."""
+        sides = side_artwork(page)
+        return [s for s in page["spans"] if s["size"] <= body + 0.05 and (in_band(s, page["size"][1]) or any(
+            x0 <= 0.5 * (s["bbox"][0] + s["bbox"][2]) <= x1 and y0 <= 0.5 * (s["bbox"][1] + s["bbox"][3]) <= y1
+            for x0, y0, x1, y1 in sides))]
+
+    def repeated(runs_of: dict[int, list[WordRun]]) -> dict[int, frozenset[str]]:
+        """Page index -> the spans of its runs found at one place on half the frames and three."""
+        seen: dict[FurnitureKey, list[tuple[str | None, float]]] = {}
+        for page in raw["pages"]:
+            for key, x0, _ in runs_of[page["index"]]:
+                seen.setdefault(key, []).append((page.get("label"), x0))
+        at: dict[FurnitureKey, float] = {}  # a repeated run -> where it usually starts
+        for key, places in seen.items():
+            x = statistics.median(x0 for _, x0 in places)
+            if len({label for label, x0 in places if abs(x0 - x) <= 0.5 * key[2]}) >= max(3, 0.5 * frames):
+                at[key] = x
+        return {page["index"]: frozenset(s["id"] for key, x0, run in runs_of[page["index"]]
+                                         if key in at and abs(x0 - at[key]) <= 0.5 * key[2] for s in run)
+                for page in raw["pages"]}
     frames = len({page.get("label") for page in raw["pages"]})
     if frames < 3:
         return {}
-    at: dict[FurnitureKey, float] = {}  # a repeated run -> where it usually starts
-    for key, places in seen.items():
-        x = statistics.median(x0 for _, x0 in places)
-        if len({label for label, x0 in places if abs(x0 - x) <= 0.5 * key[2]}) >= max(3, 0.5 * frames):
-            at[key] = x
-    return {page["index"]: frozenset(s["id"] for key, x0, run in word_runs(page)
-                                     if key in at and abs(x0 - at[key]) <= 0.5 * key[2] for s in run)
-            for page in raw["pages"]}
+    found = repeated({page["index"]: word_runs(placed(page)) for page in raw["pages"]})
+    under = underlay(raw, found, repeated({page["index"]: word_runs(page["spans"]) for page in raw["pages"]}))
+    return {page["index"]: found[page["index"]] | under[page["index"]] for page in raw["pages"]}
+
+
+def word_runs(spans: list[RawSpan]) -> list[WordRun]:
+    """The runs of words among `spans` (`furniture`): spans of one size on one baseline, no
+    more than 1.5 em apart."""
+    words = sorted((s for s in spans if s["text"].strip()), key=lambda s: (round(s["size"], 1), s["origin"][1]))
+    # (rows by baseline: a caption overprinting the footline a few tenths higher is a row
+    # of its own, not words between the footline's)
+    rows: list[list[RawSpan]] = []
+    for s in words:
+        if rows and round(rows[-1][-1]["size"], 1) == round(s["size"], 1) and s["origin"][1] - rows[-1][-1]["origin"][1] <= 0.1:
+            rows[-1].append(s)
+        else:
+            rows.append([s])
+    runs: list[list[RawSpan]] = []
+    for row in rows:
+        runs.append([])
+        for s in sorted(row, key=lambda s: s["bbox"][0]):
+            if runs[-1] and s["bbox"][0] - runs[-1][-1]["bbox"][2] > 1.5 * s["size"]:
+                runs.append([])
+            runs[-1].append(s)
+    return [((" ".join(s["text"].strip() for s in run), round(run[0]["bbox"][1]), round(run[0]["size"], 1)),
+             run[0]["bbox"][0], run) for run in runs]
+
+
+def underlay(raw: RawDoc, found: dict[int, frozenset[str]], repeated: dict[int, frozenset[str]]) -> dict[int, frozenset[str]]:
+    """Page index -> its spans of runs `repeated` at one place (any size, anywhere; not
+    furniture already, `found`) that lie under the frame: on every page holding one, drawn
+    before each of its words but furniture and repeated runs, and on one page at least with
+    such a word drawn over it. A background template's watermark ('CONFIDENTIAL' at 42.8 pt in
+    light grey across the middle of every frame, drawn first, the items over it) was a body box
+    on every slide, made after the items and so over them; as furniture it is the layout's,
+    under every slide's words. A frame title repeated on several frames is drawn first too
+    where no headline is drawn before it, but no word is drawn over it."""
+    runs_of = {page["index"]: word_runs([s for s in page["spans"] if s["id"] in repeated[page["index"]]
+                                         and s["id"] not in found[page["index"]]]) for page in raw["pages"]}
+    first: dict[FurnitureKey, bool] = {}  # a run -> drawn before the frame's words on every page
+    over: set[FurnitureKey] = set()  # runs a frame's word is drawn over somewhere
+    for page in raw["pages"]:
+        i = page["index"]
+        order = {s["id"]: k for k, s in enumerate(page["spans"])}
+        own = [s for s in page["spans"] if s["text"].strip() and s["id"] not in found[i] and s["id"] not in repeated[i]]
+        for key, _, run in runs_of[i]:
+            last = max(order[s["id"]] for s in run)
+            first[key] = first.get(key, True) and all(order[s["id"]] > last for s in own)
+            x0, y0 = min(s["bbox"][0] for s in run), min(s["bbox"][1] for s in run)
+            x1, y1 = max(s["bbox"][2] for s in run), max(s["bbox"][3] for s in run)
+            if any(s["bbox"][0] < x1 and s["bbox"][2] > x0 and s["bbox"][1] < y1 and s["bbox"][3] > y0 for s in own):
+                over.add(key)
+    return {page["index"]: frozenset(s["id"] for key, _, run in runs_of[page["index"]]
+                                     if first[key] and key in over for s in run) for page in raw["pages"]}
+
 
 
 def classify_page(page: RawPage, body: float) -> ir.Slide:
