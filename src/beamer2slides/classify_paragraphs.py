@@ -852,14 +852,25 @@ class ParagraphsMixin(LinesMixin):
         and starting at its left edge or indented from it, monospaced too? A listing set under
         prose whose last line runs to the measure meets every test of a wrap; an identifier or
         URL that wrapped onto a line of its own is followed by the paragraph's prose, the next
-        item or nothing."""
+        item or nothing - or by the rest of its own address: a \\url wrapped over several lines is
+        one link from piece to piece, which no listing's lines are. An item's URL starting on its
+        first line and wrapping twice ('robust-estimation-benchmarks/tree/main/' over
+        'experiments/synthetic', both the link of 'https://github.com/example-lab/' above), or one
+        TeX moved whole under its sentence and wrapped once ('All data are on Zenodo:' over
+        'https://zenodo.org/.../benchmark_' over 'results_2026_full.tar.gz?download=1'), looked
+        like a listing's first two lines, and the address was a box of its own, without the
+        item's bullet (emit hunt, r_url and r_url3)."""
         below = [l for l in self.all_lines if l.baseline > line.baseline + 0.5 * line.size and l.content
                  and l.rect.x0 < line.rect.x1 and line.rect.x0 < l.rect.x1]
         if not below:
             return False
         under = min(below, key=lambda l: l.baseline)
-        return under.bullet is None and is_mono(under.content) and abs(under.size - line.size) <= 0.5 \
-            and under.baseline - line.baseline <= 1.45 * line.size and under.x0 >= line.x0 - 1.5
+        if not (under.bullet is None and is_mono(under.content) and abs(under.size - line.size) <= 0.5
+                and under.baseline - line.baseline <= 1.45 * line.size and under.x0 >= line.x0 - 1.5):
+            return False
+        words = [s for s in line.content if s.text.strip()]
+        under_words = [s for s in under.content if s.text.strip()]
+        return not (words and under_words and words[-1].link is not None and words[-1].link == under_words[0].link)
 
     def hand_broken(self, par: Paragraph, pitch: float, col_right: float) -> bool:
         """Is `par` in a run of lines broken by hand (a verse, a tabular's `l` column, an

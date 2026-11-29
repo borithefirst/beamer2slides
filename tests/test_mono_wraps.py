@@ -7,7 +7,7 @@ under prose that runs to the measure, a scaled listing's lines and the next list
 
 from beamer2slides import ir
 from beamer2slides.classify import classify_page
-from beamer2slides.raw_types import RawPage, RawSpan
+from beamer2slides.raw_types import RawLink, RawPage, RawSpan
 
 W, H = 362.83, 272.13
 BODY = 10.91
@@ -33,10 +33,14 @@ def bullet(baseline: float, x0: float) -> list[RawSpan]:
 
 
 def text_boxes(spans: list[RawSpan]) -> list[ir.TextElement]:
+    return linked_boxes(spans, [])
+
+
+def linked_boxes(spans: list[RawSpan], links: list[RawLink]) -> list[ir.TextElement]:
     for i, s in enumerate(spans):
         s["id"] = f"p0s{i}"
     page: RawPage = {"index": 0, "label": "1", "size": [W, H], "spans": spans, "images": [], "drawings": [],
-                     "links": [], "frame_label": None}
+                     "links": links, "frame_label": None}
     slide = classify_page(page, BODY)
     return [el for el in slide["elements"] if el["kind"] == "text" and el["role"] == "body"]
 
@@ -129,6 +133,78 @@ def test_a_code_box_takes_no_line_of_the_column_beside_it() -> None:
     boxes = text_boxes(spans)
     assert sorted(words_of(b)[0] for b in boxes) == ["quota_manager.reserve_bytes()", "reserve_bytes"], \
         [words_of(b) for b in boxes]
+
+
+# The emit hunt's r_url.tex: an item whose \\url starts on its first line and wraps twice, then
+# a short item; hyperref's link rectangles, one per line, all to the one address.
+LONG_URL = "https://github.com/example-lab/robust-estimation-benchmarks/tree/main/experiments/synthetic"
+URL_OVER_THREE_LINES = (
+    bullet(111.32, 36.22)
+    + line(SANS, 111.32, [("Code", 50.16, 73.36), ("and", 76.99, 93.49), ("data:", 97.12, 120.18)])
+    + line(MONO, 111.32, [("https://github.com/example-lab/", 125.1, 303.15)])
+    + line(MONO, 124.87, [("robust-estimation-benchmarks/tree/main/", 50.17, 274.52)])
+    + line(MONO, 138.42, [("experiments/synthetic", 50.17, 170.44)])
+    + bullet(154.96, 36.23)
+    + line(SANS, 154.96, [("Slides:", 50.17, 79.09)])
+    + line(MONO, 154.96, [("https://example.org/talks/2026/robust.pdf", 83.98, 318.8)])
+)
+URL_OVER_THREE_LINKS: list[RawLink] = [
+    {"bbox": [124.11, 102.66, 335.48, 114.65], "uri": LONG_URL},
+    {"bbox": [49.17, 116.21, 335.48, 127.41], "uri": LONG_URL},
+    {"bbox": [49.17, 129.76, 171.43, 141.75], "uri": LONG_URL},
+    {"bbox": [82.99, 146.3, 319.8, 158.29], "uri": "https://example.org/talks/2026/robust.pdf"},
+]
+
+
+def test_an_item_whose_url_wraps_over_two_more_lines_keeps_it() -> None:
+    """'robust-estimation-benchmarks/tree/main/' over 'experiments/synthetic', both monospaced and
+    one pitch apart, looked like a listing's first two lines (`opens_listing`): the address's last
+    two lines were a box of their own, without the item's bullet (emit hunt, r_url)."""
+    boxes = linked_boxes(URL_OVER_THREE_LINES, URL_OVER_THREE_LINKS)
+    assert len(boxes) == 1, [words_of(b) for b in boxes]
+    texts = words_of(boxes[0])
+    assert len(texts) == 2 and all(p.get("bullet") for p in boxes[0]["paragraphs"]), texts
+    assert texts[0].startswith("Code and data:") and texts[0].endswith(" " + LONG_URL), texts
+    assert not boxes[0].get("code")
+
+
+# r_url3.tex: a sentence, then the address TeX moved whole onto the next line and wrapped once.
+ZENODO = "https://zenodo.org/records/1234567/files/benchmark_results_2026_full.tar.gz?download=1"
+URL_UNDER_ITS_SENTENCE = (
+    line(SANS, 117.25, [("All", 28.35, 40.8), ("data", 44.44, 64.48), ("are", 68.12, 81.62),
+                        ("on", 85.25, 96.33), ("Zenodo:", 99.96, 136.97)])
+    + line(MONO, 130.8, [("https://zenodo.org/records/1234567/files/benchmark_", 28.35, 320.44)])
+    + line(MONO, 144.35, [("results_2026_full.tar.gz?download=1", 28.35, 228.8)])
+)
+URL_UNDER_ITS_SENTENCE_LINKS: list[RawLink] = [
+    {"bbox": [27.35, 122.23, 335.48, 134.22], "uri": ZENODO},
+    {"bbox": [27.35, 136.69, 229.79, 147.77], "uri": ZENODO},
+]
+
+
+def test_a_url_moved_whole_under_its_sentence_stays_in_its_paragraph() -> None:
+    """The address was a box apart from 'All data are on Zenodo:': its two lines, one link,
+    looked like a listing opening under the sentence (emit hunt, r_url3)."""
+    boxes = linked_boxes(URL_UNDER_ITS_SENTENCE, URL_UNDER_ITS_SENTENCE_LINKS)
+    assert [words_of(b) for b in boxes] == [["All data are on Zenodo: " + ZENODO]], [words_of(b) for b in boxes]
+
+
+def test_a_listing_of_addresses_under_prose_stays_a_listing() -> None:
+    """The guard `opens_listing` keeps: prose running to the measure, then monospaced lines each
+    linked to an address of its own - a list of mirrors, no address wrapped."""
+    first, second = "https://mirror-one.example.org/pub/", "https://mirror-two.example.org/pub/"
+    spans = line(SANS, 171.46, [("The", 28.35, 46.24), ("benchmark", 49.88, 99.39), ("runs", 103.02, 123.04),
+                                ("every", 126.67, 150.14), ("sort", 153.78, 172.06), ("on", 175.7, 186.78),
+                                ("the", 190.41, 204.82), ("same", 208.46, 232.26), ("inputs", 235.9, 263.04),
+                                ("from", 266.67, 288.17), ("these", 291.8, 315.06), ("hosts:", 318.7, 334.48)]) + \
+        line(MONO, 185.01, [(first, 28.35, 228.85)]) + line(MONO, 198.56, [(second, 28.35, 228.85)])
+    links: list[RawLink] = [{"bbox": [27.35, 176.44, 229.85, 188.43], "uri": first},
+                            {"bbox": [27.35, 189.99, 229.85, 201.98], "uri": second}]
+    boxes = linked_boxes(spans, links)
+    prose = box_with(boxes, "The benchmark")
+    assert words_of(prose) == ["The benchmark runs every sort on the same inputs from these hosts:"], words_of(prose)
+    code = box_with(boxes, "mirror-one")
+    assert words_of(code) == [first, second], words_of(code)
 
 
 def bera(baseline: float, words: list[tuple[str, float, float]]) -> list[RawSpan]:
