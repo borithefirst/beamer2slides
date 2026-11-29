@@ -32,7 +32,7 @@ from . import page_fit
 from .arrays import Floats, Ints, Mask, Pixels, RGB, RGBA, count
 from .extract import Visibility
 from .json_types import Json, JsonArray, JsonObject, JsonShapeError, as_array, as_int, as_object, as_objects, as_str
-from .pdf import OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Char, Document, Page, PdfError
+from .pdf import OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Char, Document, ImageInfo, Page, PdfError
 from .raw_types import RawDoc, RawImage, RawPage, RawSpan
 from .typing_compat import assert_never
 
@@ -1023,8 +1023,12 @@ def keep_visible_shapes(original: Page, slide: JsonObject, raw_page: RawPage) ->
     which shows (a panel wholly under others) is still dropped, as is beamer's block shadow, a
     black rectangle under a soft mask whose visible strips render grey."""
     elements = _elements(slide)
-    avoid: list[Box] = [_box(s["bbox"]) for s in raw_page["spans"]] + _taken_images(elements, raw_page) + \
+    taken = _taken_images(elements, raw_page)
+    avoid: list[Box] = [_box(s["bbox"]) for s in raw_page["spans"]] + [_box(i["bbox"]) for i in taken] + \
         [_json_box(e["bbox"], "bbox") for e in elements if e["kind"] == "image"]
+    ids = {i["id"] for i in taken}
+    order = PaintOrder(page=original, free=[i for i in raw_page["images"] if i["id"] not in ids], images=None,
+                       drawings=None, opaque={})
     keep: list[Json] = []
     above: list[Box] = []  # (the opaque shapes kept over the one judged)
     veils: list[Veil] = []  # (the translucent ones)
@@ -1045,7 +1049,8 @@ def keep_visible_shapes(original: Page, slide: JsonObject, raw_page: RawPage) ->
             if not el.get("opacity"):
                 shown = _uncovered(probe, above)
                 fraction = None if shown[3] <= shown[1] else \
-                    _fill_fraction(original, shown, as_str(el["fill"], "fill"), avoid + above, veils)
+                    _fill_fraction(original, shown, as_str(el["fill"], "fill"),
+                                   avoid + above + order.veiling(el, probe), veils)
                 if fraction is None or fraction < 0.9 or any(_intersects(probe, b) for b in baked):
                     if fraction is not None:  # (no sample of it shows: hidden, or a block's shadow)
                         baked.append(_json_box(el["bbox"], "bbox"))
@@ -1066,22 +1071,102 @@ def keep_visible_shapes(original: Page, slide: JsonObject, raw_page: RawPage) ->
     slide["elements"] = keep[::-1]
 
 
-def _taken_images(elements: list[JsonObject], raw_page: RawPage) -> list[Box]:
-    """The boxes of the page's images and shadings an element takes off the background: a list's
-    image bullet (a theme's ball, patched out), and what lies in a picture's, a native table's or
-    a diagram's box (`_render_slides` erases those). Those are not the page a native shape would
-    cover; the rest stay in the background, and a shape is judged through them: where one is
-    drawn over it its fill does not show, where one lies under it, it does. Avoided as well, a
-    tcolorbox `beamer` skin's frame (#404040, the whole box) under its body's gradient shadings
-    (two images, 307 x 28 and 307 x 4 pt) was judged on its title strip alone, kept over the
-    whole box, and the body's black words stood on #404040 (sweep tcb_beamer: lost ink 201148 px;
-    codereview10 tcb p5)."""
+def _taken_images(elements: list[JsonObject], raw_page: RawPage) -> list[RawImage]:
+    """The page's images and shadings an element takes off the background: a list's image bullet
+    (a theme's ball, patched out), and what lies in a picture's, a native table's or a diagram's
+    box (`_render_slides` erases those). Those are not the page a native shape would cover; the
+    rest stay in the background (`PaintOrder`)."""
     bullets = {as_str(b["image"], "bullet.image") for el in elements if el["kind"] == "text"
                for p in _paragraphs(el) for b in (p.get("bullet"),)
                if isinstance(b, dict) and b.get("kind") == "image" and "image" in b}
     holders = [_grow(_json_box(e["bbox"], "bbox"), 0.5) for e in elements if e["kind"] in ("image", "table", "diagram")]
-    return [_box(i["bbox"]) for i in raw_page["images"]
-            if i["id"] in bullets or any(_inside(i["bbox"], h) for h in holders)]
+    return [i for i in raw_page["images"] if i["id"] in bullets or any(_inside(i["bbox"], h) for h in holders)]
+
+
+OPAQUE_SHARE = 0.95  # of an image's pixels over a shape drawn at full alpha, for it to hide the shape there
+
+
+@dataclass(kw_only=True)
+class PaintOrder:
+    """The images and shadings of a page left in the background (`free`), against the shapes
+    `keep_visible_shapes` judges: which of them a shape is judged through, and which are avoided
+    as pictures are. The page objects behind them are read once a shape needs them (`images`,
+    `drawings`: page object ids, in painting order), and whether one hides what is under it
+    (`opaque`, by raw image id and the shape's probe: one page at a time, never by the image's
+    stream, which a page draws opaque and the next at opacity 0.15, codereview17 twice).
+
+    One drawn under a shape is judged through: the shape hides it where it lies, see-through or
+    not (a page-sized \\usebackgroundtemplate picture, avoided, left a block no sample, and every
+    block there was dropped: templates mini n_Ilmenau, codereview17 fade at opacity 0.3, a PNG
+    frame with a clear centre). One drawn over it is judged through when it is opaque: a
+    tcolorbox `beamer` skin's frame (#404040, the whole box) under its body's gradient shadings
+    (two of them, 307 x 28 and 307 x 4 pt), avoided, was judged on its title strip alone, kept
+    over the whole box, and the body's black words stood on #404040 (sweep tcb_beamer: lost ink
+    201148 px; codereview10 tcb p5). One drawn over it that lets it show through is avoided: a
+    photo at opacity 0.15 over Madrid's blocks (a footline watermark) mixes with their fills,
+    which no sample then matches, and every block was dropped (codereview16 wm). So is one whose
+    page object or order is unknown (beamer's soft-masked shadow pieces, pattern tiles: extract's
+    images that are no page object; a shape of no drawing)."""
+    page: Page
+    free: list[RawImage]
+    images: list[ImageInfo] | None
+    drawings: list[int] | None
+    opaque: dict[tuple[str, Box], bool]
+
+    def veiling(self, el: JsonObject, probe: Box) -> list[Box]:
+        """The boxes of the free images over `probe` (shape `el`'s) it is not judged through."""
+        over = [i for i in self.free if _intersects(i["bbox"], probe)]
+        if not over:
+            return []
+        if self.images is None:
+            self.images = self.page.images()
+        if self.drawings is None:
+            self.drawings = [d["object"] for d in self.page.drawings()]  # (raw drawing ids index it)
+        drawing = el.get("drawing")
+        index = int(drawing.rsplit("d", 1)[1]) if isinstance(drawing, str) else -1
+        shape = self.drawings[index] if 0 <= index < len(self.drawings) else None
+        veils: list[Box] = []
+        for image in over:
+            box = _box(image["bbox"])
+            obj = next((i["object"] for i in self.images if all(abs(a - b) <= 0.02 for a, b in zip(i["bbox"], box))), None)
+            if shape is None or obj is None:
+                veils.append(box)
+            elif obj > shape:  # (drawn after it)
+                key = (image["id"], probe)  # (what it is over this shape)
+                if key not in self.opaque:
+                    self.opaque[key] = _opaque(self.page, obj, _grow(box, -1.0), probe)
+                if not self.opaque[key]:
+                    veils.append(box)
+        return veils
+
+
+def _opaque(page: Page, obj: int, box: Box, probe: Box) -> bool:
+    """Whether image or shading `obj` (at `box`) paints `OPAQUE_SHARE` of what it has over `probe`
+    at full alpha: a shading, or an image drawn alone there (every other object off but the
+    forms it is drawn in, whose group opacity it takes) on a transparent ground, at the zoom
+    `_fill_fraction` reads it (the page's image cache serves both: 4 ms). A soft mask, a stencil
+    mask, a constant alpha or a blend mode leaves it see-through. (`EmbeddedImage.transparent`
+    decodes the image whole and draws it at its own size, 0.24 s for a 12 MP photo; and is set
+    by a rounded clip's rim.)"""
+    tree = page.objects()
+    if tree[obj].type == OBJ_SHADING:
+        return True
+    region = (max(box[0], probe[0]), max(box[1], probe[1]), min(box[2], probe[2]), min(box[3], probe[3]))
+    if region[2] <= region[0] or region[3] <= region[1]:
+        return True
+    drawn = {obj}
+    parent = tree[obj].parent
+    while parent is not None:
+        drawn.add(parent)
+        parent = tree[parent].parent
+    others = [o.id for o in tree if o.id not in drawn]
+    page.set_active(others, False)
+    try:
+        zoom = max(SHAPE_SAMPLE_ZOOM, 8 / min(region[2] - region[0], region[3] - region[1]))
+        alpha = page.render(zoom, region, True)[:, :, 3]
+    finally:
+        page.set_active(others, True)
+    return count(alpha >= 250) >= OPAQUE_SHARE * alpha.size
 
 
 def _uncovered(probe: Box, above: list[Box]) -> Box:

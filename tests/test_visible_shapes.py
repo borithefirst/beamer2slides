@@ -2,12 +2,14 @@
 shows, away from text, pictures and the shapes kept over it. Pages written by hand with the
 geometry extract read from pdflatex PDFs (talks2 hunt r_tcb; 04_theme_blocks' Madrid block)."""
 
+from collections.abc import Mapping
+
 from beamer2slides import pdf
 from beamer2slides.json_types import Json, JsonObject
 from beamer2slides.raw_types import RawImage, RawPage, RawSpan
 from beamer2slides.render import keep_visible_shapes
 
-from .test_hidden_text import pdf_page
+from .test_hidden_text import image, pdf_page
 
 Box = tuple[float, float, float, float]
 
@@ -33,13 +35,13 @@ def raw(size: tuple[int, int], words: list[Box], images: list[Box]) -> RawPage:
 
 
 def kept(content: bytes, size: tuple[int, int], shapes: list[JsonObject], words: list[Box]) -> list[str]:
-    return kept_among(content, size, shapes, words, [])
+    return kept_among(content, {}, size, shapes, words, [])
 
 
-def kept_among(content: bytes, size: tuple[int, int], shapes: list[JsonObject], words: list[Box],
-               images: list[Box]) -> list[str]:
-    """`kept`, on a page whose raw images (shadings) are at `images`: what `content` paints there."""
-    doc = pdf.Document(pdf_page(content, {}, size[0], size[1]))
+def kept_among(content: bytes, xobjects: Mapping[str, bytes], size: tuple[int, int], shapes: list[JsonObject],
+               words: list[Box], images: list[Box]) -> list[str]:
+    """`kept`, on a page drawing `xobjects` whose raw images are at `images` (extract's boxes)."""
+    doc = pdf.Document(pdf_page(content, xobjects, size[0], size[1]))
     try:
         slide: JsonObject = {"elements": list(shapes)}
         keep_visible_shapes(doc[0], slide, raw(size, words, images))
@@ -164,43 +166,92 @@ def test_a_panel_under_a_ring_frame_left_in_the_background_stays_there_too() -> 
     assert kept(page, (363, 272), shapes, words) == ["p1s2"]
 
 
+def drawn(name: str, box: Box, height: int, see_through: bool) -> bytes:
+    """XObject `name` (an image) drawn over `box`; at 50% opacity (`pdf_page`'s /T5) if `see_through`."""
+    x0, y0, x1, y1 = box
+    alpha = b"/T5 gs " if see_through else b""
+    return b"q %s%g 0 0 %g %g %g cm /%s Do Q\n" % (alpha, x1 - x0, y1 - y0, x0, height - y1, name.encode())
+
+
+def filled(sid: str, box: Box, colour: str, radius: float, drawing: int) -> JsonObject:
+    """A panel classify made of the page's `drawing`-th path (raw id p0d<drawing>)."""
+    return panel(sid, box, colour, radius) | {"drawing": f"p0d{drawing}"}
+
+
 # A tcolorbox `beamer` skin (sweep tcb_beamer, codereview10 tcb p5): the frame (#404040) is one
 # rounded fill over the whole box; the body is two axial shadings painted over it (a light grey
 # gradient and a 4 pt dark one under the title bar), raw images that no element takes: they stay
-# in the background.
+# in the background. (Opaque images here, as a shading is.)
 BEAMER_FRAME: Box = (28.35, 106.19, 334.49, 152.52)
 BEAMER_BODY: Box = (28.0, 125.0, 335.0, 153.0)
 BEAMER_EDGE: Box = (28.0, 122.0, 335.0, 126.0)
 BEAMER_WORDS: list[Box] = [(43.94, 109.5, 88.0, 120.4), (43.94, 131.95, 160.0, 142.86)]
+GREYS = {"Body": image((224, 224, 224)), "Edge": image((102, 102, 102))}
+PHOTO = {"Photo": image((230, 25, 25))}
+WIDE: Box = (60.0, 112.0, 300.0, 148.0)  # (a picture over most of the frame's sampled rows)
 
 
 def test_a_frame_under_the_shadings_of_its_body_stays_in_the_background() -> None:
     """The shadings were avoided as pictures' boxes are: the frame was judged on its title strip
     alone (all #404040), kept as a panel over the whole box, and the body's black words stood on
-    #404040 (lost ink 201148 px). Judged through them, the body's rows show their grey."""
-    page = fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272) + fill(BEAMER_BODY, (0.88, 0.88, 0.88), 272) + \
-        fill(BEAMER_EDGE, (0.4, 0.4, 0.4), 272)
-    shapes = [panel("p0s0", BEAMER_FRAME, "#404040", 5.67)]
-    assert kept_among(page, (363, 272), shapes, BEAMER_WORDS, [BEAMER_BODY, BEAMER_EDGE]) == []
+    #404040 (lost ink 201148 px). Drawn over it and opaque, they are judged through: the body's
+    rows show their grey."""
+    page = fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272) + drawn("Body", BEAMER_BODY, 272, False) + \
+        drawn("Edge", BEAMER_EDGE, 272, False)
+    shapes = [filled("p0s0", BEAMER_FRAME, "#404040", 5.67, 0)]
+    assert kept_among(page, GREYS, (363, 272), shapes, BEAMER_WORDS, [BEAMER_BODY, BEAMER_EDGE]) == []
 
 
-def test_a_panel_over_a_shading_left_in_the_background_is_kept() -> None:
-    """A shading drawn under the panel (a background template's canvas over the whole page)
-    shows nowhere the panel lies: the panel shows its fill there, and stays."""
+def test_a_panel_over_a_picture_left_in_the_background_is_kept() -> None:
+    """A picture drawn under the panel (a \\usebackgroundtemplate over the whole page) shows
+    nowhere the panel lies: the panel shows its fill there, and stays. (Avoided, it left the
+    blocks no sample: templates mini n_Ilmenau's were all dropped.)"""
     ground: Box = (0.0, 0.0, 363.0, 272.0)
-    page = fill(ground, (0.9, 0.95, 1), 272) + fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272)
-    shapes = [panel("p0s0", BEAMER_FRAME, "#404040", 5.67)]
-    assert kept_among(page, (363, 272), shapes, BEAMER_WORDS, [ground]) == ["p0s0"]
+    page = drawn("Photo", ground, 272, False) + fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272)
+    shapes = [filled("p0s0", BEAMER_FRAME, "#404040", 5.67, 0)]
+    assert kept_among(page, PHOTO, (363, 272), shapes, BEAMER_WORDS, [ground]) == ["p0s0"]
+
+
+def test_a_panel_over_a_see_through_picture_is_kept() -> None:
+    """A see-through background picture under the blocks (codereview17 fade: a TikZ node at
+    opacity 0.3 holding a page-sized photo; a PNG frame with a clear centre) is no reason to
+    avoid it either: the panel hides it. Avoided for being see-through, it left every block on
+    every page no sample, and all were dropped."""
+    ground: Box = (0.0, 0.0, 363.0, 272.0)
+    page = drawn("Photo", ground, 272, True) + fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272)
+    shapes = [filled("p0s0", BEAMER_FRAME, "#404040", 5.67, 0)]
+    assert kept_among(page, PHOTO, (363, 272), shapes, BEAMER_WORDS, [ground]) == ["p0s0"]
+
+
+def test_a_panel_under_a_see_through_picture_is_judged_around_it() -> None:
+    """A watermark drawn over the blocks at an opacity (codereview16 wm: a photo at 0.15 at the
+    page centre, from Madrid's footline) mixes with the panel's fill, which no sample under it
+    matches: judged through it, every block on the page was dropped and baked. It is avoided."""
+    page = fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272) + drawn("Photo", WIDE, 272, True)
+    shapes = [filled("p0s0", BEAMER_FRAME, "#404040", 5.67, 0)]
+    assert kept_among(page, PHOTO, (363, 272), shapes, BEAMER_WORDS, [WIDE]) == ["p0s0"]
+
+
+def test_one_picture_is_judged_by_how_each_copy_of_it_is_drawn() -> None:
+    """One image stream drawn twice (codereview17 twice, swapped): opaque over one panel, which
+    it hides, and see-through over another, which shows through it. What one copy says is no
+    answer for the other: keyed by the stream, the first answer decided both."""
+    other: Box = (28.35, 180.0, 334.49, 226.0)
+    covering: Box = (20.0, 170.0, 340.0, 236.0)
+    page = fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272) + fill(other, (0.25, 0.25, 0.25), 272) + \
+        drawn("Photo", covering, 272, False) + drawn("Photo", WIDE, 272, True)
+    shapes = [filled("p0s0", BEAMER_FRAME, "#404040", 5.67, 0), filled("p0s1", other, "#404040", 5.67, 1)]
+    for images in ([covering, WIDE], [WIDE, covering]):
+        assert kept_among(page, PHOTO, (363, 272), shapes, BEAMER_WORDS, images) == ["p0s0"]
 
 
 def test_a_panel_is_judged_around_a_picture_on_it() -> None:
     """An image a picture element takes off the background is still avoided: a photo on the
     panel covers its middle, and the panel shows its fill around it."""
-    photo: Box = (60.0, 112.0, 300.0, 148.0)
-    page = fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272) + fill(photo, (0.9, 0.1, 0.1), 272)
-    picture: JsonObject = {"id": "p0f0", "kind": "image", "role": "figure", "bbox": list(photo), "spans": []}
-    shapes = [panel("p0s0", BEAMER_FRAME, "#404040", 5.67), picture]
-    assert kept_among(page, (363, 272), shapes, [], [photo]) == ["p0s0", "p0f0"]
+    page = fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272) + drawn("Photo", WIDE, 272, False)
+    picture: JsonObject = {"id": "p0f0", "kind": "image", "role": "figure", "bbox": list(WIDE), "spans": []}
+    shapes = [filled("p0s0", BEAMER_FRAME, "#404040", 5.67, 0), picture]
+    assert kept_among(page, PHOTO, (363, 272), shapes, [], [WIDE]) == ["p0s0", "p0f0"]
 
 
 def test_a_panel_is_judged_around_its_list_balls() -> None:
@@ -208,10 +259,18 @@ def test_a_panel_is_judged_around_its_list_balls() -> None:
     a column of them on a small panel does not count against it."""
     small: Box = (40.0, 100.0, 120.0, 160.0)
     balls: list[Box] = [(44.0, 100.0 + 6 * k, 64.0, 104.0 + 6 * k) for k in range(10)]
-    page = fill(small, (0.25, 0.25, 0.25), 272) + b"".join(fill(b, (0.2, 0.2, 0.9), 272) for b in balls)
+    page = fill(small, (0.25, 0.25, 0.25), 272) + b"".join(drawn("Ball", b, 272, False) for b in balls)
     paragraphs: list[Json] = [{"bullet": {"kind": "image", "image": f"p0i{k}", "text": "", "bbox": list(b)}}
                               for k, b in enumerate(balls)]
     text: JsonObject = {"id": "p0t0", "kind": "text", "role": "body", "bbox": [44.0, 100.0, 118.0, 160.0],
                         "paragraphs": paragraphs, "spans": []}
-    shapes = [panel("p0s0", small, "#404040", 0.0), text]
-    assert kept_among(page, (363, 272), shapes, [], balls) == ["p0s0", "p0t0"]
+    shapes = [filled("p0s0", small, "#404040", 0.0, 0), text]
+    assert kept_among(page, {"Ball": image((51, 51, 230))}, (363, 272), shapes, [], balls) == ["p0s0", "p0t0"]
+
+
+def test_a_panel_of_no_drawing_is_judged_around_the_pictures_on_it() -> None:
+    """Where the page cannot say which was drawn first (a shape of no drawing; extract's shadow
+    pieces, no page object), a picture is avoided, as before pictures were judged through."""
+    page = fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272) + drawn("Photo", WIDE, 272, False)
+    shapes = [panel("p0s0", BEAMER_FRAME, "#404040", 5.67)]
+    assert kept_among(page, PHOTO, (363, 272), shapes, BEAMER_WORDS, [WIDE]) == ["p0s0"]
