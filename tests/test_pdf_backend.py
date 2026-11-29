@@ -118,7 +118,10 @@ def check_page(page: PdfPage) -> None:
         assert x0 <= x1 and y0 <= y1
     for im in page.images():
         assert objects[im["object"]].type in (OBJ_IMAGE, OBJ_SHADING) and im["width"] > 0 and im["height"] > 0
-        assert (page.embedded_image(im["object"]) is None) == (objects[im["object"]].type == OBJ_SHADING)
+        embedded = page.embedded_image(im["object"])
+        assert (embedded is None) == (objects[im["object"]].type == OBJ_SHADING)
+        # an image is named by its stream as stored, the same in every backend; a shading by nothing
+        assert im["digest"] == ("" if embedded is None else api.image_digest(embedded.raw))
     text = next((po.id for po in objects if po.type == OBJ_TEXT), None)
     if text is not None:
         assert page.embedded_image(text) is None

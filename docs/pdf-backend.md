@@ -64,7 +64,8 @@ crop shown at slide size averaged 1-px hairlines to a pale, broken grey.
 `api.py` documents each one exactly; the conventions the pipeline was tuned on (character boxes
 from the font's ascent and descent, with `Char.ink` the glyph's own box as FPDFText_GetCharBox
 gives it - `extract.small_caps_spans` tells a small capital by its height -, `re`/`qu` path
-items, curves bounded by their extremes, content order for characters, shadings reported as images on whole points) are part of the
+items, curves bounded by their extremes, content order for characters, shadings reported as images on whole points, an
+image's `digest` the `api.image_digest` of its stream as stored, "" for a shading) are part of the
 contract, and `api.trace` implements the path ones for any backend that can list path segments.
 
 Every `PageObject` carries its `clip`: the bounding box of its clip paths' points (as PDFium

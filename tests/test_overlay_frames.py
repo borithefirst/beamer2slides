@@ -4,7 +4,7 @@ theme furniture outside the header and footer bands, mini frames in the headline
 document draws on every frame, handouts."""
 
 from beamer2slides.extract import navigation_frame, overlay_steps, select_overlays
-from beamer2slides.raw_types import RawDoc, RawLink, RawPage, RawSpan
+from beamer2slides.raw_types import RawDoc, RawDrawing, RawImage, RawLink, RawPage, RawSpan
 
 W, H = 362.83, 272.13
 TITLE, BODY, SMALL = 14.35, 10.91, 5.98
@@ -19,6 +19,19 @@ class Slide:
         self.spans: list[RawSpan] = []
         self.links: list[RawLink] = []
         self.hidden: list[str] = []
+        self.images: list[RawImage] = []
+        self.drawings: list[RawDrawing] = []
+
+    def image(self, box: tuple[float, float, float, float], digest: str) -> None:
+        self.images.append({"id": f"p{self.index}i{len(self.images)}", "bbox": list(box), "px": [400, 300],
+                            "digest": digest})
+
+    def rectangle(self, box: tuple[float, float, float, float], fill: str) -> None:
+        x0, y0, x1, y1 = box
+        self.drawings.append({"id": f"p{self.index}d{len(self.drawings)}", "type": "f", "items": "re",
+                              "bbox": list(box), "fill": fill, "stroke": None, "width": None, "fill_opacity": 1.0,
+                              "stroke_opacity": 1.0, "soft_mask": False, "corners": {},
+                              "path": [("re", [[x0, y0], [x1, y1]])]})
 
     def words(self, text: str, x0: float, baseline: float, size: float) -> float:
         for word in text.split():
@@ -43,7 +56,7 @@ class Slide:
 
     def raw(self) -> RawPage:
         out: RawPage = {"index": self.index, "label": self.label, "size": [W, H], "spans": self.spans,
-                        "images": [], "drawings": [], "links": self.links, "frame_label": None}
+                        "images": self.images, "drawings": self.drawings, "links": self.links, "frame_label": None}
         if self.hidden:
             out["hidden_text"] = self.hidden
         return out
@@ -262,3 +275,65 @@ def test_the_overlay_log_says_which_pages_were_steps_of_which():
     raw: RawDoc = {"version": 1, "source": {"pdf": "", "producer": "", "pages": len(pages), "title": ""},
                    "pages": [p.raw() for p in pages]}
     assert overlay_steps(select_overlays(raw, "last")) == "1-2 -> 3, 5 -> 6"
+
+
+FIGURE = (120.19, 78.52, 242.65, 170.36)  # \includegraphics[width=0.4\textwidth] centred (r10)
+
+
+def figure_page(index: int, label: str, digest: str, caption: str) -> Slide:
+    """r10_same_words_new_figure's backup: "Accuracy over time" over a 400 x 300 px picture of
+    `digest` (none for "") and a `caption` under it."""
+    page = Slide(index, label)
+    page.words("Accuracy over time", 53.3, 26.8, TITLE)
+    if digest:
+        page.image(FIGURE, digest)
+    page.words(caption, 136.4, 182.6, BODY)
+    return page
+
+
+def test_a_backup_of_another_picture_under_the_same_words_is_kept():
+    """overlays2-5 (r10, default theme, navigation symbols off; Madrid, metropolis and 17 more of
+    713 PDFs): two [noframenumbering] backups "Accuracy over time" with one caption, over
+    example-image-a.png and -b.png at one place, shared every word (3 of 3) and 400 x 300 px,
+    and the first was lost; under example-image-a.pdf, a grey box with its letter, 3 of 4. A
+    page whose pictures (by content) or whose words on them do not recur is another frame."""
+    latency = Slide(0, "1")
+    latency.words("Latency", 53.3, 26.8, TITLE)
+    latency.words("Our scheduler cuts the median latency", 59.0, 143.1, BODY)
+    pages = [latency, figure_page(1, "1", "7e82fe9a87e7762b", "Accuracy over time."),
+             figure_page(2, "1", "be71c03a8881967f", "Accuracy over time.")]
+    assert kept(pages) == [0, 1, 2]
+    # in a PDF that shows overlay steps elsewhere (a \pause), where the word tests decide
+    stepped = deck(STEPPED, Bare())
+    backups = [figure_page(5, "4", "7e82fe9a87e7762b", "Accuracy over time."),
+               figure_page(6, "4", "be71c03a8881967f", "Accuracy over time.")]
+    assert kept(stepped + backups) == [0, 2, 3, 4, 5, 6]
+    # the vector pictures: the same grey box, its own letter on it
+    for page, letter in zip(backups, "AB"):
+        page.images.clear()
+        page.rectangle(FIGURE, "#bfbfbf")
+        page.words(letter, 172.0, 135.0, 41.0)
+    assert kept(stepped + backups) == [0, 2, 3, 4, 5, 6]
+
+
+def test_a_step_that_keeps_its_picture_is_still_a_step():
+    """The guards: a backup whose second step adds its caption under the same picture is one
+    slide, and so is an \\only<1>{\\includegraphics{a}}\\only<2>{\\includegraphics{b}} in one
+    counted frame, whether its navigation symbols say so or it holds its number alone."""
+    stepped = deck(STEPPED, Bare())
+    paused = [figure_page(5, "4", "7e82fe9a87e7762b", ""),
+              figure_page(6, "4", "7e82fe9a87e7762b", "Accuracy over time.")]
+    assert kept(stepped + paused) == [0, 2, 3, 4, 6]
+    # a counted frame swapping its picture, the navigation symbols linking pages 1 to 2 as its frame
+    swap = [Slide(0, "1"), figure_page(1, "2", "7e82fe9a87e7762b", "Accuracy over time."),
+            figure_page(2, "2", "be71c03a8881967f", "Accuracy over time."), Slide(3, "3")]
+    swap[0].words("Scheduling at the Edge", 80.0, 120.0, TITLE)
+    swap[3].words("Thank you!", 150.0, 140.0, TITLE)
+    for page in swap[1:3]:
+        for k, target in enumerate((0, 1, 2, 3)):
+            page.link((254.4 + 5.0 * k, 253.0, 259.4 + 5.0 * k, 262.5), target)
+    assert kept(swap) == [0, 2, 3]
+    # the same frame without symbols, its number its own, in a PDF with steps
+    alone = [figure_page(5, "5", "7e82fe9a87e7762b", "Accuracy over time."),
+             figure_page(6, "5", "be71c03a8881967f", "Accuracy over time.")]
+    assert kept(stepped + alone) == [0, 2, 3, 4, 6]

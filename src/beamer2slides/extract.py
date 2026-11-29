@@ -1962,10 +1962,12 @@ def readable(text: str, font: str) -> str:
     return INFERIOR_RUN.sub(figures, text)
 
 
-def _image(image_id: str, bbox: Iterable[float], px: list[float], marks: Marks | None) -> RawImage:
+def _image(image_id: str, bbox: Iterable[float], px: list[float], marks: Marks | None, digest: str) -> RawImage:
     image: RawImage = {"id": image_id, "bbox": _r(bbox, 2), "px": px}
     if marks is not None:
         image["marks"] = _marks_json(marks)
+    if digest:
+        image["digest"] = digest
     return image
 
 
@@ -2063,9 +2065,10 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
             out_spans.append(span_json(s, f"p{n}s{len(out_spans)}", smallcaps))
 
     page_drawings = page.drawings()
-    images = [_image(f"p{n}i{i}", info["bbox"], [info["width"], info["height"]], marks.get(info["object"]))
+    images = [_image(f"p{n}i{i}", info["bbox"], [info["width"], info["height"]], marks.get(info["object"]),
+                     info["digest"])
               for i, info in enumerate(page.images())]
-    images += [_image(f"p{n}i{len(images) + i}", b, [b[2] - b[0], b[3] - b[1]], None)
+    images += [_image(f"p{n}i{len(images) + i}", b, [b[2] - b[0], b[3] - b[1]], None, "")
                for i, b in enumerate(_shadow_pieces(page_drawings))]
 
     # ids are indices into page.drawings() (render.crop_overlay finds the objects by them), so a
@@ -2215,11 +2218,57 @@ def document_furniture(pages: Sequence[tuple[str, Sequence[ViewSpan]]]) -> Furni
 
 
 @dataclass(frozen=True, kw_only=True)
+class Pictures:
+    """What a page shows as pictures (`page_pictures`): a key per image, by its content, and per
+    drawing off the header and footer bands, by its shape (`drawing_shape`), and the boxes they
+    cover, where the words set on them are theirs (`StepView.picture_words`)."""
+    keys: frozenset[str]
+    boxes: tuple[Box, ...]
+
+
+PAGE_GROUND_SHARE = 0.5  # of the page's area: a drawing this large is a ground, no picture
+
+
+def drawing_shape(d: RawDrawing) -> str:
+    """A drawing's shape wherever it is drawn and in whatever colour: its operators, its size and
+    its points from its top left corner, to half a point. A step that \\only moves (a vertically
+    centred frame whose \\only text grows) or recolours (\\alert<2>, a covered item's opacity) a
+    diagram draws the same shapes."""
+    x0, y0, x1, y1 = d["bbox"]
+    points = [(round(2 * (x - x0)), round(2 * (y - y0))) for _, pts in d["path"] or [] for x, y in pts]
+    return f"{d['items']} {round(2 * (x1 - x0))}x{round(2 * (y1 - y0))} {points}"
+
+
+def page_pictures(page: RawPage) -> Pictures:
+    """The `Pictures` of a raw page: its images that have a digest (a raw.json older than digests
+    has none: no picture), and its drawings that neither lie in the header or footer band
+    (`FURNITURE_BAND`) nor cover half the page (`PAGE_GROUND_SHARE`, a page's white ground)."""
+    width, height = page["size"]
+    keys: set[str] = set()
+    boxes: list[Box] = []
+    for im in page["images"]:
+        digest = im.get("digest")
+        if digest:
+            keys.add(f"image {digest}")
+            boxes.append(_box4(im["bbox"]))
+    for d in page["drawings"]:
+        x0, y0, x1, y1 = d["bbox"]
+        if y1 <= FURNITURE_BAND * height or y0 >= (1 - FURNITURE_BAND) * height \
+                or (x1 - x0) * (y1 - y0) >= PAGE_GROUND_SHARE * width * height:
+            continue
+        keys.add(f"drawing {drawing_shape(d)}")
+        boxes.append((x0, y0, x1, y1))
+    return Pictures(keys=frozenset(keys), boxes=tuple(boxes))
+
+
+@dataclass(frozen=True, kw_only=True)
 class StepView:
     """A page as `same_frame` compares it: its frame title (`step_view`) and the spans it is set in
     (`heading`), its spans, those of them that are the document's furniture (`furniture`), the
-    words it draws and does not show (`hidden_text`), the slide's height, and its frame by the
-    navigation symbols (`navigation_frame`; None without them)."""
+    words it draws and does not show (`hidden_text`), the slide's height, its frame by the
+    navigation symbols (`navigation_frame`; None without them), and its pictures' keys
+    (`Pictures.keys`) and the words set on them, title and furniture left out (None where its
+    pictures were not looked at: `pictures_recur` then has no say)."""
     title: str
     heading: tuple[ViewSpan, ...]
     spans: tuple[ViewSpan, ...]
@@ -2227,10 +2276,12 @@ class StepView:
     hidden: tuple[str, ...]
     height: float
     frame: tuple[int, int] | None
+    pictures: frozenset[str] | None
+    picture_words: frozenset[str]
 
 
 def step_view(spans: Sequence[ViewSpan], hidden: Sequence[str], height: float,
-              frame: tuple[int, int] | None, furniture: Furniture) -> StepView:
+              frame: tuple[int, int] | None, furniture: Furniture, pictures: Pictures | None) -> StepView:
     """The page's `StepView` (`furniture`: its document's). Its title is the largest text starting
     in the top quarter (`TITLE_BAND`) and what is set at its size right under it (a title's
     second line), not all of that band: a subtitle set with \\framesubtitle<n>, or a TikZ label
@@ -2255,9 +2306,16 @@ def step_view(spans: Sequence[ViewSpan], hidden: Sequence[str], height: float,
                 heading.append(s)
                 reach = max(reach, s.bbox[3] + 0.5 * big)
         heading.sort(key=lambda s: (round(s.baseline), s.bbox[0]))
+    furnished = tuple(s for s in spans if span_place(s) in furniture.places)
+    words: set[str] = set()
+    if pictures is not None:
+        for s in spans:
+            x, y = (s.bbox[0] + s.bbox[2]) / 2, (s.bbox[1] + s.bbox[3]) / 2
+            if s not in heading and s not in furnished and any(_in(box, x, y) for box in pictures.boxes):
+                words.update(s.text.split())
     return StepView(title=" ".join(s.text.strip() for s in heading), heading=tuple(heading), spans=tuple(spans),
-                    furniture=tuple(s for s in spans if span_place(s) in furniture.places),
-                    hidden=tuple(hidden), height=height, frame=frame)
+                    furniture=furnished, hidden=tuple(hidden), height=height, frame=frame,
+                    pictures=None if pictures is None else pictures.keys, picture_words=frozenset(words))
 
 
 def page_view_spans(page: RawPage) -> list[ViewSpan]:
@@ -2272,7 +2330,7 @@ def raw_step_view(page: RawPage, last: int, furniture: Furniture) -> StepView:
     links = [(_box4(link["bbox"]), target) for link in page["links"] if (target := link.get("page")) is not None]
     height = page["size"][1]
     return step_view(page_view_spans(page), page.get("hidden_text", []), height,
-                     navigation_frame(links, page["index"], last, height), furniture)
+                     navigation_frame(links, page["index"], last, height), furniture, page_pictures(page))
 
 
 def _step_words(view: StepView) -> list[str]:
@@ -2305,6 +2363,20 @@ def _body_words(view: StepView) -> set[str]:
         | {w for t in view.hidden for w in t.split()}
 
 
+def pictures_recur(a: StepView, b: StepView) -> bool:
+    """Whether page `b` shows again every picture `a` shows (`StepView.pictures`) and sets every
+    word `a` sets on them on its own pictures (on any word of the page, the glyph "A" of a turned
+    CONFIDENTIAL stood in for the "A" of the picture): what an overlay step after `a` does unless
+    an \\only takes a picture away.
+    Two [noframenumbering] frames "Accuracy over time" over one caption, example-image-a then -b,
+    had the same words but for the picture's own letter (the vector one's "A", 3 of 4 words
+    kept) or none at all (the PNGs'), and the first was lost in every theme (overlays2-5, a page
+    in each of 20 of 713 PDFs). Unknown pictures (`None`) do not say they differ."""
+    if a.pictures is None or b.pictures is None:
+        return True
+    return a.pictures <= b.pictures and a.picture_words <= b.picture_words
+
+
 def same_frame(a: StepView, b: StepView, alone: bool) -> bool:
     """Whether page `b` is the overlay step after `a` of one frame (the caller sees that they share
     the frame number; `alone`: no page of another title shares it before them, `alone_in_number`).
@@ -2326,8 +2398,10 @@ def same_frame(a: StepView, b: StepView, alone: bool) -> bool:
     own words must recur in the next one's body: under Madrid with navigation symbols off, two
     [noframenumbering] backups titled "Backup" after "Latency", tables "A 1 B 2" and "C 3 D 4",
     shared 12 of their 15 words, all title and footline, and the first was lost (variations-5).
-    An \\only swap of a whole body there is two slides: both shown beats one lost unsaid; a step
-    with no words of its own (an image swapped) is still a step. Where the navigation symbols put
+    An \\only swap of a whole body there is two slides: both shown beats one lost unsaid, and so is
+    a page whose pictures do not recur on the next one (`pictures_recur`: two backups of one title
+    and caption over two figures); a step with no words of its own is still a step where it keeps
+    its pictures. Where the navigation symbols put
     both pages in one frame and the titles open on other words, that is the frame's
     \\frametitle<n> changing: one frame whatever its words. (The pages of a frame with
     allowframebreaks share their number, their navigation frame too under noframenumbering, but
@@ -2348,10 +2422,10 @@ def same_frame(a: StepView, b: StepView, alone: bool) -> bool:
         + [w for t in a.hidden for w in t.split()]
     body = _body_words(b)
     if a.title == b.title:
-        return not own or sum(w in body for w in own) / len(own) >= 0.3
+        return pictures_recur(a, b) and (not own or sum(w in body for w in own) / len(own) >= 0.3)
     if a.frame is not None and a.frame == b.frame and a.title.split()[:1] != b.title.split()[:1]:
         return True
-    return bool(own) and sum(w in body for w in own) / len(own) >= 0.8
+    return bool(own) and sum(w in body for w in own) / len(own) >= 0.8 and pictures_recur(a, b)
 
 
 def alone_in_number(labels: Sequence[str], titles: Sequence[str | None]) -> list[bool]:
@@ -2381,10 +2455,11 @@ def surely_a_step(a: StepView, b: StepView) -> bool:
     draws other words: a backup's table "C 3 D 4" after "A 1 B 2", none, an image swapped under
     one caption, 3 of 4 (the image's own letter), a "Questions?" page under a turned watermark 1
     of 16 but for the watermark's glyphs, which the next page draws at their place (and whose
-    D E N an image hid on the page before)."""
+    D E N an image hid on the page before). Nor is a page that keeps every word but not its
+    pictures (`pictures_recur`): example-image-a's PNG then -b's under one caption."""
     own = {w for s in a.spans if s not in a.heading and not _in_band(s, a.height) and s not in a.furniture
            and not _repeated_furniture(s, a, b) for w in s.text.split()}
-    if own and len(own & _body_words(b)) >= STEP_KEPT * len(own):
+    if own and len(own & _body_words(b)) >= STEP_KEPT * len(own) and pictures_recur(a, b):
         return True
     shown = {w for t in a.hidden for w in t.split()} - {w for t in b.hidden for w in t.split()}
     drawn = {w for s in b.spans if s.level and s not in b.furniture for w in s.text.split()}

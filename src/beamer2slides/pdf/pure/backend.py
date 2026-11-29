@@ -25,7 +25,7 @@ from ..api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_
                    glyph_texts, join_surrogates, joins, mul, pixel_bounds, render_matrix, stretch_across, trace,
                    transform_box)
 from ..api import Drawing, ImageInfo, Matrix, Metadata, Point, Rgb, Segment, add_stroke, draws_stroke, dropped_stroke
-from ..api import fill_drawing, line_cap
+from ..api import fill_drawing, image_digest, line_cap
 from .content import FontCache, Parser, PObj
 from .fonts import Font
 from .render import render_page
@@ -411,6 +411,12 @@ class Page:
         """The image's dictionary (an inline image's keys come expanded from the lexer)."""
         return o.stream.dict if isinstance(o.stream, (Stream, InlineImage)) else {}
 
+    @staticmethod
+    def _raw(o: PObj) -> bytes:
+        """FPDFImageObj_GetImageDataRaw: the image's stream as stored (an inline image's data)."""
+        stream = o.stream
+        return stream.raw if isinstance(stream, Stream) else stream.data if isinstance(stream, InlineImage) else b""
+
     def _pixel_size(self, o: PObj) -> tuple[int, int]:
         r = self.doc.pdf.resolve
         d = self._image_dict(o)
@@ -427,7 +433,8 @@ class Page:
                 x0, y0 = math.floor(box[0] + 1e-3), math.floor(box[1] + 1e-3)
                 x1, y1 = math.ceil(box[2] - 1e-3), math.ceil(box[3] - 1e-3)
                 if x1 > x0 and y1 > y0:
-                    out.append({"bbox": (x0, y0, x1, y1), "width": x1 - x0, "height": y1 - y0, "object": po.id})
+                    out.append({"bbox": (x0, y0, x1, y1), "width": x1 - x0, "height": y1 - y0, "object": po.id,
+                                "digest": ""})
                 continue
             if po.type != OBJ_IMAGE or not o.active:
                 continue
@@ -436,7 +443,7 @@ class Page:
             if box[2] <= box[0] or box[3] <= box[1]:
                 box = full
             w, h = self._pixel_size(o)
-            out.append({"bbox": box, "width": w, "height": h, "object": po.id})
+            out.append({"bbox": box, "width": w, "height": h, "object": po.id, "digest": image_digest(self._raw(o))})
         return out
 
     def embedded_image(self, obj: int) -> EmbeddedImage | None:
@@ -479,8 +486,7 @@ class Page:
         box = self._clipped(po, full)
         turned = abs(b) >= 1e-6 * max(1.0, abs(a)) or abs(c) >= 1e-6 * max(1.0, abs(dd))
         upright = not turned and a > 0 and dd < 0
-        stream = o.stream
-        raw = stream.raw if isinstance(stream, Stream) else stream.data if isinstance(stream, InlineImage) else b""
+        raw = self._raw(o)
         try:  # FPDFImageObj_GetImageDataDecoded: through the filters, up to the image codec
             decoded, _ = decode(raw, d, r)
         except Exception:  # noqa: BLE001 - defensive: decode itself gives the stored bytes when a filter fails

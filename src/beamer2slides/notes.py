@@ -575,7 +575,7 @@ def _frame_view(shown: list[PageSpan], page: Page, area: Box, last: int) -> Step
     spans = [ViewSpan(text=s.text, bbox=moved(s.bbox), baseline=s.origin[1] - y0, size=s.size,
                       level=is_level(s.dir)) for s in shown if inside(s.bbox)]
     links = [(link["bbox"], target) for link in page.links() if isinstance(target := link.get("page"), int)]
-    return step_view(spans, [], y1 - y0, navigation_frame(links, page.index, last, y1 - y0), NO_FURNITURE)
+    return step_view(spans, [], y1 - y0, navigation_frame(links, page.index, last, y1 - y0), NO_FURNITURE, None)
 
 
 def union(a: str, b: str) -> str:

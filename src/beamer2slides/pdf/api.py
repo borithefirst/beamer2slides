@@ -27,6 +27,7 @@ items follow the conventions the pipeline was tuned on:
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 from dataclasses import dataclass
@@ -222,6 +223,16 @@ class ImageInfo(TypedDict):
     width: int
     height: int
     object: int                 # id
+    digest: str                 # `image_digest` of an image's stream as stored; "" for a shading
+
+
+def image_digest(raw: bytes) -> str:
+    """What names an image's content within its document (`ImageInfo.digest`): a hash of its
+    stream as the file stores it, so that every backend gives the same one without decoding it.
+    Two [noframenumbering] frames with one title and one caption over two different pictures
+    (example-image-a and -b, 400 x 300 px at one place) differed in nothing else a page said,
+    and the second took the first for an overlay step of it (overlays2-5)."""
+    return hashlib.blake2b(raw, digest_size=8).hexdigest()
 
 
 class PageLink(TypedDict):

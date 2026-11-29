@@ -74,6 +74,9 @@ class _RawImageKeys(TypedDict):
 
 class RawImage(_RawImageKeys, total=False):
     marks: list[RawMark]
+    digest: str
+    """Its stream's `pdf.api.image_digest`: what says two pages show the same picture (none for a
+    shading or a shadow piece, nor in a raw.json written before 2026-11-29)."""
 
 
 class _RawDrawingKeys(TypedDict):
@@ -304,6 +307,8 @@ def parse_image(v: Json, where: str) -> RawImage:
                        "px": _point(o["px"], f"{where}.px")}
     if "marks" in o:
         image["marks"] = _list(o["marks"], f"{where}.marks", parse_mark)
+    if "digest" in o:
+        image["digest"] = as_str(o["digest"], f"{where}.digest")
     return image
 
 

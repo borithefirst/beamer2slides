@@ -426,7 +426,8 @@ def _images(value: Wire) -> list[ImageInfo]:
         out.append(ImageInfo(bbox=as_box(item(d, "bbox", "an image"), "an image's bbox"),
                              width=as_int(item(d, "width", "an image"), "an image's width"),
                              height=as_int(item(d, "height", "an image"), "an image's height"),
-                             object=as_int(item(d, "object", "an image"), "an image's object")))
+                             object=as_int(item(d, "object", "an image"), "an image's object"),
+                             digest=as_str(item(d, "digest", "an image"), "an image's digest")))
     return out
 
 

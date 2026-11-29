@@ -368,7 +368,7 @@ def frame_view(title: str, words: str, frame: tuple[int, int] | None) -> StepVie
                                   baseline=y, size=size, level=True))
             x += 0.5 * size * (len(w) + 1)
         x = 11.0
-    return step_view(spans, [], 272.13, frame, NO_FURNITURE)
+    return step_view(spans, [], 272.13, frame, NO_FURNITURE, None)
 
 
 def test_a_frames_last_step_carries_every_steps_note() -> None:

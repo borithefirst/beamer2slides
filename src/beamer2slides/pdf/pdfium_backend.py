@@ -23,7 +23,7 @@ from .api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_FORM, OBJ_IMAGE, OBJ_P
                   Drawing, DrawingItem, EmbeddedImage, ImageInfo, Link, Mark, MarkParams, Matrix, Metadata, PageLink,
                   PageObject, PdfError, Point, Segment, UriLink, add_stroke, box_union, char_box, draws_stroke,
                   dropped_stroke, fill_drawing, font_metrics, glyph_texts, join_surrogates, joins, line_cap, mul,
-                  pixel_bounds, render_matrix, stretch_across, trace, transform_box)
+                  image_digest, pixel_bounds, render_matrix, stretch_across, trace, transform_box)
 
 if TYPE_CHECKING:
     from ctypes import _Pointer
@@ -595,7 +595,8 @@ class Page:
                 x0, y0 = math.floor(box[0] + 1e-3), math.floor(box[1] + 1e-3)
                 x1, y1 = math.ceil(box[2] - 1e-3), math.ceil(box[3] - 1e-3)
                 if x1 > x0 and y1 > y0:
-                    out.append(ImageInfo(bbox=(x0, y0, x1, y1), width=x1 - x0, height=y1 - y0, object=po.id))
+                    out.append(ImageInfo(bbox=(x0, y0, x1, y1), width=x1 - x0, height=y1 - y0, object=po.id,
+                                          digest=""))
                 continue
             if po.type != OBJ_IMAGE or not _is_active(handle):
                 continue
@@ -604,7 +605,8 @@ class Page:
             if box[2] <= box[0] or box[3] <= box[1]:
                 box = full
             R.FPDFImageObj_GetImagePixelSize(handle, w, h)
-            out.append(ImageInfo(bbox=box, width=w.value, height=h.value, object=po.id))
+            out.append(ImageInfo(bbox=box, width=w.value, height=h.value, object=po.id,
+                                  digest=image_digest(_buffer(R.FPDFImageObj_GetImageDataRaw, handle))))
         return out
 
     def embedded_image(self, obj: int) -> EmbeddedImage | None:

@@ -111,7 +111,9 @@ decorations) is a picture, or baked into a per-slide background picture.
   swap of the whole body two slides; the symbols are footer links, never a headline's mini frames,
   a row of more than four never going back; spans at one place on pages of 3 labels are furniture,
   no frame's words, nor turned ones the next page repeats, `document_furniture`; a title is level
-  text off half the labels' furniture, `step_view`); a PDF where no page links its frame and no
+  text off half the labels' furniture, `step_view`; uncounted pages whose pictures - images by
+  their stream's digest, raw `digest`, drawings by shape, the words on them - do not recur on the
+  next are two, `pictures_recur`); a PDF where no page links its frame and no
   pair is `surely_a_step` (a handout) keeps every page; the log names what it merged
   (`overlay_steps`); `--overlays all` keeps every page.
 - **Speaker notes** (`notes.py`, docs/speaker-notes.md): note pages of the default, compressed
