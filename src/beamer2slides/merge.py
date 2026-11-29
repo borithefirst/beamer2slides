@@ -848,6 +848,23 @@ def predicted_text(el: JsonMap) -> str:
                      for p in as_objects(el["paragraphs"], "element.paragraphs")) + "\n"
 
 
+def predicted_cells(el: JsonMap) -> str:
+    """The text Slides will hold for a table element, as sync reads one back (rows at newlines,
+    cells at tabs, each cell without the newline it ends on: `snapshot.read_object`): a hole - the
+    room under an icon picture set over its cell beside the words, `classify_tables.icon_cell` -
+    as one no-break space (see collapse_holes), as `predicted_text` has it, and each cell trimmed
+    as emit writes it (`emit_tables.table_requests_of`: spaces only, where it holds a hole, whose
+    no-break spaces stay). `identity.plain_text` says "□" for the hole, which no deck holds, so
+    the source "changed" every icon cell: a person who typed before the icon ("Q3 ✓ done") or
+    took it out clashed with that, and so did a deck already saying what the source now says - a
+    conflict that kept the deck's table whole, the source's words in its other cells unwritten."""
+    def cell(runs: Json) -> str:
+        items = as_objects(runs, "table.cell")
+        text = "".join(" " if r.get("hole") else as_str(r["text"], "run.text") for r in items)
+        return text.strip(" \t\n") if any(r.get("hole") for r in items) else text.strip()
+    return "\n".join("\t".join(cell(c) for c in as_array(row, "table.row")) for row in as_array(el["cells"], "table.cells"))
+
+
 def collapse_holes(text: str) -> str:
     """Hole runs (no-break spaces sized to a formula) as one no-break space: their count follows the formula width.
     The break emit writes in front of a hole (emit.HOLE_BREAK, HOLE_BREAKS) is no character of the
@@ -882,13 +899,44 @@ def table_merge(base_text: str | None, ours_text: str, theirs_text: str | None,
     for brow, orow, trow in zip(b, o, t):
         row: list[str] = []
         for bc, oc, tc in zip(brow, orow, trow):
-            merged, clashes = diff3_of(bc, oc, tc)
-            if clashes:
+            merged = cell_merge(bc, oc, tc)
+            if merged is None:
                 return None
             row.append(merged)
             converged = converged and merged == oc
         out.append(row)
     return out, converged
+
+
+HOLE_SPACES = re.compile(" +")
+
+
+def cell_merge(base: str, ours: str, theirs: str) -> str | None:
+    """One table cell of three versions merged word by word (`diff3_of`), or None when both sides
+    changed the same words. An icon's hole is no words (`collapse_holes`): the planner merges the
+    cells with each hole one no-break space, sync merges what the deck holds, the hole as many as
+    its icon is wide (`emit_text.hole_run_of`) - in the new table as the source now draws it. A
+    source that only widened the hole (another icon) changed nothing a person typed beside it, nor
+    did a person who took a space of it out, so the two sides can clash only by the hole's width:
+    then the side whose words moved is taken whole, and where both moved, their collapsed merge
+    (the plan's own) with the holes as wide as the new table has them. Sync and the planner agree
+    on every conflict that way: where the planner promised the person's cell edit, sync writes it."""
+    merged, clashes = diff3_of(base, ours, theirs)
+    if not clashes:
+        return merged
+    b, o, t = (collapse_holes(x) for x in (base, ours, theirs))
+    if b == o:
+        return theirs
+    if b == t:
+        return ours
+    merged, clashes = diff3_of(b, o, t)
+    if clashes:
+        return None
+    holes = HOLE_SPACES.findall(ours)
+    if len(HOLE_SPACES.findall(merged)) != len(holes):
+        return merged
+    widths = iter(holes)
+    return HOLE_SPACES.sub(lambda _: next(widths), merged)
 
 
 IR_STYLE_TO_API = {"strike": "strikethrough", "smallcaps": "smallCaps", "script": "baselineOffset", "color": "foregroundColor",
@@ -1005,8 +1053,9 @@ def converged_fields(anchor: ElementEntry, first: ElementEntry, base_by: Mapping
         if anchor.kind == "text":
             same = collapse_holes(live) == collapse_holes(predicted_text(_ir(first)))
         elif anchor.kind == "table":
-            same = [[" ".join(c.split()) for c in row.split("\t")] for row in live.split("\n")] == \
-                [[" ".join(c.split()) for c in row.split("\t")] for row in identity.plain_text(_ir(first)).split("\n")]
+            same = [[" ".join(c.split()) for c in row.split("\t")] for row in collapse_holes(live).split("\n")] == \
+                [[" ".join(c.split()) for c in row.split("\t")]
+                 for row in collapse_holes(predicted_cells(_ir(first))).split("\n")]
         else:
             same = False
         if same:
@@ -1741,8 +1790,10 @@ def plan_unit(skey: SlideKey, ukey: ElementKey, base_members: Sequence[ElementEn
         keep = not taken("image", "picture", _strs(source), "replaced in the deck", "deck kept")
     if "text" in edited and not keep:
         if anchor.kind == "table" and set(edits["text"]) == {main}:
-            cells = table_merge(b_text, identity.plain_text(_ir(first)), t_text,
-                                None if base_rb is None else base_rb.table, None if theirs_rb is None else theirs_rb.table)
+            # (the three as text boxes are merged: holes collapsed, ours the cells emit will write)
+            cells = table_merge(collapse_holes(b_text or ""), collapse_holes(predicted_cells(_ir(first))),
+                                collapse_holes(t_text or ""), None if base_rb is None else base_rb.table,
+                                None if theirs_rb is None else theirs_rb.table)
             if cells is None:
                 keep = not taken("text", anchor.fingerprint.text, first.fingerprint.text, t_text, "deck kept")
             else:

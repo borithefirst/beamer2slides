@@ -284,7 +284,7 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   lines up with the other rows. Rules wider than half the page with rows of cells between them are
   a table's, not theme decoration (`table_hairlines`); boxes stacked with a wordless gap closed
   by uprights are two tables (`classify_graphics.stacked_boxes`). A monospaced cell's words are
-  one column apart, on their font's grid (`word_space`, `on_grid`: 	abcolsep is off it); an icon glyph with no
+  one column apart, on their font's grid (`word_space`, `on_grid`: \tabcolsep is off it); an icon glyph with no
   Unicode is a picture over its emptied cell, or beside its words over a Roboto Mono hole in them (`icon_cell`),
   moved where Slides sets the cell (`emit_tables.cell_picture_shifts`; `ReadTable`; any other U+FFFD keeps the
   table a picture); a figure region a table's rules share with icons beside it is only those
@@ -509,7 +509,9 @@ Debugging classification locally: `debug/slide-NNN.png` (element boxes over the 
   staging deck deleted after use). Objects carry `b2s:<slide>/<element>` alt-text titles (never
   on groups). Element keys pair by text, geometry, a shape's fill (`identity.look`) and a figure
   across diagram/image (`FIGURE_KINDS`). Text merges paragraph by paragraph, unequal counts through
-  a line diff3 (`merge.paragraph_merge`); only a paragraph both sides rewrote is a conflict.
+  a line diff3 (`merge.paragraph_merge`); only a paragraph both sides rewrote is a conflict. A
+  table merges cell by cell, an icon cell's hole one no-break space on all three sides as a text
+  box's (`merge.predicted_cells`, `collapse_holes`); its width clashes with no word (`cell_merge`).
   The planners read typed values: `sync_model.py` records (`Base`, `SlideEntry`, `ElementEntry`,
   `DeckRead`, `ReadBack`; keys `SlideKey`/`ElementKey`/`ObjectId`), parsed where sync reads them
   and written back byte for byte; `merge.plan_merge_of` returns a `MergePlan` of records

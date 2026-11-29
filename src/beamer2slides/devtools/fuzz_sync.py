@@ -352,10 +352,13 @@ def src_drop_label(rng: random.Random, doc: JsonObject, ctx: SourceContext) -> s
 
 
 def _rewrite_cell(rng: random.Random, el: JsonObject) -> tuple[int, int]:
-    """One cell of a table element rewritten; which one."""
+    """One cell of a table element rewritten; which one. A status cell keeps its icon, as the
+    author rewording `\\faCheckCircle\\ done` does (its hole: `fuzz_world.icon_hole`)."""
     rows = W.arr(el["cells"], "table.cells")
     r, c = rng.randrange(len(rows)), rng.randrange(len(W.arr(rows[0], "table.row")))
-    W.arr(rows[r], "table.row")[c] = W.jlist([W.run(rng.choice(W.WORDS) + "-ours")])
+    row = W.arr(rows[r], "table.row")
+    icon = [run for run in (W.obj(x, "cell.run") for x in W.arr(row[c], "table.cell")[:1]) if run.get("hole")]
+    row[c] = W.jlist([*icon, W.run(rng.choice(W.WORDS) + "-ours")])
     return r, c
 
 
@@ -522,7 +525,10 @@ def deck_edit_cell(rng: random.Random, base: Base, live: W.LiveDeck) -> str | No
         return None
     b, s, el, oid, rb = rng.choice(options)
     rows = [r.split("\t") for r in (rb.text or "").split("\n")]
-    rows[rng.randrange(len(rows))][rng.randrange(len(rows[0]))] = rng.choice(W.WORDS) + "-theirs"
+    r, c = rng.randrange(len(rows)), rng.randrange(len(rows[0]))
+    was = rows[r][c]
+    icon = was[:len(was) - len(was.lstrip("\xa0"))]  # (a status cell's: the person retypes the word after it)
+    rows[r][c] = icon + rng.choice(W.WORDS) + "-theirs"
     s.objects[oid] = _retext(rb, "\n".join("\t".join(r) for r in rows))
     return f"edit a cell of {oid}"
 

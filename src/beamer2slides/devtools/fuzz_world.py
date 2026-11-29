@@ -130,9 +130,16 @@ def table_ir(eid: str, bbox: Sequence[float], rows: Sequence[Sequence[str]]) -> 
             "cells": cells}
 
 
+def icon_hole() -> JsonObject:
+    """The hole an icon glyph leaves in its table cell's words, under the icon's picture
+    (`classify_tables.icon_cell`: fontawesome5's check, 14.5 pt with its gap)."""
+    return {**run(" "), "hole": 14.5, "hole_x0": 0.0}
+
+
 def table_text(el: Mapping[str, Json]) -> str:
-    return "\n".join("\t".join(identity.run_text(as_array(c, "cell")).strip() for c in as_array(row, "row"))
-                     for row in as_array(el["cells"], "table.cells"))
+    """What a table holds in the deck, as the planner predicts it (`merge.predicted_cells`: an icon
+    cell's hole one no-break space, as a text box's is)."""
+    return merge.predicted_cells(el)
 
 
 def element_text(el: Mapping[str, Json]) -> str | None:
@@ -184,7 +191,11 @@ def make_doc(rng: random.Random, out: Path) -> JsonObject:
             y += 36
         if rng.random() < 0.35:
             rows = [[rng.choice(WORDS) for _ in range(2)] for _ in range(2)]
-            els.append(table_ir(f"p{i}b0", (25, y, 180, y + 30), rows))
+            table = table_ir(f"p{i}b0", (25, y, 180, y + 30), rows)
+            if random.Random(f"{title}/icon").random() < 0.5:  # (its own draw: every older seed keeps its ops)
+                # a status cell: an icon's hole before its word (`classify_tables.icon_cell`)
+                arr(arr(table["cells"], "table.cells")[1], "table.row")[1] = jlist([icon_hole(), run(rows[1][1])])
+            els.append(table)
             y += 38
         if rng.random() < 0.35:
             anchor = text(els[1]["id"], "element.id")

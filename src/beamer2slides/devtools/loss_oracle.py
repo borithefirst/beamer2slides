@@ -971,6 +971,8 @@ def _ours_text(el: ElementEntry | None) -> str:
     ir = el.ir or {}
     if el.kind == "text" and ir.get("paragraphs"):
         return merge.predicted_text(ir)
+    if el.kind == "table" and ir.get("cells"):
+        return merge.predicted_cells(ir)   # (an icon's hole as the deck holds it, not "□")
     return identity.plain_text(ir) if ir else el.fingerprint.text or ""
 
 
