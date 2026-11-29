@@ -744,6 +744,26 @@ def test_a_lone_value_over_a_cmidrule_in_the_body_spans_nothing():
     assert cell_texts(t)[2] == ["Ours", "", "0.80", "0.93"] and not t.get("merges")
 
 
+def test_a_lone_value_in_a_grid_ruled_by_the_same_cline_under_every_row_spans_nothing():
+    """`\\cline{2-3}` under every row between two \\hlines: every row but the last stood over a
+    partial rule, so every row was a head row, and 'Bob & & 7' merged its 7 over Mon and Tue,
+    'Bob | 7 |' (codereview18's tabs2.tex frame 1, its geometry). The rule repeats under Bob what
+    it was under Name: a ruled grid, whose head ends there."""
+    page = Page()
+    page.hline(131.42, 231.41, 99.73, 0.4)
+    rows = [(109.41, ["Name", "Mon", "Tue"]), (122.96, ["Bob", "", "7"]), (136.51, ["Ann", "3", "4"]),
+            (150.06, ["Eve", "5", "6"])]
+    for baseline, cells in rows:
+        for x0, text in zip([137.4, 183.41, 214.19], cells):
+            if text:
+                page.span(text, x0 if text != "Mon" else 175.82, baseline, 10.909, BLACK)
+    for y in (113.68, 127.23, 140.78):
+        page.hline(169.86, 231.41, y, 0.4)
+    page.hline(131.42, 231.41, 154.32, 0.4)
+    (t,) = tables(page.elements())
+    assert cell_texts(t)[1] == ["Bob", "", "7"] and not t.get("merges")
+
+
 def test_a_two_level_head_over_cmidrules_with_no_midrule_spans_its_columns():
     """`& \\multicolumn{4}{c}{All} \\\\ \\cmidrule(lr){2-5}` over `& \\multicolumn{2}{c}{A} &
     \\multicolumn{2}{c}{B}` and their \\cmidrules, with no \\midrule under them: both head rows

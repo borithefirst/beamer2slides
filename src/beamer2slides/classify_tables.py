@@ -1250,16 +1250,23 @@ class TableRows:
         # one chunk of every other row, and spans nothing. Only a head row - it and every row
         # above it over a partial rule (a two-level head's 'All' and its 'A', 'B'): in the body,
         # under a \midrule or an \hline, a lone value over a \cline{2-3} is a blank cell's
-        # neighbour ('Bob & & 7' merged its 7 over Mon and Tue, codereview17).
+        # neighbour ('Bob & & 7' merged its 7 over Mon and Tue, codereview17). A rule repeated
+        # under a row below one it was under already is a ruled grid's, no head's: \cline{2-3}
+        # under every row made every row a head row, Bob's too (codereview18).
         def middle(ch: list[Span]) -> float:
             x0, x1 = extent(ch)
             return (x0 + x1) / 2
 
-        def ruled_under(k: int) -> bool:
+        heads = len(self.base) - 1
+        seen: list[Rule] = []
+        for k in range(len(self.base) - 1):
             a, b = self.base[k], self.base[k + 1]
-            return any(a < h.rect.cy < (a + b) / 2 for h in partial)
-
-        heads = next((k for k in range(len(self.base) - 1) if not ruled_under(k)), len(self.base) - 1)
+            under = [h for h in partial if a < h.rect.cy < (a + b) / 2]
+            if not under or any(abs(h.rect.x0 - g.rect.x0) <= 1 and abs(h.rect.x1 - g.rect.x1) <= 1
+                                for h in under for g in seen):
+                heads = k
+                break
+            seen += under
         heads_end = self.base[heads] if self.base else 0.0
 
         def ruled_head(item: Chunk) -> tuple[float, float] | None:
