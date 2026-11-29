@@ -199,6 +199,9 @@ class PageState:
         (`join_inline_pictures`): a hole whose picture is the image."""
         self.all_lines: list[Line] = []
         self._word_graphics: list[Rect] | None = None
+        self.name_limits: dict[str, Line] = {}
+        """Id of a span holding an operator name (\\max, \\arg\\min) -> the line of the limit set
+        under it (`operator_name_limits`): the name is a big operator, as a CMEX glyph is."""
         # paragraphs (build_paragraphs)
         self.text_margin: float = 0.0
         self.hfill_pieces: dict[int, Line] = {}

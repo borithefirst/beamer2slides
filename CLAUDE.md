@@ -192,7 +192,9 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   bullet, whatever italic words (`dx`) it holds: an item is never a display (`complex_or_item`);
   an item of icons alone (`\item \faStar`) is its bullet and the icons as holes (`icon_only`, `icon_item`: a bullet no icon of theirs, a free row of icons no item);
   a limit line nearer another line's big operator is that one's (`limit_gap`), one centred on it
-  first (`limit_rank`: a \prod's k, 0.1 pt over the \biggr) beside it).
+  first (`limit_rank`: a \prod's k, 0.1 pt over the \biggr) beside it); a small line centred under
+  an operator name as far down as TeX's rule 13a hangs a limit (`limit_drop`) makes the name a big
+  operator (`operator_name_limits`, `name_limits`: \max_{θ∈Θ}'s display one picture, in prose a hole).
   Text the PDF hides (off the page, outside its clip, under a later opaque fill or image, alpha 0:
   5 of 9 samples) is dropped at extract (`extract.Visibility`, `PageObject.clip`, raw `hidden_text`).
   A drawing's and a span's box is what its clip's box lets show, a drawing it leaves nothing of

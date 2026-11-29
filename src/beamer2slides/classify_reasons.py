@@ -18,6 +18,17 @@ from .classify_figures import FiguresMixin
 from .classify_lines import is_leader
 
 
+# A limit under an operator name (`operator_name_limits`): centred on the name within this many
+# ems of its formula's size ('θ∈Θ' 0.3 pt off \max's middle, 'M∈{0,1}E' 0.56 pt off \min's).
+NAME_LIMIT_EM = 0.3
+# TeX hangs a lower limit under its operator a kern of max(ξ10, ξ12 − h) below the operator's
+# depth, h the limit's height (The TeXbook, rule 13a; ξ10 and ξ12 are the math extension font's
+# bigopspacing2 and bigopspacing4, 0.167 and 0.6 em): its baseline drops the depth plus
+# max(ξ10 + h, ξ12). Measured at 10.91 pt: 'n→∞' 6.54 pt under \lim (ξ12, 6.55), 'θ∈Θ' 7.36 under
+# \max, 'x∈[0,1]' 9.92 under \sup (its p 2.1 deep), within `NAME_LIMIT_SLACK_EM`.
+BIGOP_SPACING2_EM, BIGOP_SPACING4_EM = 0.167, 0.6
+NAME_DEPTH_EM = 0.25  # (a name with a descender, \sup's p: CMSS's 0.19 em deep at most)
+NAME_LIMIT_SLACK_EM = 0.05
 PAINTED_SHARE = 0.25  # of a vector bullet's box: covered this much by small images, it is an icon's outline
 PRESET_GLYPHS = set("▶►▸‣•●★⋆")  # glyphs with a close Slides bullet preset (see emit.bullet_preset)
 # Symbol-font (pifont/Zapf Dingbats) item labels that a Slides bullet draws closely enough, by the
@@ -606,6 +617,7 @@ class ReasonsMixin(FiguresMixin):
         def mathish(s: Span) -> bool:
             t = s.text.strip()
             return (s.info.family == "math" or bool(script_of(s, line)) or extension_font(s.font)
+                    or s.id in self.name_limits
                     or bool(t) and all(w in OPERATOR_NAMES for w in t.split())  # "lim sup" of a formula
                     or "�" in s.text or (s.info.italic and len(t) <= 2 and not italic_word(s, spans))
                     # (a text italic's letters with spaces between, "b N" of helvet's math: the
@@ -662,7 +674,8 @@ class ReasonsMixin(FiguresMixin):
 
         def complex_segment(seg: list[Span]) -> bool:
             rect = union_all(s.rect for s in seg)
-            if any(extension_font(s.font) or "�" in s.text or s.info.family == "icon" for s in seg):
+            if any(extension_font(s.font) or s.id in self.name_limits or "�" in s.text or s.info.family == "icon"
+                   for s in seg):
                 return True
             if any(b.expand(1).intersects(rect) and not any(abs(b.x0 - sb.x0) < 0.1 and abs(b.y0 - sb.y0) < 0.1
                                                               for sb in simple_bars) for b in bars):
@@ -777,8 +790,10 @@ class ReasonsMixin(FiguresMixin):
         # (glyphs with no Unicode in what the line says: its icon bullet is no formula - an item
         # with a \faCheck bullet became one picture of its words, bullet included)
         tofu = "�" in chars
+        # (an operator name with a limit set under it is a big operator: `name_limits`)
+        limited = any(s.id in self.name_limits for s in spans)
 
-        if not (math_font or scripts or bars or fractions or formula_like or tofu):
+        if not (math_font or scripts or bars or fractions or formula_like or tofu or limited):
             return None
         holes = self.formula_holes(line, fractions)
         if (holes or bars or unmeasured_symbols(spans)) and prose_share(spans) == 0.0 \
@@ -810,7 +825,7 @@ class ReasonsMixin(FiguresMixin):
                                  or self.wrapped_formula(line) or self.numbered_statement(line)
                                  or self.pseudocode_statement(line)):
             return "complex"
-        if any(extension_font(s.font) for s in spans):
+        if limited or any(extension_font(s.font) for s in spans):
             return self.complex_or_item(line, spans)  # big operators, large delimiters
         if any(s.size < 0.6 * line.size or abs(s.baseline - line.baseline) > 0.6 * line.size for s in scripts):
             return self.complex_or_item(line, spans)  # second-level scripts, limits
@@ -864,15 +879,15 @@ class ReasonsMixin(FiguresMixin):
         return "complex"
 
     @staticmethod
-    def limit_gap(g: Span, owner: Line, l: Line) -> float | None:
-        """How far `l` stands from the big operator `g` of the line `owner` if it is placed as a
-        limit of it (`assign_reasons`): over or under the glyph, centred within half an em of it,
-        a lower limit under the owner's scripts too (the glyph's box hangs high); None if not."""
+    def limit_gap(g: Rect, owner: Line, l: Line) -> float | None:
+        """How far `l` stands from the big operator in box `g` of the line `owner` if it is placed
+        as a limit of it (`assign_reasons`): over or under the glyph, centred within half an em of
+        it, a lower limit under the owner's scripts too (the glyph's box hangs high); None if not."""
         size = owner.size
-        if not g.rect.x0 - 0.5 * size <= l.rect.cx <= g.rect.x1 + 0.5 * size:
+        if not g.x0 - 0.5 * size <= l.rect.cx <= g.x1 + 0.5 * size:
             return None
-        over = g.rect.y0 - l.rect.y1
-        under = l.rect.y0 - max(g.rect.y1, owner.rect.y1)
+        over = g.y0 - l.rect.y1
+        under = l.rect.y0 - max(g.y1, owner.rect.y1)
         gaps = [abs(over)] if -size <= over <= 0.5 * size else []
         gaps += [abs(under)] if -size <= under <= 0.75 * size else []
         return min(gaps, default=None)
@@ -885,10 +900,73 @@ class ReasonsMixin(FiguresMixin):
         glyph's) stood 3.6 pt under it and 0.1 pt over the \\biggr) of the next line, whose
         glyph it lay 1.8 pt right of: the nearer glyph took it into its hole's picture, and the
         product's hole lost its limit (codereview6 cmex2 s2)."""
-        gap = ReasonsMixin.limit_gap(g, owner, l)
+        gap = ReasonsMixin.limit_gap(g.rect, owner, l)
         if gap is None:
             return None
         return max(0.0, abs(l.rect.cx - g.rect.cx) - 0.5 * g.rect.w), gap
+
+    def operator_name_limits(self, lines: list[Line]) -> dict[str, Line]:
+        """The limits set under operator names (`\\max_{\\theta \\in \\Theta}`, `\\arg\\min_{M \\in
+        \\{0,1\\}^E}` in a display), by the id of the span holding the name (`name_limits`). A
+        limit is a line of its own, smaller (under 0.85 of its formula's size, as a CMEX
+        operator's), 24 characters at most, centred on the name within `NAME_LIMIT_EM` (TeX
+        centres it) and under it as `limit_gap` places a big operator's, its baseline as far under
+        the formula's as TeX hangs a limit of its height (`limit_drop`), on a line holding a formula
+        (a math or italic letter). As text the limit was a loose line under the whole display
+        ('θ⋆ = max L(θ).' over 'θ∈Θ', 7.97 pt, its baseline 0.67 em down; t1_uni's 'M∈{0,1}E'
+        0.74 em under 'min', hunt templates r1_limits, t1_uni p5); a CMEX operator's limits are
+        found in its hole (`assign_reasons`), but a name's line was text Slides could carry. A
+        \\scriptsize 'ms' under a table's 'max' head, centred on it, stands 9.56 pt down, where TeX
+        would hang a limit of its box's height 8.05 pt down at most; a \\footnotesize line under
+        prose 0.87 em down, its box's limit 0.81 em."""
+        out: dict[str, Line] = {}
+        taken: set[int] = set()
+        for host in lines:
+            size = host.size
+            if host.reason is not None or not any(
+                    s.info.family == "math" or s.info.italic and len(s.text.strip()) <= 2 for s in host.content):
+                continue
+            # (each name's part of its span, "= max" being one; and two names a thin space apart,
+            # \operatorname*{arg\,min}'s limit centred under both)
+            names: list[tuple[Rect, Span]] = []
+            for s in host.content:
+                share = s.rect.w / max(len(s.text), 1)
+                names += [(Rect(s.rect.x0 + share * m.start(), s.rect.y0, s.rect.x0 + share * m.end(), s.rect.y1), s)
+                          for m in WORD_RE.finditer(s.text) if m.group() in OPERATOR_NAMES]
+            names.sort(key=lambda n: n[0].x0)
+            groups = [[n] for n in names] + [[a, b] for a, b in zip(names, names[1:]) if b[0].x0 - a[0].x1 <= 0.5 * size]
+            found: list[tuple[float, float, int, Line]] = []
+            for k, group in enumerate(groups):
+                name = union_all(r for r, _ in group)
+                deep = any(ch in "gjpqy" for _, sp in group for ch in sp.text)
+                for l in lines:
+                    if l is host or l.reason is not None or l.bullet or l.size >= 0.85 * size \
+                            or len(l.text.replace(" ", "")) > 24 or abs(l.rect.cx - name.cx) > NAME_LIMIT_EM * size \
+                            or not self.limit_drop(host, l, deep):
+                        continue
+                    gap = self.limit_gap(name, host, l)
+                    if gap is not None:
+                        found.append((abs(l.rect.cx - name.cx), gap, k, l))
+            used: set[int] = set()
+            for _, _, k, l in sorted(found, key=lambda f: f[:2]):
+                spans = [s for _, s in groups[k]]
+                if id(l) in taken or any(id(s) in used for s in spans):
+                    continue
+                taken.add(id(l))
+                used |= {id(s) for s in spans}
+                out |= {s.id: l for s in spans}
+        return out
+
+    @staticmethod
+    def limit_drop(host: Line, l: Line, deep: bool) -> bool:
+        """Whether `l` stands as far under `host`'s baseline as TeX hangs a lower limit of its
+        height under an operator name of the host's size (rule 13a, `BIGOP_SPACING4_EM`): at least
+        ξ12, at most the name's depth (`deep`: a descender in it) plus ξ10 and `l`'s box's height
+        above its baseline (no less than its ink's)."""
+        size, drop = host.size, l.baseline - host.baseline
+        most = (NAME_DEPTH_EM * size if deep else 0.0) + \
+            max(BIGOP_SPACING2_EM * size + l.baseline - l.rect.y0, BIGOP_SPACING4_EM * size)
+        return (BIGOP_SPACING4_EM - NAME_LIMIT_SLACK_EM) * size <= drop <= most + NAME_LIMIT_SLACK_EM * size
 
     def assign_reasons(self, lines: list[Line]) -> None:
         self.all_lines = lines
@@ -971,6 +1049,7 @@ class ReasonsMixin(FiguresMixin):
         self.axis_titles(lines)
         self.release_held_captions(lines)
 
+        self.name_limits = self.operator_name_limits(lines)
         for line in lines:
             if line.reason is None:
                 kind = self.math_kind(line)
@@ -998,6 +1077,18 @@ class ReasonsMixin(FiguresMixin):
                             and other < rank for s, o in operators):
                         l.reason = "math"
                         host.limits.append(l)
+        # An operator name's limit (`name_limits`) is its hole's, as a CMEX operator's is, or a
+        # piece of the display formula the name is in.
+        for host in lines:
+            for s in host.content:
+                limit = self.name_limits.get(s.id)
+                if limit is None or limit.reason not in (None, "math") or any(limit in o.limits for o in lines):
+                    continue
+                if any(s in h for h in host.holes):
+                    limit.reason = "math"
+                    host.limits.append(limit)
+                elif host.reason == "math":
+                    limit.reason = "math"
         # An \xrightarrow's or mhchem arrow's labels (120 °C over it, "in vacuo" under it) are
         # small lines of their own inside the arrow's length: its picture's, or they stayed text
         # printed over the formula Slides sets at other widths (r1_sci_v3 s3). A label between
