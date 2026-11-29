@@ -1159,7 +1159,8 @@ class DeckPlan:
         rules = rule_groups(elements, element_ids)
         # A beamer block (title bar and body shapes plus everything on them) moves as one.
         blocks: list[tuple[str, list[str]]] = []
-        for bi, members in enumerate(block_groups(elements, element_ids, title_oid, {m for g in rules for m in g})):
+        for bi, members in enumerate(block_groups(elements, element_ids, {o for o in (title_oid, subtitle_oid) if o},
+                                                          {m for g in rules for m in g})):
             children = [f"{m}_g" if m in anchored else m for m in members if m not in grouped or m in anchored]
             if len(children) >= 2:
                 extra.append({"groupObjects": {"groupObjectId": f"{slide_id}_blk{bi}", "childrenObjectIds": children}})

@@ -124,6 +124,8 @@ class Emitted:
         self.problems: dict[str, list[str]] = defaultdict(list)
         self.page_of: dict[str, str | None] = {}  # object id -> page id (None: a page)
         self.parent: dict[str, str] = {}  # object id -> group id
+        # the layout placeholders the slides' copies hold (title, subtitle): never grouped
+        self.placeholders: set[str] = {oid for s in self.plan.slides() for oid in self.title_oids(s)}
         self.groups: dict[str, list[str]] = {}
         self.texts: dict[str, str] = {}
         # object id -> the text style of each UTF-16 unit of its text, as the requests left it
@@ -249,6 +251,8 @@ class Emitted:
             for c in children:
                 if c in self.parent:
                     self.flag("groups", where, f"{c} is in {self.parent[c]} and {group}")
+                if c in self.placeholders:  # (Slides refuses it, and the slide's whole batch)
+                    self.flag("groups", where, f"group {group} holds the layout placeholder {c}")
                 self.parent[c] = group
             if len(pages) > 1:
                 self.flag("groups", where, f"group {group} spans pages {pages}")
@@ -256,7 +260,8 @@ class Emitted:
             self.groups[group] = children
         elif kind == "updatePageElementsZOrder":
             for oid in jstrs(body, "pageElementObjectIds"):
-                self.need(oid, where, kind)
+                if self.need(oid, where, kind) and oid in self.parent:  # (Slides refuses it, and the batch)
+                    self.flag("groups", where, f"{kind} restacks {oid}, a child of {self.parent[oid]}")
         elif kind == "updatePageElementTransform":
             oid = jstr(body, "objectId")
             if self.need(oid, where, kind) and body["applyMode"] == "ABSOLUTE":
@@ -1163,13 +1168,17 @@ def stacking(page_elements: Sequence[JsonObject], parts: Sequence[emit.Part]) ->
                 top = [o for o in top if o != oid]
                 kids = {g: [o for o in k if o != oid] for g, k in kids.items()}
             elif kind == "groupObjects":
+                # (a child not on top - in a group already - is the groups invariant's: `Emitted.apply`)
                 group = jstr(body, "groupObjectId")
-                children = sorted(jstrs(body, "childrenObjectIds"), key=top.index)  # (a child not on top raises)
+                children = sorted((o for o in jstrs(body, "childrenObjectIds") if o in top), key=top.index)
+                if not children:
+                    continue
                 top[top.index(children[-1])] = group
                 top = [o for o in top if o not in children]
                 kids[group] = children
             elif kind == "updatePageElementsZOrder":
-                moved = sorted(jstrs(body, "pageElementObjectIds"), key=top.index)
+                # (a group's child stays where it is: Slides refuses to move it, `Emitted.apply` says so)
+                moved = sorted((o for o in jstrs(body, "pageElementObjectIds") if o in top), key=top.index)
                 rest = [o for o in top if o not in moved]
                 op = jstr(body, "operation")
                 assert op in ("BRING_TO_FRONT", "SEND_TO_BACK"), f"no model of {op}"

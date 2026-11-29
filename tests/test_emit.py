@@ -55,7 +55,7 @@ def test_template_keys() -> None:
 def test_block_group_holds_both_shapes_and_their_text() -> None:
     elements = merge_blocks([BODY, BAR]) + [text([10.9, 74, 80, 84]), text([10.9, 90, 150, 100]), text([10, 200, 50, 210])]
     ids = ["body", "bar", "title", "content", "outside"]
-    assert block_groups(elements, ids, None, set()) == [["body", "bar", "title", "content"]]
+    assert block_groups(elements, ids, set(), set()) == [["body", "bar", "title", "content"]]
 
 
 def test_a_panel_drawn_on_a_block_joins_its_group_and_one_under_it_stays_under() -> None:
@@ -69,8 +69,8 @@ def test_a_panel_drawn_on_a_block_joins_its_group_and_one_under_it_stays_under()
     rule = shape([12, 102, 300, 102.4], "RECTANGLE", False, id="rule", role="rule")
     elements = merge_blocks([under, BODY, listing, rule, BAR, text([10.9, 74, 80, 84]), text([14, 93, 150, 100])])
     ids = ["under", "body", "listing", "rule", "bar", "title", "code"]
-    assert block_groups(elements, ids, None, {"rule"}) == [["body", "listing", "bar", "title", "code"]]
-    assert block_groups(elements, ids, None, set()) == [["body", "listing", "rule", "bar", "title", "code"]]
+    assert block_groups(elements, ids, set(), {"rule"}) == [["body", "listing", "bar", "title", "code"]]
+    assert block_groups(elements, ids, set(), set()) == [["body", "listing", "rule", "bar", "title", "code"]]
     blocks = [("blk0", ["body", "listing", "bar", "title", "code"])]
     # (sent back last first: the block's group, then under it the panel it stands on)
     assert block_stacking(elements, ids, blocks, {}) == ["blk0", "under"]

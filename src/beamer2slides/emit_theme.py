@@ -23,6 +23,7 @@ from .emit_model import (
     JsonMap, ObjectMap, SetRun, align_of, box_of, json_number, maps_of, objects_of, point_of, run_of,
 )
 from .emit_pptx import THEME_VARIANTS, VARIANT, api_error
+from .emit_diagrams import block_extents, lies_on
 from .emit_text import text_box_requests
 from .gapi import HttpError, media_upload
 from .google_types import (
@@ -64,19 +65,33 @@ def title_element(slide: ObjectMap) -> int | None:
 
 def subtitle_element(slide: ObjectMap, title_idx: int) -> int | None:
     """On the title page, the biggest plain text box below the title (authors, institute,
-    date) goes into the TITLE layout's subtitle placeholder."""
+    date) goes into the TITLE layout's subtitle placeholder. Not a text sharing a block
+    (`emit_diagrams.block_extents`) with words other than the title (`with_other_words`): a
+    \\begin{block}{Contact} under Madrid's \\titlepage gave the subtitle to the block's
+    58-character body. A box of its own is the title page's (phnompenh's rounded box per field,
+    pureminimalistic's author under the title's bar); `block_groups` keeps it out of the block's
+    group, as it does the title: a placeholder is neither grouped nor restacked in a group."""
     if not slide.get("title_page"):
         return None
     els = maps_of(slide["elements"], "elements")
     title_bottom = box_of(els[title_idx]["bbox"], "bbox")[3]
     below: list[tuple[int, int]] = []
     for i, e in enumerate(els):
-        if e["kind"] != "text" or e["role"] != "body" or box_of(e["bbox"], "bbox")[1] <= title_bottom:
+        if e["kind"] != "text" or e["role"] != "body" or box_of(e["bbox"], "bbox")[1] <= title_bottom or \
+                with_other_words(els, i, title_idx):
             continue
         paras = objects_of(e["paragraphs"], "paragraphs")
         if not any(p["bullet"] for p in paras):
             below.append((sum(len(as_str(r["text"], "text")) for p in paras for r in objects_of(p["runs"], "runs")), i))
     return max(below)[1] if below else None
+
+
+def with_other_words(els: Sequence[JsonMap], i: int, title_idx: int) -> bool:
+    """Whether element `i` lies on a block (`emit_diagrams.lies_on`) that holds another text
+    besides it and the slide's title: the block's heading or other words."""
+    return any(lies_on(els[i], extent) and any(
+        j not in (i, title_idx) and e["kind"] == "text" and lies_on(e, extent) for j, e in enumerate(els))
+        for extent, _ in block_extents(els))
 
 
 def slide_layout(slide: ObjectMap) -> tuple[LayoutName, TitleKind | None]:

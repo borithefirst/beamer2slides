@@ -1046,6 +1046,9 @@ markers.
   `emit.HOLE_BREAK` writes it; every reader (deck_ir, `merge.collapse_holes`, compare, inverse,
   the fuzzers, `emit_widths.HOLE_BREAKS`) reads it, and an old ZWSP, as nothing.
 - Title placeholders exist before any other element: bring them to front after adding shapes.
+  A placeholder cannot be grouped, so neither title nor subtitle joins a block's group
+  (`block_groups`), and a text sharing a block with other words is no subtitle
+  (`emit_theme.with_other_words`); the offline replay flags both (`Emitted.placeholders`).
 - Layout pages reject `pageBackgroundFill.propertyState = INHERIT`. Imported layout/master
   placeholders hold "\n" per list level: updateTextStyle works on them, insertText is refused. A
   transparent PNG as a page background shows white under its alpha; layout pictures draw over any

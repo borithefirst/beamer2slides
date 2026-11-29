@@ -970,40 +970,52 @@ def _block(el: JsonMap) -> int | None:
     return value
 
 
-def block_groups(elements: Sequence[JsonMap], object_ids: Sequence[str], title_oid: str | None,
+def block_extents(elements: Sequence[JsonMap]) -> list[tuple[Box, list[int]]]:
+    """Per block (classify.blocks) of two panels or more, in the order of its first panel: its
+    extent and its panels' element indices. (A lone panel is not recognisably a block.)"""
+    blocks: dict[int, tuple[Box, list[int]]] = {}  # block -> its extent, its panels
+    for i, el in enumerate(elements):
+        block = _block(el)
+        if block is not None:
+            x0, y0, x1, y1 = box_of(el["bbox"], "bbox")
+            (bx0, by0, bx1, by1), panels = blocks.get(block, ((x0, y0, x1, y1), []))
+            blocks[block] = (min(bx0, x0), min(by0, y0), max(bx1, x1), max(by1, y1)), panels
+            panels.append(i)
+    return [(extent, panels) for extent, panels in blocks.values() if len(panels) >= 2]
+
+
+def lies_on(el: JsonMap, extent: Box) -> bool:
+    """Whether an element's middle lies within a block's extent (`block_extents`)."""
+    x0, y0, x1, y1 = extent
+    ex0, ey0, ex1, ey1 = box_of(el["bbox"], "bbox")
+    cx, cy = (ex0 + ex1) / 2, (ey0 + ey1) / 2
+    return x0 <= cx <= x1 and y0 <= cy <= y1
+
+
+def block_groups(elements: Sequence[JsonMap], object_ids: Sequence[str], placeholders: AbstractSet[str],
                  apart: AbstractSet[str]) -> list[list[str]]:
     """Object ids per block, in element order: its panel shapes (title bar and body, see
     classify.blocks), plus the text and pictures lying on them, and the shapes the PDF draws on
     them (a listing's framed panel in the block's body; not those in `apart`, the rules
     `rule_groups` holds). Element order is z-order, and children of a group cannot be restacked:
     a shape on the block left out of its group lay either under the block, or over the words on it
-    (a white listing panel over its code)."""
-    blocks: dict[int, tuple[Box, list[str], int]] = {}  # block -> its extent, its oids, its first element
-    for i, (el, oid) in enumerate(zip(elements, object_ids)):
-        block = _block(el)
-        if block is not None:
-            x0, y0, x1, y1 = box_of(el["bbox"], "bbox")
-            (bx0, by0, bx1, by1), members, first = blocks.get(block, ((x0, y0, x1, y1), [], i))
-            blocks[block] = (min(bx0, x0), min(by0, y0), max(bx1, x1), max(by1, y1)), members, first
-            members.append(oid)
+    (a white listing panel over its code). Nor can a layout placeholder be grouped
+    (`placeholders`, the slide's title and subtitle): Madrid's title page with a block under
+    \\titlepage grouped the subtitle placeholder into the block, and Slides threw out the batch."""
     out: list[list[str]] = []
-    for (x0, y0, x1, y1), panels, first in blocks.values():
-        if len(panels) < 2:
-            continue  # a lone panel is not recognisably a block
+    for extent, panels in block_extents(elements):
+        first = panels[0]
         members: list[str] = []
         for i, (el, oid) in enumerate(zip(elements, object_ids)):
-            if oid in panels:
+            if i in panels:
                 members.append(oid)
                 continue
             # Tables can't be grouped in Slides: a table in a block stays on its own. (A shape
             # drawn before the block's first panel lies under it: a shadow, a panel it stands on.)
             on = el["kind"] in ("text", "image") or (el["kind"] == "shape" and i > first and _block(el) is None
                                                      and oid not in apart)
-            if on and oid != title_oid and not el.get("anchor"):
-                ex0, ey0, ex1, ey1 = box_of(el["bbox"], "bbox")
-                cx, cy = (ex0 + ex1) / 2, (ey0 + ey1) / 2
-                if x0 <= cx <= x1 and y0 <= cy <= y1:
-                    members.append(oid)
+            if on and oid not in placeholders and not el.get("anchor") and lies_on(el, extent):
+                members.append(oid)
         out.append(members)
     return out
 
