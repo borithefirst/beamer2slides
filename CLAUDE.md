@@ -146,7 +146,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   by \labelsep, not a colon's space, `set_apart`; never a run-in heading wrapping back under itself);
   a description label too wide for its column (no tab) is in its list's box (`over_wide_label`); labels in a column
   wider than any of them, 2-8 em before texts in another look (acronym's list), two or more stacked
-  with no row a line already (a tabular's widest cell is), hang their texts (`join_label_column`),
+  \itemsep apart (`ITEM_STEP_EM`: a tabular's rows are a \baselineskip) with no other row of their
+  columns (a tabular's widest, one line or two under 2 em), hang their texts (`join_label_column`),
   and a line under an item's text is in its box.
   RTL (Hebrew/Arabic) is turned into logical order (`bidi.py`) and written `RIGHT_TO_LEFT` with
   mirrored alignment: a line is read whole (`classify.read_lines`, `bidi.logical_line`: the logical

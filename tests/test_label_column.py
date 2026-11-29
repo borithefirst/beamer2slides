@@ -160,3 +160,66 @@ def test_a_tables_middle_column_before_bold_words_hangs_nothing():
          (("done", 143.73, 122.2), ("late", 140.4, 135.81), ("done", 143.73, 149.36))]
     slide = classify_page(page(words, []), BODY)
     assert not any("\t" in p for ps in texts(slide) for p in ps)
+
+
+# Tabulars the author wrote (codereview6 lab, lab2): rows a \baselineskip (13.55 pt) apart, not a
+# list's \itemsep further. A p{2.2cm} schedule's widest label, 'Wednesday', ends 1.6 em before its
+# text - under the 2 em lines join at, yet a line of its own - and the other rows' labels 3 em
+# before theirs: the rows Monday and Tuesday hung their texts, 'Wednesday' stood bare.
+def schedule(rows: list[tuple[str, float, list[tuple[str, float]]]], first: float, pitch: float) -> list[Word]:
+    """Rows (label, label x1, [(word, width)]) of a p{2.2cm}l tabular: bold labels at 34.32, the
+    text at 108.64, `pitch` apart from baseline `first`."""
+    out: list[Word] = []
+    for k, (label, x1, words) in enumerate(rows):
+        base = first + k * pitch
+        out.append((label, 34.32, x1, base, "CMSSBX10", "#000000"))
+        x = 108.64
+        for word, width in words:
+            out.append((word, x, x + width, base, "CMSS10", "#000000"))
+            x += width + 3.64
+    return out
+
+
+MONDAY = ("Monday", 74.07, [("Introduction", 55.79), ("and", 16.5), ("setup", 24.22)])
+TUESDAY = ("Tuesday", 74.58, [("Linear", 27.62), ("models", 31.66)])
+WEDNESDAY = ("Wednesday", 90.27, [("Trees", 24.1), ("and", 16.5), ("forests", 29.34)])
+
+
+def cells(slide: ir.Slide) -> list[list[list[str]]]:
+    return [[["".join(r["text"] for r in c) for c in row] for row in e["cells"]]
+            for e in slide["elements"] if e["kind"] == "table"]
+
+
+def test_a_schedule_whose_widest_label_is_last_stays_a_table():
+    slide = classify_page(page(schedule([MONDAY, TUESDAY, WEDNESDAY], 114.75, 13.55), []), BODY)
+    assert cells(slide) == [[["Monday", "Introduction and setup"], ["Tuesday", "Linear models"],
+                             ["Wednesday", "Trees and forests"]]]
+
+
+def test_a_schedule_whose_widest_label_is_first_stays_a_table():
+    slide = classify_page(page(schedule([WEDNESDAY, MONDAY, TUESDAY], 114.75, 13.55), []), BODY)
+    assert cells(slide) == [[["Wednesday", "Trees and forests"], ["Monday", "Introduction and setup"],
+                             ["Tuesday", "Linear models"]]]
+
+
+def test_a_stretched_schedule_keeps_its_rows_apart_by_its_widest_row():
+    # \arraystretch 1.22: rows 16.53 pt apart, as far as a list's items - the 'Wednesday' row, its
+    # label and text two lines 1.6 em apart, still says the columns are a tabular's
+    slide = classify_page(page(schedule([MONDAY, TUESDAY, WEDNESDAY], 114.75, 16.53), []), BODY)
+    assert not any("\t" in p for ps in texts(slide) for p in ps)
+
+
+def test_a_key_value_tabular_stays_a_table():
+    # \begin{tabular}{@{}l@{\hspace{3em}}l@{}} with \color{blue} keys: every gap 3 em or more
+    words: list[Word] = []
+    for k, (key, x1, value) in enumerate([("Speed", 55.65, [("300", 16.36), ("km/h", 25.07)]),
+                                         ("Range", 56.55, [("500", 16.36), ("km", 13.98)]),
+                                         ("Weight", 60.8, [("1.2", 13.93), ("t", 3.94)])]):
+        base = 114.75 + 13.55 * k
+        words.append((key, 28.35, x1, base, "CMSS10", "#0000ff"))
+        x = 93.53
+        for word, width in value:
+            words.append((word, x, x + width, base, "CMSS10", "#000000"))
+            x += width + 3.64
+    slide = classify_page(page(words, []), BODY)
+    assert cells(slide) == [[["Speed", "300 km/h"], ["Range", "500 km"], ["Weight", "1.2 t"]]]

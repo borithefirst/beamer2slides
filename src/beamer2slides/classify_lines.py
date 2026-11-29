@@ -42,6 +42,11 @@ LABEL_REACH_EM = 2.0  # the words before a gap's left word are its line's within
 # lines: it keeps only the links its ink allows (`join_hanging`; a line pitch is 1.2 em or more)
 HANGING_ROWS_EM = 0.9
 LABEL_COLUMN_WORDS = 3  # a label in a column of its own (`join_label_column`): an acronym, a short term
+# A list's items stand \itemsep (and \parsep) further apart than its lines: beamer's description
+# 16.53 pt from item to item at 10.91 pt, 1.52 em, its wrapped lines 13.55 pt. A tabular's rows,
+# and lines broken by \\, stand one \baselineskip apart, 1.2-1.25 em at every LaTeX size
+# (13.55 pt in a p{2.2cm}l schedule, an l@{\hspace{3em}}l key/value table: codereview6 lab).
+ITEM_STEP_EM = 1.35
 # A trailing comment's opening, the words right of an aligned code column's spaces
 COMMENT_RE = re.compile(r"(#|//|--|%|;|/\*|\(\*|<!--)")
 DELIMITERS = set("|‖∣∥()[]{}⟨⟩⌊⌋⌈⌉")
@@ -398,13 +403,14 @@ class LinesMixin(GraphicsMixin):
         list, a description with a wide \\labelwidth): each label a line of its own, more than
         the 2 em build_lines joins at before its text (\\acro{SGD}'s 3.6 em, SVRG's 2.9 em), in a
         look its text lacks (bold structure colour on black). Two or more such labels starting
-        (or ending) together, their texts starting together, each item a line pitch or its own
-        wrapped lines (starting under its text) from the next, are a list: each label and its
-        text one line, the text after a tab. Read as lines apart, the labels were one text box
-        and the descriptions another, or three rows of a plain table whose wrapped 'gradient'
-        stayed a text box of its own (hunt academic-6). A tabular is no such column: its first
-        column ends 2\\tabcolsep after its widest cell, so one row of it is a line already - and
-        a row of label and text set as one line in the stack keeps every row apart."""
+        (or ending) together, their texts starting together, each item more than a line pitch
+        (`ITEM_STEP_EM`: the list's \\itemsep) under the last line of the one before, are a list:
+        each label and its text one line, the text after a tab. Read as lines apart, the labels
+        were one text box and the descriptions another, or three rows of a plain table whose
+        wrapped 'gradient' stayed a text box of its own (hunt academic-6). A tabular is no such
+        list: its rows stand a \\baselineskip apart, and a row of its columns that is no item -
+        its label and text one line, or two lines nearer than 2 em (a p{2.2cm} column's
+        'Wednesday' 1.6 em before 'Trees and forests') - keeps every row apart."""
         def look(s: Span) -> tuple[str, str]:
             return s.color, s.font
 
@@ -491,7 +497,7 @@ class LinesMixin(GraphicsMixin):
                 # (below the label too: a text set a little above its label is no next item)
                 bottom = max(base(label), base((wrapped_under(label, text) or [text])[-1]))
                 nxt = [p for p in pairs if id(p[0]) not in taken and same_column(first, p)
-                       and 0 < base(p[0]) - bottom <= 2.5 * em]
+                       and ITEM_STEP_EM * em <= base(p[0]) - bottom <= 2.5 * em]
                 if not nxt:
                     break
                 p = min(nxt, key=lambda p: base(p[0]))
@@ -506,9 +512,17 @@ class LinesMixin(GraphicsMixin):
             end_label, end = stack[-1]
             top = base(first[0]) - 2.5 * size[id(first[0])]
             low = base((wrapped_under(end_label, end) or [end])[-1]) + 2.5 * size[id(end)]
-            if any(id(l) not in mine and id(l) not in taken and abs(rect[id(l)].x0 - x0) <= 0.6
-                   and any(abs(s.rect.x0 - x_text) <= 0.6 for s in l.spans) for l in near(top, low)):
-                continue  # a label and its text one line: a tabular's widest row
+            def text_at(row: Line) -> bool:
+                """Words on `row`'s baseline start at the stack's text: in its own line, or in
+                another line beside it."""
+                em = size[id(row)]
+                return any(abs(s.rect.x0 - x_text) <= 0.6 for s in row.spans) or \
+                    any(l is not row and abs(rect[id(l)].x0 - x_text) <= 0.6
+                        for l in near(base(row) - 0.2 * em, base(row) + 0.2 * em))
+            x1 = rect[id(first[0])].x1
+            if any(id(l) not in mine and id(l) not in taken and (abs(rect[id(l)].x0 - x0) <= 0.6 or abs(rect[id(l)].x1 - x1) <= 0.6)
+                   and rect[id(l)].x0 < x_text - 0.6 and text_at(l) for l in near(top, low)):
+                continue  # a row of the columns that is no item: a tabular's widest
             for label, text in stack:
                 label.spans = sorted(label.spans + text.spans, key=lambda s: s.rect.x0)
                 label.tab = min(text.spans, key=lambda s: s.rect.x0)
