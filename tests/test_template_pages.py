@@ -6,7 +6,10 @@ pdflatex PDFs (the reproducers' geometry, trimmed to what matters):
   it, was baked (`build_lines`);
 - a frame number on a TikZ circle in the footline: the circle, a band ornament, was its figure
   region, and the number its label, left in the background on every frame (`inside_figure_share`);
-  it is the frame's footer counter (`frame_counter`, `promote_theme_text`)."""
+  it is the frame's footer counter (`frame_counter`, `promote_theme_text`);
+- a \\large frame title (1.096x the body) in a bar under a 3 pt progress bar, or in a TikZ bar
+  drawn from the text margin off the page's right edge: no title bar (`in_title_bar` asked for
+  one from the page's top left corner), and the title was body text (`across_top`)."""
 
 from collections.abc import Sequence
 
@@ -118,3 +121,59 @@ def test_a_number_in_the_footline_that_is_not_the_frames_is_no_counter():
 
 def texts_of(e: ir.Element) -> list[str]:
     return ["".join(r["text"] for r in p["runs"]) for p in e["paragraphs"]] if e["kind"] == "text" else []
+
+
+def roles(slide: ir.Slide) -> list[tuple[str, str]]:
+    return [(e["role"], t) for e in slide["elements"] if e["kind"] == "text" for t in texts_of(e)]
+
+
+def box(k: int, x0: float, y0: float, x1: float, y1: float, fill: str) -> RawDrawing:
+    return filled(k, [("re", [[x0, y0], [x1, y1]])], fill)
+
+
+GROUND = box(0, 0.0, 0.0, W, H, "#ffffff")
+NEXT_STEPS = body_line("We will run the trial in two more cities.".split(),
+                       [28.35, 46.83, 65.7, 84.31, 102.36, 124.08, 135.94, 155.82, 181.84],
+                       [43.18, 62.07, 80.68, 98.72, 120.45, 132.31, 152.19, 178.19, 207.86], 122.45, 130.98)
+
+
+def large(words: list[str], x0s: list[float], x1s: list[float], top: float, base: float) -> list[Word]:
+    return [(w, "CMSSBX10", 11.96, (x0, top, x1, top + 11.96), (x0, base), LEVEL) for w, x0, x1 in zip(words, x0s, x1s)]
+
+
+def test_a_title_bar_under_a_progress_bar_holds_the_frame_title():
+    # bar.tex: a 3 pt TikZ progress bar as the headline, the title's beamercolorbox under it
+    title = large(["Next", "steps"], [17.01, 47.8], [43.42, 75.52], 7.34, 16.69)
+    words = spans(title, "#ffffff", 0) + spans(NEXT_STEPS, "#000000", 2)
+    drawings = [GROUND, box(1, 0.0, 0.0, 362.84, 2.99, "#e6e6e6"), box(2, 0.0, 0.0, 241.89, 2.99, "#ff8000"),
+                box(3, 0.0, 2.99, W, 23.26, "#005959")]
+    slide = classify_page(numbered(1, "2", words, drawings), BODY)
+    assert ("title", "Next steps") in roles(slide)
+
+
+def test_a_title_bar_drawn_from_the_text_margin_holds_the_frame_title():
+    # t3_corp.tex: \\fill[corp] (0,0) rectangle (\\paperwidth,1.1cm) in a tikzpicture at the margin
+    title = [("Highlights", "LMSans10-Bold", 11.96, (47.1, 9.24, 102.17, 21.19), (47.1, 18.58), LEVEL)]
+    line = [(w, "LMSans10-Regular", BODY, (x0, 156.16, x1, 167.07), (x0, 164.69), LEVEL)
+            for w, x0, x1 in zip(["No", "safety", "incidents"], [50.16, 66.98, 96.87], [63.34, 93.23, 136.75])]
+    words = spans(title, "#ffffff", 0) + spans(line, "#242424", 1)
+    slide = classify_page(numbered(2, "3", words, [GROUND, box(1, 28.35, 0.0, 391.19, 31.18, "#c8102e")]), BODY)
+    assert ("title", "Highlights") in roles(slide)
+
+
+def test_a_block_title_at_the_top_of_an_untitled_frame_is_no_frame_title():
+    # (a block's title bar, \\large, from margin to margin: it reaches neither side of the page)
+    head = large(["Definition"], [32.0], [92.0], 12.0, 21.4)
+    words = spans(head, "#ffffff", 0) + spans(NEXT_STEPS, "#000000", 1)
+    slide = classify_page(numbered(1, "2", words, [GROUND, box(1, 28.35, 9.0, 334.48, 25.0, "#3333b3")]), BODY)
+    assert ("body", "Definition") in roles(slide)
+
+
+def test_a_bar_under_the_frame_title_holds_no_second_title():
+    # (a full-width bar under the title's: what it holds is no frame title, whatever its size)
+    title = large(["Next", "steps"], [17.01, 47.8], [43.42, 75.52], 6.0, 15.3)
+    second = large(["Plans"], [17.01], [50.0], 27.0, 36.4)
+    words = spans(title, "#ffffff", 0) + spans(second, "#ffffff", 2) + spans(NEXT_STEPS, "#000000", 3)
+    drawings = [GROUND, box(1, 0.0, 0.0, W, 22.0, "#005959"), box(2, 0.0, 23.0, W, 40.0, "#007a7a")]
+    slide = classify_page(numbered(1, "2", words, drawings), BODY)
+    assert ("title", "Next steps") in roles(slide) and ("title", "Plans") not in roles(slide)

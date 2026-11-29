@@ -58,6 +58,9 @@ LISTING_INDENT_EM = 8.0
 # A title in a bar is a size step above the body (`in_title_bar`): LaTeX's smallest step,
 # the 11pt class's \normalsize 10.95 to \large 12 pt, is 1.096x.
 TITLE_STEP = 1.05
+# A frame title's bar runs across the page, from one side to within this share of the page's
+# width of the other (`across_top`): a TikZ bar drawn from the text margin, 1 cm of a 12.8 cm page.
+TITLE_BAR_SLACK = 0.1
 # Beamer sets an item's label right-aligned in its \labelwidth: "10." spans 31.98..44.70 where
 # "9." spans 36.96..44.70 (a 12-item enumerate). Number labels ending this near each other
 # stand at one place (`numbers_flush`).
@@ -1117,9 +1120,21 @@ class ParagraphsMixin(LinesMixin):
         09_metropolis_fira and the hunt's metropolis talks was body text."""
         if par.size < TITLE_STEP * self.body or par.bullet:
             return False
-        bars = [p.bbox for p in self.panels if p.bbox.x0 <= 1 and p.bbox.y0 <= 1 and p.bbox.x1 >= self.W - 1
-                and p.bbox.y1 <= TITLE_BAND * self.H and p.bbox.contains_rect(par.rect, tol=0.5)]
+        bars = [p.bbox for p in self.panels if self.across_top(p.bbox) and p.bbox.contains_rect(par.rect, tol=0.5)]
         return any(all(o.size <= par.size for o in paragraphs if bar.contains(o.rect.cx, o.rect.cy)) for bar in bars)
+
+    def across_top(self, bar: Rect) -> bool:
+        """A bar a frame title may stand in: within `TITLE_BAND`, across the page (reaching one
+        side and within `TITLE_BAR_SLACK` of the other) and at its top, or under nothing with
+        words but the theme's. A 3 pt TikZ progress bar in the headline put the title's
+        beamercolorbox at y 2.99 ([0, 2.99, 362.83, 23.26]), and a TikZ title bar set at the text
+        margin ran from x 28.35 off the page's right edge ([28.35, 0, 391.19, 31.18], t3_corp):
+        their \\large titles, 1.096x the body, were body text (hunt templates-3). A block's title
+        bar reaches neither side; a subtitle's bar has the title over it."""
+        if bar.y1 > TITLE_BAND * self.H or not (bar.x0 <= 1 or bar.x1 >= self.W - 1) \
+                or bar.x0 > TITLE_BAR_SLACK * self.W or bar.x1 < (1 - TITLE_BAR_SLACK) * self.W:
+            return False
+        return bar.y0 <= 1 or not any(l.text.strip() and l.reason != "theme" and l.rect.cy < bar.y0 for l in self.all_lines)
 
     def joins_box(self, box: list[Paragraph], par: Paragraph, blockers: list[Paragraph]) -> bool:
         last = box[-1]
