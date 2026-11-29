@@ -11,7 +11,8 @@ r_ptable, trimmed to the table):
   a booktabs row opening on a \\textbullet entry keeps its other cells (`TableRows.chunks_of`).
 - A cell's \\sqrt{x}: the √ hangs from its origin 7.93 pt above its row, and was a row of its own,
   its bar a partial rule over no cell, dropped. It is √x on its row now (`cell_radicals`), and a
-  rule inside a table along no whole cell (an \\overline) keeps the table a picture.
+  rule inside a table along no whole cell (an \\overline) keeps the table a picture; an
+  arydshln dashed rule's dashes are one rule (`dashed_rules`), the table native.
 - A booktabs p{} cell's justified line loosened by an unbreakable \\texttt word: its spaces,
   9.68 pt in 8.97 pt type, cut it into five columns. It is one line of the cell now
   (`TableRows.loose_line`)."""
@@ -203,6 +204,32 @@ def test_an_overline_in_a_cell_keeps_the_table_a_picture():
     slide = page(math_rows(bar), BOOKTABS + [stroke(18, 157.82, 132.95, 163.86, 132.95, 0.44)], [])
     assert "table/table" not in kinds(slide)
 
+
+def dashes(k: int, x0: float, y: float, gap: float, n: int) -> list[RawDrawing]:
+    """arydshln's dashed rule from x0 at y: n dashes 3.98 pt long `gap` apart between a first
+    and a last cut to half."""
+    xs = [x0] + [x0 + 1.99 + gap + (3.98 + gap) * i for i in range(n + 1)]
+    return [stroke(k + i, x, y, x + (1.99 if i in (0, n + 1) else 3.98), y, 0.4) for i, x in enumerate(xs)]
+
+
+def test_dashed_rules_of_a_table_are_its_rules():
+    # review 2's cmid.tex frame 3: `lcc` between \hline, an \hdashline under the head and a
+    # \cdashline{2-3} under 'Base': 4 pt dashes 4.6 pt apart (each dash a rule along no whole
+    # cell, the table was a picture)
+    words = [sans("Model", 34.32, 62.7, 106.15, 114.67), sans("Acc", 75.87, 92.82, 106.15, 114.67),
+             sans("F1", 109.85, 121.51, 106.15, 114.67), sans("Base", 34.32, 55.85, 120.09, 128.62),
+             sans("0.81", 74.65, 94.04, 120.09, 128.62), sans("0.77", 106.0, 125.38, 120.09, 128.62),
+             sans("Ours", 34.32, 55.88, 133.64, 142.17), sans("0.93", 74.65, 94.04, 133.64, 142.17),
+             sans("0.90", 106.0, 125.38, 133.64, 142.17)]
+    rules = [stroke(0, 28.35, 104.99, 131.39, 104.99, 0.4), stroke(1, 28.35, 146.43, 131.39, 146.43, 0.4)]
+    rules += dashes(2, 28.35, 118.94, 4.6, 11)  # (28.35 to 131.39)
+    rules += dashes(len(rules), 68.7, 132.88, 4.97, 6)  # (68.7 to 131.39)
+    slide = page(words, rules, [])
+    assert kinds(slide) == ["table/table"]
+    assert cells(slide) == [["Model", "Acc", "F1"], ["Base", "0.81", "0.77"], ["Ours", "0.93", "0.90"]]
+    t = table(slide)
+    assert sorted(r["y"] for r in t["rules"]) == [104.99, 118.94, 146.43]  # (the \hdashline: solid)
+    assert [(b["row"], b["col"], b["position"]) for b in t.get("borders", [])] == [(2, 1, "TOP"), (2, 2, "TOP")]
 
 def incident(loose: list[tuple[str, float, float]]) -> list[Word]:
     """r_ptable's `@{}lp{0.5\\textwidth}l@{}` booktabs table, the second row's summary `loose`

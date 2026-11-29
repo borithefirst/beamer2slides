@@ -12,7 +12,7 @@ from .classify_text import (BULLET_GLYPHS, FRACTION_SLASH, cell_runs, family_of,
                             span_runs, with_text)
 from .fonts import font_info
 from .ir import Align, Border, Column, DiagramElement, ImageElement, Merge, Run, TableElement, element_json
-from .raw_types import RawSpan
+from .raw_types import RawColor, RawSpan
 from .typing_compat import assert_never
 
 Chunk = tuple[int, int, list[Span]]
@@ -370,6 +370,7 @@ class TablesMixin(PageState):
                 fills.append(Fill(rect=r, color=shade))  # \rowcolor, \cellcolor
             else:
                 return None
+        horizontal = dashed_rules(horizontal)
         if vertical or grid:
             frame = union_all([frame] + [v.rect for v in vertical + (horizontal if grid else [])])
         return Ruling(reach=c, frame=frame, horizontal=horizontal, vertical=vertical, fills=fills, balls=images)
@@ -580,6 +581,8 @@ ROW_RULE_HEIGHT_EM = 0.6
 # How far a loose line's word spaces may differ (TableRows.loose_line): TeX stretches every space
 # of a justified line alike (engtalk-8: 9.67-9.68 pt; PDF coordinates come rounded to 0.01 pt).
 LOOSE_GAP_PT = 0.3
+DASH_TOLERANCE = 0.05  # pt two dashes' lengths, or two gaps between them, may differ by (raw.json's 0.01 pt rounding)
+DASH_MAX_PT = 6.0  # the longest dash of a dashed rule (\dashuline 0.3 em: 3.25 pt at 10.91 pt; arydshln's 4 pt)
 
 LISTING_NUMBER = re.compile(r"\d{1,3}:")
 
@@ -1053,6 +1056,39 @@ def cell_fractions(rules: list[Rule], spans: list[Span], size: float) -> list[Fr
         if full and all(abs((a + b) / 2 - bar.cx) <= 0.05 * bar.w + 1 for a, b in sides):
             out.append((bar, above, below))
     return out
+
+
+def dashed_rules(horizontal: list[Rule]) -> list[Rule]:
+    """horizontal with each dashed rule's dashes one rule from its first dash to its last:
+    arydshln's \\hdashline and \\cdashline{2-3} (4 pt dashes 4.6 pt apart, the first and
+    last cut to half). Each dash alone was a rule along no whole cell, which keeps a table a
+    picture (`table_borders`: an \\overline); joined, the rule is a row rule or its cells'
+    borders, drawn solid (a border says no dash). Dashes: three pieces or more at one height,
+    colour and weight, none longer than DASH_MAX_PT, the inner ones of one length and the ends
+    no longer, one gap between each two, over 1 pt and at most 1.5 lengths."""
+    joined: dict[int, Rule] = {}  # (by id of the first dash: the rule takes its place)
+    dashed: set[int] = set()
+    rows: dict[tuple[float, RawColor, float], list[Rule]] = {}
+    for h in horizontal:
+        rows.setdefault((round(h.rect.cy, 1), h.color, h.weight), []).append(h)
+    for row in rows.values():
+        chains: list[list[Rule]] = []
+        for h in sorted(row, key=lambda h: h.rect.x0):
+            chain = chains[-1] if chains else None
+            a = chain[-1] if chain else None
+            gap = h.rect.x0 - a.rect.x1 if a else 0.0
+            if chain and a and max(a.rect.w, h.rect.w) <= DASH_MAX_PT and 1 < gap <= 1.5 * max(a.rect.w, h.rect.w) and (
+                    len(chain) < 2 or abs(gap - (chain[1].rect.x0 - chain[0].rect.x1)) <= DASH_TOLERANCE):
+                chain.append(h)
+            else:
+                chains.append([h])
+        for chain in chains:
+            inner = [h.rect.w for h in chain[1:-1]]
+            if len(chain) >= 3 and max(inner) - min(inner) <= DASH_TOLERANCE and \
+                    max(chain[0].rect.w, chain[-1].rect.w) <= max(inner) + DASH_TOLERANCE:
+                joined[id(chain[0])] = replace(chain[0], rect=union_all(h.rect for h in chain))
+                dashed |= {id(h) for h in chain[1:]}
+    return [joined.get(id(h), h) for h in horizontal if id(h) not in dashed]
 
 
 @dataclass(frozen=True, kw_only=True)

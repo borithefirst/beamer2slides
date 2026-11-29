@@ -14,15 +14,13 @@ from .classify_model import (
 )
 from .classify_shapes import HEAD_ORDER, head_shape
 from .classify_state import BareFrame, Frame, Panel, PathKey, Rule
-from .classify_tables import TablesMixin, framed_listing
+from .classify_tables import DASH_MAX_PT, DASH_TOLERANCE, TablesMixin, framed_listing
 from .fonts import font_info
 from .ir import Element, ShapeElement, ShapeKind
 from .raw_types import RawColor, RawDrawing, RawPage, RawSpan
 
 FRAME_RULE_PT = 1.5  # a filled box this thin is a rule (\fcolorbox's \fboxrule, a tcolorbox's frame)
 FRAME_REACH = 1.5    # how far a frame's rule may lie from the edge of the box it frames
-DASH_TOLERANCE = 0.05  # pt two dashes' lengths, or two gaps between them, may differ by (raw.json's 0.01 pt rounding)
-DASH_MAX_PT = 6.0  # the longest piece of a dashed underline (\dashuline 0.3 em: 3.25 pt at 10.91 pt)
 DECOR_SHORT = 0.12 # em a decoration ends before its span's end for its trailing punctuation to be left out
 PAGE_FRAME_INSET = 0.075  # of the page's width and height: how far in from each edge a border framing the page lies
 UNDER_RULE_EM = 1.05  # em below a short rule a baseline set under it lies within (`underscores`); the next line lies further
