@@ -1085,6 +1085,11 @@ class GraphicsMixin(TablesMixin):
                                       and im["bbox"][0] >= bx0 - 2 and im["bbox"][2] <= bx1 + 2]
                     k += 1
                     break
+        # Another block's shadow is no panel a shadow could fall onto: the soft-masked black
+        # rectangle of the left of two blocks side by side (Madrid's columns) reaches 4.7 pt
+        # under the right block's body, which then got no shadow and kept its black rectangle
+        # (and its title's strip) in the background under the native panels.
+        masked = {d["id"] for d in self.raw["drawings"] if d["soft_mask"]}
         for el in shapes:
             if el.get("block") is not None and "title_bar" not in el:
                 continue  # title bars: the body carries the block's shadow
@@ -1101,7 +1106,7 @@ class GraphicsMixin(TablesMixin):
             below = [r.y1 - y1 for r in pieces if r.y1 > y1 + 2]
             under = Rect(x0 + 2, y1 + 0.5, x1 + 2, y1 + 3)  # a shadow never falls onto another panel
             if right and below and all(r.x0 >= x0 - 1.5 and r.y0 >= y0 - 1.5 for r in pieces) \
-                    and not any(o is not el and Rect.of(o["bbox"]).intersects(under)
+                    and not any(o is not el and o.get("drawing") not in masked and Rect.of(o["bbox"]).intersects(under)
                                 and not outer.contains_rect(Rect.of(o["bbox"]), tol=0.5)  # the shadow's own black geometry
                                 for o in shapes):
                 # Image boxes are rounded outwards to whole points: 4.07 ... 4.51 for a 4 pt shadow.

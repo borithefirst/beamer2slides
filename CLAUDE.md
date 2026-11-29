@@ -237,7 +237,7 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   words it only grazes; a stroked arrow head reaches its mitred point (`miter_reach`); ulem chains
   are underlines, and a lone hairline under words stays in the background; overlapped pieces are
   one symbol (`compose_symbols`); an accent over a Greek letter is a hole (`accent_beside`);
-  adjacent holes are one; icons are never formulas; a bulleted or labelled line is no display
+  adjacent holes are one, and a cluster of holes' pieces (two `\item[\faTimes]` labels) no figure; icons are never formulas; a bulleted or labelled line is no display
   however mathy (`math_kind`: `\item $n = 10$`, "2: while lo ≤ hi do"); an item's formula wrapped alone is the item's
   (`wrapped_formula`) but its own paragraph (`wrapped_formulas_apart`), one hole when it has no
   prose and holds symbols Slides was never measured on (`unmeasured_symbols`; an operator
@@ -336,7 +336,7 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   its line (`HEAD_ORDER`), at its end, mirrored about its axis and pointing (`head_on`,
   `classify_shapes.head_shape`, up to `HEAD_SIZE`; `arrow_shaft` too); ->>'s second head is
   dropped (`stacked`), a |-| bar is a short line (`bar_at_end`; `tests/test_grown_heads.py`).
-- `shape`: opaque panels such as beamer blocks (title bar + body built to survive resizing).
+- `shape`: opaque panels such as beamer blocks (title bar + body built to survive resizing; a neighbour block's soft-masked shadow is no panel its shadow would fall onto, `blocks`).
   Frames (`frame_of`): a fully framed box (`\fcolorbox`, tcolorbox, `frame=single`) is a panel
   with an outline, a partial or bare frame rule shapes (`rule_frames`; the only two rules of an
   extent around code starting where they do are frame=lines/tb, `lines_frames`, `framed_listing`,

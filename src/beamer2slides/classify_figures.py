@@ -394,8 +394,12 @@ class FiguresMixin(ParagraphsMixin):
                 continue  # navigation dots and ornaments in the header/footer band
             if not any(r.intersects(c.expand(0.1)) for r in regions):
                 continue  # only stray rotated text, no graphics
-            if any(h.expand(0.5).contains_rect(c, tol=0.5) for h in self.hole_boxes):
-                continue  # the graphic of a hole (a frame around words): in that picture already
+            if all(any(h.expand(0.5).contains_rect(r, tol=0.5) for h in self.hole_boxes)
+                   for r in rects if c.contains_rect(r, tol=0.01)):
+                # the graphic of a hole (a frame around words), or of several (two \faTimes item
+                # labels 5.6 pt apart, under 0.8 em): in those pictures already, not one more
+                # picture painting both again
+                continue
             over_text = any(t.intersects(c) and not grazed(e, t, c) for e, t in zip(text_elements, text_rects))
             read = None if over_text or not self.fill_grid(c) else self.table_from(c, label_spans, text_rects, len(out))
             if read:
