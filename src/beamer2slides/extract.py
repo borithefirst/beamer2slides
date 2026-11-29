@@ -2212,7 +2212,13 @@ def document_furniture(pages: Sequence[tuple[str, Sequence[ViewSpan], float]]) -
     again by \\againframe has labels of its own, and its items drawn on labels 2, 3 and 5 of 7
     were no frame's words, so its \\item<2-> steps showed no step (codereview12-2c, again.tex:
     2 pages too many with symbols off). Furniture is drawn under the frames' own titles: a
-    sidebar under every one, a DRAFT stamp beside them."""
+    sidebar under every one, a DRAFT stamp beside them. A heading drawn on most labels is no
+    frame's, though: with every frame untitled, PaloAlto's and Berkeley's top quarter holds the
+    sidebar's own title alone, one heading under each of its spans, so the sidebar was nobody's
+    furniture, "Scheduling at the Edge" every page's title and its words every page's own, and a
+    [noframenumbering] "Thanks!" dropped the "Questions?" frame before it as its step
+    (codereview13-1, notitle2.tex: 4 of 5 pages). What is drawn on most labels (more than half)
+    under nothing else is furniture; a repeated frame's items, on 3 of 7 (or 6), still are not."""
     labels: dict[SpanPlace, set[str]] = {}
     headings: dict[SpanPlace, set[frozenset[SpanPlace]]] = {}
     for label, spans, height in pages:
@@ -2223,8 +2229,9 @@ def document_furniture(pages: Sequence[tuple[str, Sequence[ViewSpan], float]]) -
                 labels.setdefault(place, set()).add(label)
                 headings.setdefault(place, set()).add(band - {place})
     count = len({label for label, _, _ in pages})
-    places = frozenset(place for place, on in labels.items()
-                       if len(on) >= FURNITURE_LABELS and len(headings[place]) > 1)
+    most = frozenset(place for place, on in labels.items() if 2 * len(on) > count)
+    places = frozenset(place for place, on in labels.items() if len(on) >= FURNITURE_LABELS and (
+        len(headings[place]) > 1 or place in most and all(heading <= most for heading in headings[place])))
     return Furniture(places=places, common=frozenset(place for place in places if 2 * len(labels[place]) >= count))
 
 

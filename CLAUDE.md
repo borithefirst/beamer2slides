@@ -112,7 +112,8 @@ decorations) is a picture, or baked into a per-slide background picture.
   that number, `alone_in_number`: uncounted backups, judged by their body words alone, an \only
   swap of the whole body two slides; the symbols are footer links, never a headline's mini frames,
   a row of more than four never going back; spans at one place on pages of 3 labels under more than
-  one heading are furniture (\againframe's items are not), no frame's words, nor turned ones the
+  one heading, or on most labels under nothing else (an untitled deck's sidebar), are
+  furniture (\againframe's items are not), no frame's words, nor turned ones the
   next page repeats, `document_furniture`; a title is level text off half the labels' furniture,
   `step_view`, and two pages bear one only if they show the same with it too, `same_title`
   (an outline titled on half the labels is not the untitled frame before it); uncounted pages whose pictures - images by

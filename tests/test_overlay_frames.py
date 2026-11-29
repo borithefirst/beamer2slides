@@ -442,6 +442,32 @@ def test_a_frame_shown_again_is_no_furniture():
         [0, 2, 3, 4, 5, 6]
 
 
+def test_a_sidebar_over_untitled_frames_is_furniture():
+    """codereview13-1 (notitle2.tex, PaloAlto and Berkeley, symbols off): with no frame titled,
+    the top quarter held the sidebar's own title alone, one heading under each of its spans, so
+    the sidebar was no furniture: "Scheduling at the Edge" was every page's title, its words every
+    page's own, and the [noframenumbering] "Thanks!" dropped "Questions?" as its step. Furniture
+    is drawn under more than one heading only where frames have headings of their own."""
+    frames = [("1", "", "Scheduling at the Edge|Alice Author"), ("2", "", "Latency matters for users of mobile apps."),
+              ("3", "", "We fit a queueing model to the traces."), ("4", "", ""), ("4", "", "")]
+    pages = deck(frames, Sidebar())
+    pages[3].words("Questions?", 110.0, 145.0, 24.88)
+    pages[4].words("Thanks!", 125.0, 145.0, 24.88)
+    assert kept(pages) == [0, 1, 2, 3, 4]
+    # a \pause in the untitled last frame is still a step of it
+    pages = deck(frames, Sidebar())
+    pages[3].words("Questions?", 110.0, 145.0, 24.88)
+    pages[4].words("Questions?", 110.0, 145.0, 24.88)
+    pages[4].words("Thanks!", 125.0, 180.0, 24.88)
+    assert kept(pages) == [0, 1, 2, 4]
+    # an untitled frame shown again (labels 2, 3 and 5 of 6) under the sidebar alone is still none
+    items = ["Latency drops by half", "Energy drops by a third", "Cost stays the same"]
+    again = [("1", "", "Scheduling at the Edge")] + [("2", "", "|".join(items[:k])) for k in (1, 2, 3)] \
+        + [("3", "", "|".join(items[:2])), ("4", "", "The details are in the paper."),
+           ("5", "", "|".join(items)), ("6", "", "We placed tasks at the edge.")]
+    assert kept(deck(again, Sidebar())) == [0, 3, 4, 5, 6, 7]
+
+
 def noted(pages: list[Slide], notes: dict[int, str]) -> list[str | None]:
     """The speaker notes of the pages `select_overlays` keeps, `notes` on the pages."""
     raws = [p.raw() for p in pages]
