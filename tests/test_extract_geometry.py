@@ -1,5 +1,6 @@
 """Where extract puts a glyph and how big it says it is, when the PDF's own numbers mislead: a
-Type 3 font whose size is no em (Ghostscript's CMMI at 0.12 Tf). Synthetic characters, no PDF."""
+Type 3 font whose size is no em (Ghostscript's CMMI at 0.12 Tf), OT1's low quotes drawn as a
+lowered ” or ’. Synthetic characters, no PDF."""
 
 from beamer2slides import extract
 from beamer2slides.pdf import Char, char_box
@@ -55,3 +56,28 @@ def test_a_false_em_font_is_scaled_as_one_font() -> None:
              char("k", x=140.0, y=170.0, size=0.06, advance=2.6, font_id=10, ascent=1.0, descent=0.0)]
     read, _ = extract.page_chars(Page(chars, {}))
     assert [round(ch.size, 2) for ch in read] == [8.0, 8.0, 8.0, 4.0]
+
+
+def test_an_ot1_lowered_quote_is_a_low_quote_on_its_words_baseline() -> None:
+    """babel's ngerman \\glqq in OT1 (multilingual m_de_q.pdf, CMSS10 at 10.91): Er sagte „Hallo,
+    the ” drawn 0.61 em down in a box of its own and kerned -0.04 em into its word, which took its
+    origin and split from its line ('Er sagte' then '... Hause. ”Hallo')."""
+    def cmss(c: str, x: float, y: float, advance: float) -> Char:
+        return char(c, x=x, y=y, size=10.91, advance=advance, font_id=1, ascent=0.75, descent=-0.25)
+    chars = [cmss("e", 82.84, 115.88, 4.84), cmss("”", 91.35, 122.55, 5.45), cmss("H", 96.36, 115.88, 7.72),
+             cmss("a", 104.09, 115.88, 5.24)]
+    read, _ = extract.page_chars(Page(chars, {}))
+    quote = read[1]
+    assert (quote.c, quote.origin) == ("„", (91.35, 115.88))
+    spans = extract.spans(Page(read, {}), Shown(), False, read, {})
+    assert [(s.text, s.origin[1]) for s in spans] == [("e", 115.88), ("„Ha", 115.88)]
+
+
+def test_a_closing_quote_on_its_baseline_stays_one() -> None:
+    """“Welt” closes on its words' baseline, and a ” before a subscript-sized glyph is no low quote."""
+    def cmss(c: str, x: float, y: float, size: float) -> Char:
+        return char(c, x=x, y=y, size=size, advance=0.5 * size, font_id=1, ascent=0.75, descent=-0.25)
+    chars = [cmss("t", 141.05, 115.88, 10.91), cmss("”", 144.99, 115.88, 10.91), cmss("u", 154.07, 115.88, 10.91),
+             cmss("”", 200.0, 122.55, 10.91), cmss("2", 205.45, 115.88, 7.97)]
+    read, _ = extract.page_chars(Page(chars, {}))
+    assert [ch.c for ch in read] == ["t", "”", "u", "”", "2"]

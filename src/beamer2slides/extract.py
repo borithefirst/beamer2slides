@@ -1441,14 +1441,44 @@ def _em_sizes(chars: list[Char]) -> list[Char]:
     return out
 
 
+# OT1 has no low quotes: babel's \quotedblbase (ngerman's „, \glqq) and \quotesinglbase draw
+# ” and ’ lowered in a box of their own, kerned -0.04 em into the word they open. The lowered ”
+# (0.61 em under its words: 122.55 against 115.88 in CMSS10 at 10.91, ML m_de_q.pdf) joined its
+# word, whose span took its origin: the line split there and its pieces scrambled ('Er sagte' then
+# 'Welt“ und ging nach Hause. ”Hallo'). Such a mark - ” or ’ whose next glyph, of its size, starts
+# within LOW_QUOTE_GAP of its advance on a baseline LOW_QUOTE_DROP above it - is the low quote it
+# draws, on that baseline. T1 has „ itself; a ” a word follows on its own baseline is no low one.
+LOW_QUOTES = {"”": "„", "’": "‚"}
+LOW_QUOTE_DROP = (0.4, 0.8)    # em under the next glyph's baseline
+LOW_QUOTE_GAP = 0.15           # em either way of touching
+
+
+def _low_quotes(chars: list[Char]) -> list[Char]:
+    """The characters with each ” or ’ drawn as an OT1 low quote read as „ or ‚ on the baseline
+    of the word it opens (LOW_QUOTES)."""
+    out = list(chars)
+    for k, ch in enumerate(chars[:-1]):
+        nxt = chars[k + 1]
+        if ch.c not in LOW_QUOTES or ch.synthetic or nxt.synthetic or ch.dir != (1.0, 0.0) or nxt.dir != ch.dir \
+                or ch.size <= 0 or abs(nxt.size - ch.size) > 0.01 * ch.size:
+            continue
+        gap = (nxt.origin[0] - ch.origin[0] - ch.advance) / ch.size
+        drop = (ch.origin[1] - nxt.origin[1]) / ch.size
+        if abs(gap) <= LOW_QUOTE_GAP and LOW_QUOTE_DROP[0] <= drop <= LOW_QUOTE_DROP[1]:
+            x, y = ch.origin[0], nxt.origin[1]
+            out[k] = dataclasses.replace(ch, c=LOW_QUOTES[ch.c], origin=(x, y), box=char_box(
+                x, y, 1.0, 0.0, ch.advance, ch.size, ch.ascent, ch.descent))
+    return out
+
+
 def page_chars(page: Page) -> tuple[list[Char], set[int]]:
     """The page's characters, those in bitmap TeX fonts (Type 3: pdflatex without cm-super) read
     as their encoding says and named for their TeX font (`type3`), right-to-left lines as the page
     draws them (`bidi.visual_chars`), and the font ids read as TeX fonts; a character whose size
-    is no em of its font at its em (`_em_sizes`)."""
+    is no em of its font at its em (`_em_sizes`), OT1's lowered ” and ’ as „ and ‚ (`_low_quotes`)."""
     chars = page.chars()
     found = type3.page_fonts(chars)
-    return bidi.visual_chars(_em_sizes(type3.decode(chars, found) if found else chars)), set(found)
+    return bidi.visual_chars(_low_quotes(_em_sizes(type3.decode(chars, found) if found else chars))), set(found)
 
 
 class Reading:
