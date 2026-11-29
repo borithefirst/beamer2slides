@@ -954,9 +954,20 @@ class GraphicsMixin(TablesMixin):
         return tuple(min(on, key=lambda d: d.w * d.h).as_list()) if on else None
 
     def on_edge_artwork(self, r: Rect) -> bool:
+        """The rect's centre is on theme artwork along an edge: a sidebar, a header or footer band,
+        a corner box, a panel touching an edge. Not on artwork the frame's text area lies on
+        (`text_ground`)."""
         edge_panels = [p.bbox for p in self.panels
                        if p.bbox.x0 <= 1 or p.bbox.y0 <= 1 or p.bbox.x1 >= self.W - 1 or p.bbox.y1 >= self.H - 1]
-        return any(d.contains(r.cx, r.cy) for d in self.decorations + edge_panels)
+        return any(d.contains(r.cx, r.cy) and not self.text_ground(d) for d in self.decorations + edge_panels)
+
+    def text_ground(self, d: Rect) -> bool:
+        """Artwork under the frame's text area, not along its edge: over half the page and under
+        its middle. A 4:3 \\usebackgroundtemplate picture on a 16:9 page (340 x 255 pt of 454 x
+        255, 75%) touches three edges and is no page ground (`PAGE_GROUND`), and every line on it
+        under 0.78 of the body size (a \\scriptsize source line) was baked into the background as
+        theme text (variations-6). Sidebars and header and footer bands hold neither."""
+        return d.w * d.h > 0.5 * self.W * self.H and d.contains(0.5 * self.W, 0.5 * self.H)
 
     def panel_of(self, r: Rect) -> int | None:
         """Innermost panel containing the rect's centre. A translucent fill is a highlight laid

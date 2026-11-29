@@ -424,7 +424,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   edge lines within `PAGE_FRAME_INSET` of every edge, `classify_graphics.page_frame`) is taken
   out of the page classify reads, as its ground is (as a graphic every line became a figure
   label); a picture covering the page (`render.PAGE_GROUND`: \usebackgroundtemplate, a shaded canvas)
-  is its ground, no decoration (each small line on it was theme text). A layout gets no decoration cut out over more than `render.DECORATION_HOLES` of the
+  is its ground, no decoration (each small line on it was theme text); one over half the page and under
+  its middle (a 4:3 picture on 16:9) holds no theme text either (`text_ground`). A layout gets no decoration cut out over more than `render.DECORATION_HOLES` of the
   page where most of its backgrounds show decoration (slide content, etched into new slides).
 - Everything else (display math, theme decoration) stays in the background picture.
 

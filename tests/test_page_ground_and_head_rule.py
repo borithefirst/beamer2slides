@@ -74,6 +74,40 @@ def test_small_words_on_a_sidebar_picture_are_still_theme():
     assert {"p0s14", "p0s15"} <= held
 
 
+# v6_bg43.pdf (16:9, 453.54 x 255.12 pt): \usebackgroundtemplate{\includegraphics[height=
+# \paperheight,keepaspectratio]{bg43.png}}, a 4:3 picture 340.19 pt wide, under "Results", one
+# line of body and {\scriptsize Source: internal measurements, 2026.}
+WIDE = (453.54, 255.12)
+WIDE_FRAME = spans([("Results", 8.5, 50.1, 9.8, 21.1)], 14.346, 0) + \
+    spans([("Latency", 28.4, 63.8, 86.2, 94.7), ("drops", 67.4, 92.0, 86.2, 94.7), ("by", 95.7, 106.0, 86.2, 94.7),
+           ("30%", 109.6, 129.6, 86.2, 94.7), ("on", 133.3, 144.4, 86.2, 94.7), ("every", 148.0, 171.5, 86.2, 94.7),
+           ("cluster", 175.1, 204.8, 86.2, 94.7), ("we", 208.5, 220.5, 86.2, 94.7),
+           ("tried.", 224.1, 247.9, 86.2, 94.7)], BODY, 1) + \
+    spans([("Source:", 28.4, 54.4, 156.3, 162.6), ("internal", 58.2, 84.7, 156.3, 162.6),
+           ("measurements,", 87.5, 139.8, 156.3, 162.6), ("2026.", 142.7, 161.9, 156.3, 162.6)], 7.97, 10)
+
+
+def wide_page(words: list[RawSpan], images: list[RawImage]) -> RawPage:
+    return {"index": 0, "label": "1", "size": list(WIDE), "spans": words, "images": images, "drawings": [],
+            "links": [], "frame_label": None}
+
+
+def test_small_words_on_a_background_picture_short_of_the_page_stay_text():
+    """A 4:3 background picture on a 16:9 page covers 75% of it (no page ground, PAGE_GROUND
+    0.95) and touches three edges, or two centred (l1.pdf): a decoration, and the \\scriptsize
+    source line on it was theme text baked into the background."""
+    w, h = WIDE
+    for box in ([0.0, -0.03, 340.19, h], [56.68, -0.03, 396.86, h]):
+        slide = classify_page(wide_page(list(WIDE_FRAME), [image(0, box)]), BODY)
+        assert slide["left_in_background"] == [], box
+        assert "Source: internal measurements, 2026." in texts(slide)
+    # a footer band picture across the bottom (1.5 cm), small words on it: theme as before
+    note = spans([("Draft", 380.0, 400.0, 236.0, 242.0), ("v2", 403.0, 412.0, 236.0, 242.0)], 6.0, 14)
+    slide = classify_page(wide_page(list(WIDE_FRAME) + note, [image(0, [0.0, h - 42.52, w, h])]), BODY)
+    held = {sid for b in slide["left_in_background"] if b["reason"] == "theme" for sid in b["spans"]}
+    assert {"p0s14", "p0s15"} <= held
+
+
 # r_tab2.pdf page 2: \begin{tabular}{lrr} Method & Latency & Cost\\\hline Baseline & 17 ms & 1.0\\
 # Ours & 12 ms & 0.8 \end{tabular}, centred
 HEAD = [("Method", 122.84, 158.19, 106.07, 114.59), ("Latency", 172.02, 207.44, 106.07, 114.59),
