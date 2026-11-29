@@ -42,7 +42,7 @@ import numpy as np
 from .arrays import Floats, Ints, Mask, Pixels, RGB
 from . import render
 from .classify import classify
-from .ir import deck_json
+from .ir import INLINE_PICTURE, deck_json
 from .emit import BULLET_SHAPES, SLIDE_W, FontMapper, fit_holes, merge_blocks, slide_holes
 from .extract import Reading, extract, extract_read, select_overlays
 from .ir_types import (At, Box, DiagramElement, FallbackImage, Fields, HoleRun, NumberBullet, Paragraph,
@@ -784,7 +784,7 @@ def junk_characters(text: str) -> list[str]:
     bad: list[str] = []
     for i, ch in enumerate(text):
         o = ord(ch)
-        if 0xE000 <= o <= 0xF8FF or o >= 0xF0000 or ch == "�" or ch in PICTURE_FONT_GLYPHS:
+        if 0xE000 <= o <= 0xF8FF or o >= 0xF0000 or ch in ("�", INLINE_PICTURE) or ch in PICTURE_FONT_GLYPHS:
             bad.append(ch)
         elif unicodedata.category(ch) in ("Cc", "Cs", "Co", "Cn") and ch not in "\t\n\x0b":
             bad.append(ch)

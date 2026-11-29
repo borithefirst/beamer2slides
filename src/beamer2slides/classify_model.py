@@ -217,6 +217,18 @@ def new_span(*, id: str, text: str, font: str, size: float, color: str, rect: Re
                 drawn=drawn, decor_to=None, pad_left=False, pad_right=False, visual=visual, reading=None, grid=None)
 
 
+# The text of the span an inline \includegraphics stands in for on its line (`join_inline_pictures`;
+# no word, and no character a run may hold, `ir.INLINE_PICTURE`). A text box makes it a hole, a
+# table cell a hole under the image (`classify_tables.icon_cell`); a diagram's label has no hole,
+# and its diagram stays a picture (`diagram_from`).
+INLINE_PICTURE = ir.INLINE_PICTURE
+
+
+def stand_in(s: Span) -> bool:
+    """`s` is an inline picture's stand-in (`INLINE_PICTURE`), not a word."""
+    return s.drawn and s.text == INLINE_PICTURE
+
+
 def column_x0(span: Span) -> float:
     """Where a code span's first column starts: its grid's when it has one, else its own left edge
     (a monospaced face's glyphs fill their columns)."""

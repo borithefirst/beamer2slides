@@ -7,7 +7,7 @@ from dataclasses import replace
 
 from . import bidi
 from .classify_graphics import GraphicsMixin
-from .classify_model import Line, PageLink, Rect, Span, extension_font, new_line, new_span
+from .classify_model import INLINE_PICTURE, Line, PageLink, Rect, Span, extension_font, new_line, new_span
 from .classify_text import (
     BULLET_GLYPHS, DISPLAY_WORD_SHARE, ENUM_RE, ENUM_SEP_EM, LABEL_SEP_EM, MATH_OPERATORS, OPERATOR_NAMES, WORD_RE,
     compose_accents, is_code, is_mono, prose_share, type3_symbol, type3_text_page,
@@ -59,7 +59,6 @@ TURNED_REACH = 1.5   # em: from the turned glyph's centre to the words on either
 INLINE_PICTURE_GAP_EM = 0.8
 INLINE_PICTURE_TALL = 1.6
 INLINE_PICTURE_WIDE = 4.0
-INLINE_PICTURE = "￼"  # (OBJECT REPLACEMENT CHARACTER: the stand-in span's text, no word)
 
 
 def inline_neighbours(r: Rect, words: list[tuple[Span, Line]]) -> tuple[list[tuple[Span, Line]], list[tuple[Span, Line]]]:

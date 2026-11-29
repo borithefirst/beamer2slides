@@ -311,7 +311,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   cells over two rows standing under them is the table's (`head_rule`). A monospaced cell's words are
   one column apart, on their font's grid (`word_space`, `on_grid`: \tabcolsep is off it); an icon glyph with no
   Unicode is a picture over its emptied cell, or beside its words over a Roboto Mono hole in them (`icon_cell`),
-  moved where Slides sets the cell (`emit_tables.cell_picture_shifts`; `ReadTable`; any other U+FFFD keeps the
+  an inline \includegraphics between a cell's words the image over a hole between them (its stand-in span,
+  `classify_model.stand_in`; one in a diagram label keeps the diagram a picture; emit refuses a run holding
+  U+FFFC, `ir.INLINE_PICTURE`, and junk_text reports one), moved where Slides sets the cell (`emit_tables.cell_picture_shifts`; `ReadTable`; any other U+FFFD keeps the
   table a picture); a figure region a table's rules share with icons beside it is only those
   (`beside_tables`). A plain table's row stands on one baseline
   (`one_baseline`); a lone line under a blank first cell continues the cell only when it runs on

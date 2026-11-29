@@ -135,6 +135,14 @@ class _RunKeys(TypedDict):
     """compare subscripts it; emit lowers or raises the run (`emit.run_sizes`)."""
 
 
+# A character no run's text holds: the text of the span an inline \includegraphics stands in for on
+# its line (classify's `join_inline_pictures`; OBJECT REPLACEMENT CHARACTER), which a text box
+# makes a hole and a table cell a hole under the image. Written, a booktabs cell came out
+# "ok \ufffc done" and a diagram node "Press \ufffc now": emit refuses a run holding it
+# (`emit_model.set_run`) and checks' junk_text reports one.
+INLINE_PICTURE = "\ufffc"
+
+
 class Run(_RunKeys, total=False):
     """A stretch of text in one style. emit reads the font through `FontMapper` (font, family,
     size, bold, italic subscripted), writes smallcaps, color and link as they are, and reads the

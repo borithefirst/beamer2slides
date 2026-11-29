@@ -14,11 +14,15 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from beamer2slides import ir
+from beamer2slides import ir, ir_types
+from beamer2slides.checks import junk_characters
 from beamer2slides.classify import classify, classify_page
+from beamer2slides.emit_metrics import SLIDE_W, FontMapper
+from beamer2slides.emit_model import set_run
+from beamer2slides.emit_tables import cell_picture_shifts
 from beamer2slides.extract import extract
 from beamer2slides.ir import deck_json
-from beamer2slides.raw_types import RawImage, RawPage, RawSpan
+from beamer2slides.raw_types import RawDrawing, RawImage, RawPage, RawSpan
 from beamer2slides.render import render_backgrounds
 
 from .json_reads import jobjs, jstr
@@ -153,3 +157,93 @@ def test_the_background_loses_the_icon_under_its_hole(tmp_path: Path) -> None:
     bg = np.asarray(Image.open(tmp_path / jstr(slide, "background")).convert("RGB")).astype(int)
     reds = (bg[..., 0] > 200) & (bg[..., 1] < 80) & (bg[..., 2] < 80)
     assert not reds.any()  # (the icon is the hole's picture, not the background's)
+
+
+def stroke(k: int, items: str, bbox: list[float], path: list[tuple[str, list[list[float]]]], width: float) -> RawDrawing:
+    return {"id": f"p0d{k}", "type": "s", "items": items, "bbox": bbox, "fill": None, "stroke": "#000000",
+            "width": width, "fill_opacity": 1.0, "stroke_opacity": 1.0, "soft_mask": False, "corners": {}, "path": path}
+
+
+def rule(k: int, y: float, width: float) -> RawDrawing:
+    """A booktabs rule across the c10 table (x 28.35 to 180.39)."""
+    return stroke(k, "l", [28.35, y, 180.39, y], [("l", [[28.35, y], [180.39, y]])], width)
+
+
+# The review's c10: a booktabs table whose Status cells hold `ok \includegraphics[height=1em]{gear}
+# done`, the icon a word space after 'ok' and before 'done' (TeX's 3.6 pt each side).
+TABLE: list[Word] = [
+    ("Task", 34.32, 55.57, 106.66), ("Status", 80.49, 109.47, 106.66), ("Note", 143.75, 165.71, 106.66),
+    ("Parser", 34.32, 62.37, 127.27), ("ok", 80.48, 91.26, 127.27), ("done", 109.49, 131.05, 127.27),
+    ("first", 143.79, 161.47, 127.27),
+    ("Emitter", 34.32, 68.53, 142.24), ("bad", 80.49, 96.99, 142.24), ("late", 115.22, 131.83, 142.24),
+    ("second", 143.79, 174.37, 142.24),
+    ("Sync", 34.32, 55.88, 157.22), ("so", 80.5, 90.13, 157.22), ("so", 108.34, 117.97, 157.22),
+    ("third", 143.8, 165.32, 157.22)]
+CELL_ICONS = [[94.95, 116.36, 105.85, 127.27], [100.67, 131.34, 111.58, 142.24], [93.79, 146.31, 104.7, 157.22]]
+RULES = [rule(0, 93.59, 0.87), rule(1, 112.94, 0.55), rule(2, 163.66, 0.87)]
+
+
+def test_an_icon_between_a_cells_words_is_a_hole_under_the_image() -> None:
+    # The stand-in's character went into the cell, and the icon was read as an item's ball too:
+    # "ok ￼• done". Now the cell's words with a hole from 'ok' to 'done' (both word
+    # spaces and the icon), the image over it, as an icon glyph beside its words is (`icon_cell`).
+    raw = page(TABLE, [image(k, b) for k, b in enumerate(CELL_ICONS)])
+    raw["drawings"] = RULES
+    slide = classify_page(raw, BODY)
+    [table] = [e for e in slide["elements"] if e["kind"] == "table"]
+    status = [[(r["text"], r.get("hole"), r.get("hole_x0")) for r in row[1]] for row in table["cells"][1:]]
+    assert status == [[("ok", None, None), (" ", 18.23, 91.26), ("done", None, None)],
+                      [("bad", None, None), (" ", 18.23, 96.99), ("late", None, None)],
+                      [("so", None, None), (" ", 18.21, 90.13), ("so", None, None)]]
+    assert not any(ir.INLINE_PICTURE in r["text"] or "•" in r["text"]
+                   for row in table["cells"] for cell in row for r in cell)
+    pictures = sorted((e for e in slide["elements"] if e["kind"] == "image"), key=lambda e: e["bbox"][1])
+    # the image's own box and id (render may write the author's file), no page object's span
+    assert [(p["role"], p["bbox"], p.get("image"), p["spans"]) for p in pictures] == \
+        [("icon", b, f"p0i{k}", []) for k, b in enumerate(CELL_ICONS)]
+    assert slide["left_in_background"] == []
+    # emit moves each picture with its hole, to where Slides sets the cell: about a point here
+    shifts = cell_picture_shifts([ir.element_json(e) for e in slide["elements"]], SLIDE_W / W, FontMapper(), W)
+    assert sorted(shifts) == [p["id"] for p in pictures] and all(abs(v) < 2 for v in shifts.values())
+
+
+def test_an_icon_glyph_between_a_cells_words_still_keeps_the_table_a_picture() -> None:
+    # (the guard icon_cell keeps for an icon font's glyph: a hole for it between words was never measured)
+    words: list[Word] = [("ok", 80.48, 91.26, 127.27), ("�", 94.95, 105.85, 127.27), ("done", 109.49, 131.05, 127.27)]
+    raw = page(TABLE[:4] + words + TABLE[6:], [])
+    raw["spans"][5]["font"] = "FontAwesome5Free-Solid"
+    raw["drawings"] = RULES
+    slide = classify_page(raw, BODY)
+    assert not any(e["kind"] == "table" for e in slide["elements"])
+
+
+def test_an_icon_between_a_nodes_words_keeps_the_diagram_a_picture() -> None:
+    # The review's c11: `\node[draw]{Press \includegraphics[height=1em]{gear} now}` over a box it
+    # points to. A label has no hole: its words set together ran under the picture the diagram
+    # held over the node, and the stand-in's character went into the label ("Press ￼ now").
+    # The diagram stays a picture.
+    words: list[Word] = [("Press", 55.07, 78.95, 111.4), ("now", 97.16, 115.39, 111.4), ("Next", 49.84, 71.38, 155.0),
+                         ("box", 75.01, 91.13, 155.0), ("words", 94.77, 120.59, 155.0)]
+    raw = page(words, [image(0, [82.62, 100.5, 93.52, 111.4])])
+    raw["drawings"] = [
+        stroke(0, "re", [28.55, 96.86, 141.93, 115.04], [("re", [[28.55, 96.86], [141.93, 115.04]])], 0.4),
+        stroke(1, "re", [28.55, 143.78, 141.93, 158.63], [("re", [[28.55, 143.78], [141.93, 158.63]])], 0.4),
+        stroke(2, "l", [85.24, 115.24, 85.24, 143.13], [("l", [[85.24, 115.24], [85.24, 143.13]])], 0.4),
+        stroke(3, "cc", [83.64, 141.93, 86.83, 143.43],
+               [("c", [[86.83, 141.93], [86.24, 142.03], [85.34, 143.13], [85.24, 143.43]]),
+                ("c", [[85.24, 143.43], [85.14, 143.13], [84.24, 142.03], [83.64, 141.93]])], 0.32)]
+    slide = classify_page(raw, BODY)
+    assert not any(e["kind"] == "diagram" for e in slide["elements"])
+    assert [e["role"] for e in slide["elements"] if e["kind"] == "image"] == ["figure"]
+    assert all(ir.INLINE_PICTURE not in t for t in paragraphs(slide))
+
+
+def test_no_run_emit_writes_holds_an_inline_pictures_stand_in() -> None:
+    # (a guard for every producer: its element is the picture of its region, `DeckPlan.contain`,
+    # and checks' junk_text reports the character)
+    run = ir_types.run({"text": "ok ￼ done", "font": "CMSS10", "family": "sans", "size": BODY, "bold": False,
+                        "italic": False, "smallcaps": False, "color": "#000000", "link": None, "script": None,
+                        "underline": False, "highlight": None}, ir_types.At(where="test", path=""))
+    with pytest.raises(ValueError, match="stand-in"):
+        set_run(run)
+    assert junk_characters("ok ￼ done") == ["￼"]

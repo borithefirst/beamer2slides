@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Literal, TypeVar
 
 from . import ir_types
-from .ir import Align, Family, ProducerShapeKind, Script, ShapeKind, TemplateKind
+from .ir import INLINE_PICTURE, Align, Family, ProducerShapeKind, Script, ShapeKind, TemplateKind
 from .ir_types import (
     ALIGNS, BULLET_KINDS, FAMILIES, PRODUCER_SHAPE_KINDS, SCRIPTS, TEMPLATE_KINDS, AnyRun, BeforeWord, Border, Box,
     Bullet, BulletKind, CardBox, CellFill, Color, Column, DrawnBullet, GlyphBullet, GlyphInk, HoleRun, ImageBullet,
@@ -257,7 +257,13 @@ class PptxTable:
 
 
 def set_run(r: AnyRun) -> SetRun:
-    """A parsed run as emit sets it: a hole run keeps its width, and is never struck."""
+    """A parsed run as emit sets it: a hole run keeps its width, and is never struck. One holding an
+    inline picture's stand-in (`ir.INLINE_PICTURE`) is refused: the character would be written
+    into Slides as a box ("ok \ufffc done" in a table cell, a diagram's "Press \ufffc now"), where
+    `DeckPlan.contain` makes its element the picture of its region (raised under
+    `B2S_EMIT_STRICT`)."""
+    if INLINE_PICTURE in r.text:
+        raise ValueError(f"a run holds an inline picture's stand-in (U+FFFC): {r.text[:60]!r}")
     match r:
         case HoleRun():
             hole: float | None = r.hole

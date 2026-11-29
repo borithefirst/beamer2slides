@@ -6,7 +6,7 @@ import unicodedata
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from .classify_model import SMALL_IMAGE_PT, Fraction, Line, Rect, Span, union_all
+from .classify_model import SMALL_IMAGE_PT, Fraction, Line, Rect, Span, stand_in, union_all
 from .classify_state import Fill, PageState, Rule
 from .classify_text import (BULLET_GLYPHS, FRACTION_SLASH, cell_runs, family_of, is_mono, justified_cells, line_end,
                             span_runs, with_text)
@@ -38,7 +38,8 @@ class ReadTable:
     """A native table (`TablesMixin.table_from`) and the pictures set over its cells: glyphs of
     an icon font with no Unicode (fontawesome5's \\faTimes reads U+FFFD where its \\faCheck reads
     '✓'), each alone in its cell, which is left empty, or opening or closing its words, over a
-    hole in them (`icon_cell`). Refused for that one glyph, a status table of words and ticks was
+    hole in them (`icon_cell`), and inline \\includegraphics set between a cell's words, the image
+    over a hole between them. Refused for that one glyph, a status table of words and ticks was
     one picture (engtalk-1, talks-1). emit moves each where Slides sets its cell
     (`emit_tables.cell_picture_shifts`)."""
     table: TableElement
@@ -165,11 +166,12 @@ class TablesMixin(PageState):
         if len(balls) < len(ruling.balls):
             return None
         spans = sorted(spans + balls, key=lambda s: s.baseline)
-        icons = [s for s in spans if s.info.family == "icon" and "�" in s.text]
+        icons = [s for s in spans if cell_icon(s)]
         # (an icon beside words in its cell - "✓ done": a hole in the cell's text, `icon_cell`;
-        # alone in its cell, it leaves the cell empty)
+        # alone in its cell, it leaves the cell empty; an inline picture's stand-in stands
+        # between words, `join_inline_pictures`)
         words = [s for s in spans if s not in icons]
-        beside = [s for s in icons if words and beside_words(s, words, max(o.size for o in words))]
+        beside = [s for s in icons if stand_in(s) or words and beside_words(s, words, max(o.size for o in words))]
         icons = [s for s in icons if s not in beside]
         spans = [s for s in spans if s not in icons]
         if not words or any(not s.horizontal or s.font.upper().startswith("CMEX") or
@@ -279,9 +281,17 @@ class TablesMixin(PageState):
                 any(not bounds[0] <= s.rect.cx <= bounds[-1] for s in pictured):
             return None
         # (on top of the table: a picture can join no group a table is in)
-        pictures: list[ImageElement] = [{"id": f"{table['id']}i{k}", "kind": "image", "role": "icon",
-                                         "bbox": s.rect.expand(0.5).as_list(), "spans": [s.id]}
-                                        for k, s in enumerate(pictured)]
+        pictures: list[ImageElement] = []
+        for k, s in enumerate(pictured):
+            picture: ImageElement = {"id": f"{table['id']}i{k}", "kind": "image", "role": "icon",
+                                     "bbox": s.rect.expand(0.5).as_list(), "spans": [s.id]}
+            image = self.inline_pictures.get(s.id) if stand_in(s) else None
+            if image is not None:
+                # (an inline picture: the image on its own box, as a text box's hole has it,
+                # which render may write as the author's file, `render.embedded_picture`)
+                picture["bbox"] = next(list(im["bbox"]) for im in self.raw["images"] if im["id"] == image)
+                picture["image"] = image  # (its stand-in span, no page object, leaves the spans: `classify`)
+            pictures.append(picture)
         return ReadTable(table=table, pictures=pictures)
 
     def sides_run_on(self, frame: Rect) -> Rect:
@@ -342,7 +352,11 @@ class TablesMixin(PageState):
         else:
             return None
         box = c.expand(0.5)
-        images = [r for im in self.raw["images"] for r in [Rect.of(im["bbox"])] if box.contains_rect(r, tol=0.5)]
+        # (an image set between a cell's words is a hole of the cell, `join_inline_pictures`: no
+        # item's ball, whose bullet character the gear icon of "ok [icon] done" was written as)
+        inline = set(self.inline_pictures.values())
+        images = [r for im in self.raw["images"] for r in [Rect.of(im["bbox"])]
+                  if box.contains_rect(r, tol=0.5) and im["id"] not in inline]
         if not all(map(self.item_ball, images)):
             return None
         # Every drawing must be a horizontal or vertical rule (\hline, \cline, |, booktabs);
@@ -1198,16 +1212,24 @@ def beside_words(icon: Span, words: list[Span], size: float) -> bool:
                and abs(o.baseline - icon.baseline) <= 0.5 * size for o in words)
 
 
+def cell_icon(s: Span) -> bool:
+    """A span of a cell that is a picture over a hole or an emptied cell, not text: an icon
+    font's glyph with no Unicode (U+FFFD), or an inline picture's stand-in (`stand_in`)."""
+    return s.info.family == "icon" and "�" in s.text or stand_in(s)
+
+
 def icon_cell(lines: list[list[Span]], fractions: list[Fraction]) -> tuple[list[Run], list[int]] | None:
     """A cell's runs and line starts (`cell_runs`), each icon glyph with no Unicode that opens or
     closes its words (fontawesome5's `\\faCheckCircle\\ done`, U+FFFD) a hole: no-break spaces
     as wide as the icon and the gap to the word beside it, under the icon's picture (`ReadTable`;
     a word space the word's span starts with stays the word's). A left column's words then start
     where the PDF's do, after the icon, and a centred or right one's are about as wide as the
-    PDF's. None for an icon between words or in a wrapped cell: no hole we
-    could place there. (Refused, a status table of "✓ done", "⚠ at risk" was one picture,
-    talks-1.)"""
-    icons = [s for line in lines for s in line if s.info.family == "icon" and "�" in s.text]
+    PDF's. An inline picture between two words (`stand_in`: "ok \\includegraphics{gear} done")
+    is a hole from the one word to the other, its two word spaces with it: the stand-in's
+    character went into the cell, "ok \ufffc done". None for an icon glyph between words, or
+    either in a wrapped cell: no hole we could place there. (Refused, a status table of
+    "✓ done", "⚠ at risk" was one picture, talks-1.)"""
+    icons = [s for line in lines for s in line if cell_icon(s)]
     if not icons:
         return square_bullets(cell_runs(fraction_slashes(lines, fractions)))
     words = sorted((s for s in lines[0] if s not in icons), key=lambda s: s.rect.x0)
@@ -1215,9 +1237,18 @@ def icon_cell(lines: list[list[Span]], fractions: list[Fraction]) -> tuple[list[
         return None
     lead = [s for s in icons if s.rect.x1 <= words[0].rect.x0 + 0.5]
     tail = [s for s in icons if s.rect.x0 >= words[-1].rect.x1 - 0.5]
-    if len(lead) + len(tail) < len(icons):
+    inner = sorted((s for s in icons if s not in lead and s not in tail), key=lambda s: s.rect.x0)
+    if not all(map(stand_in, inner)):
         return None
-    runs, starts = square_bullets(cell_runs(fraction_slashes([words], fractions)))
+    groups: list[list[Span]] = []  # (the words from one inner picture to the next)
+    rest = words
+    for s in inner:
+        groups.append([w for w in rest if w.rect.cx < s.rect.cx])
+        rest = [w for w in rest if w.rect.cx >= s.rect.cx]
+    groups.append(rest)
+    if not all(groups):
+        return None
+    runs, starts = square_bullets(cell_runs(fraction_slashes([groups[0]], fractions)))
     first, last = words[0], words[-1]
 
     def hole(x0: float, x1: float, beside: Span) -> Run:
@@ -1225,6 +1256,9 @@ def icon_cell(lines: list[list[Span]], fractions: list[Fraction]) -> tuple[list[
                 "bold": False, "italic": False, "smallcaps": False, "color": beside.color, "link": None,
                 "script": None, "underline": False, "highlight": None, "hole": round(x1 - x0, 2),
                 "hole_x0": round(x0, 2), "before": [], "next_x0": None}
+    for before, after in zip(groups, groups[1:]):
+        runs = runs + [hole(before[-1].rect.x1, after[0].rect.x0, before[-1])] + \
+            square_bullets(cell_runs(fraction_slashes([after], fractions)))[0]
     if lead:
         runs = [hole(min(s.rect.x0 for s in lead), first.rect.x0, first)] + runs
     if tail:

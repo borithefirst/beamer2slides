@@ -11,7 +11,8 @@ from typing import Literal
 from . import curves
 from .classify_model import (
     ACCENTS, HOLE_PAD, PHOTO_TOUCH, PICTURE_MIN_PT, Line, Paragraph, Rect, Span, box_outline, cluster_apart, cluster_rects,
-    extension_font, inner_rule, link_pieces, miter_reach, new_line, new_paragraph, overlap, picture_link, polygon_shape, union_all, upright_ellipse,
+    extension_font, inner_rule, link_pieces, miter_reach, new_line, new_paragraph, overlap, picture_link, polygon_shape,
+    stand_in, union_all, upright_ellipse,
 )
 from .classify_paragraphs import ParagraphsMixin
 from .classify_shapes import (
@@ -1118,6 +1119,12 @@ class FiguresMixin(ParagraphsMixin):
         seen: list[Span] = []
         sloped: list[Span] = []
         for s in spans:
+            if stand_in(s):
+                # An \includegraphics between a label's words (`join_inline_pictures`): a label has
+                # no hole for it, and its words set together run under the picture held over the
+                # node ("Press [gear] now": 'ss' and 'n' under the gear), or its stand-in's
+                # character went into the label ("Press ￼ now").
+                return refused("image_inside", "an inline picture between a label's words")
             # An icon font's glyph has no Unicode (as a node's label it read U+FFFD, a diamond
             # with a question mark, where the picture shows the icon): a picture of its own.
             if s.info.family == "icon" or "�" in s.text:
