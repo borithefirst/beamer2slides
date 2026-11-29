@@ -205,7 +205,13 @@ class ParagraphsMixin(LinesMixin):
         y0, y1 = min(a.rect.y0, b.rect.y0), max(a.rect.y1, b.rect.y1)
         x1 = max(a.rect.x1, b.rect.x1)
         others = [l.rect for l in self.all_lines if l is not a and l is not b] + list(self.regions)
-        return [r for r in others if r.y0 < y1 and y0 < r.y1 and r.x0 > x1 + 5]
+        # (and a line on one of their baselines right of it: the next column, whatever the gap
+        # build_lines found a gutter in - three abutting 0.333\textwidth columns' 'larger pages
+        # make the' ends 2.42 pt before the next column's 'hides', variations-4)
+        beside = [l.rect for l in self.all_lines if l is not a and l is not b and l.content
+                  and any(abs(l.baseline - m.baseline) <= 0.1 * m.size and l.rect.x0 > m.rect.x1 for m in (a, b))]
+        return [r for r in others if r.y0 < y1 and y0 < r.y1 and r.x0 > x1 + 5] + \
+            [r for r in beside if r.x0 > x1 and not r.x0 > x1 + 5]
 
     def has_side_content(self, a: Line, b: Line) -> bool:
         """Is there text or graphics right of these two lines (`side_content`)?"""

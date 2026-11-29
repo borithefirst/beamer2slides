@@ -159,7 +159,9 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   5 of 9 samples) is dropped at extract (`extract.Visibility`, `PageObject.clip`, raw `hidden_text`).
   Side-by-side text is split only with evidence (`gutter`: `GUTTER_PROSE_EM` plus an edge aligned
   on another line; `column_edge`; asked from `GUTTER_ASK_EM` between prose words, abutting
-  [onlytextwidth] columns, and under a shrunk word space, `GUTTER_KERN_EM`-`GUTTER_SHRUNK_EM`;
+  [onlytextwidth] columns, and under a shrunk word space, `GUTTER_KERN_EM`-`GUTTER_SHRUNK_EM`,
+  and a word space before where two other rows start a column (`column_start`: a column end
+  only between two such rows, and then a row a word space short of it counts as one);
   a row with a word across the gap's middle, or of another block, is no evidence, but
   another block's word starting at the right word's x is the next column's edge where both rows run on 8 em; a gap whose middle the block covers
   is judged at its free `channel`; two words with a third between join only through it, `build_lines`'

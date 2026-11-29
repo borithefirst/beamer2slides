@@ -512,3 +512,110 @@ def test_a_ragged_line_a_vspace_away_shows_the_next_columns_edge() -> None:
     found = lines(SPACED_LINES)
     assert not together(found, "regions", "Errors"), found
     assert ["Latency", "fell", "in", "all", "the", "regions"] in found, found
+
+
+THIRD_COLUMNS: list[Word] = [
+    ('Three', 8.50, 42.52, 9.84, 24.19, 21.06, 14.35, 'CMSS12'),
+    ('abutting', 47.20, 95.96, 9.84, 24.19, 21.06, 14.35, 'CMSS12'),
+    ('columns', 100.65, 148.09, 9.84, 24.19, 21.06, 14.35, 'CMSS12'),
+    ('Our', 28.35, 45.72, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('first', 49.36, 67.04, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('finding', 70.68, 101.47, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('is', 105.10, 111.88, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('that', 28.35, 47.09, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('the', 50.72, 65.13, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('cache', 68.78, 94.17, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('helps', 97.80, 120.68, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('only', 28.35, 47.06, 137.58, 148.49, 146.11, 10.91, 'CMSS10'),
+    ('small', 50.69, 73.96, 137.58, 148.49, 146.11, 10.91, 'CMSS10'),
+    ('inputs.', 77.60, 108.22, 137.58, 148.49, 146.11, 10.91, 'CMSS10'),
+    ('The', 130.45, 148.34, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('second', 151.97, 182.55, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('is', 186.19, 192.97, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('that', 196.60, 215.34, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('larger', 130.45, 155.71, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('pages', 159.34, 184.69, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('make', 188.33, 212.09, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('the', 215.72, 230.13, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('misses', 130.45, 159.08, 137.58, 148.49, 146.11, 10.91, 'CMSS10'),
+    ('rarer', 162.73, 183.66, 137.58, 148.49, 146.11, 10.91, 'CMSS10'),
+    ('still.', 187.29, 206.22, 137.58, 148.49, 146.11, 10.91, 'CMSS10'),
+    ('Third,', 232.55, 260.56, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('prefetching', 264.19, 314.34, 110.48, 121.39, 119.01, 10.91, 'CMSS10'),
+    ('hides', 232.55, 255.42, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('most', 259.05, 281.29, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('of', 284.93, 293.71, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('the', 297.35, 311.76, 124.03, 134.94, 132.56, 10.91, 'CMSS10'),
+    ('remaining', 232.55, 276.91, 137.58, 148.49, 146.11, 10.91, 'CMSS10'),
+    ('latency.', 280.55, 314.78, 137.58, 148.49, 146.11, 10.91, 'CMSS10'),
+]
+
+
+def test_three_abutting_columns_are_three_paragraphs() -> None:
+    """Three [onlytextwidth] columns of 0.333\\textwidth (variations-4): each line runs 7-7.8 em,
+    under GUTTER_PROSE_EM, and the middle column's 'larger pages make the' ends 0.22 em before
+    the right one's 'hides', as narrow as a shrunk word space - where 'Third,' and 'remaining'
+    start on the rows above and below. The middle and right columns' words interleaved into one
+    paragraph."""
+    slide = classify_page(page(words(THIRD_COLUMNS)), 10.91)
+    texts = ["".join(r["text"] for r in p["runs"]) for e in slide["elements"] if e["kind"] == "text"
+             for p in e["paragraphs"]]
+    assert sorted(texts) == ["Our first finding is that the cache helps only small inputs.",
+                             "The second is that larger pages make the misses rarer still.",
+                             "Third, prefetching hides most of the remaining latency.", "Three abutting columns"], texts
+
+
+def test_a_loose_justified_line_over_words_at_one_x_is_one_line() -> None:
+    """A word starting where two other rows' words start after word spaces is no column edge
+    unless two rows start a column there: a justified paragraph's loose line (0.9 em spaces)
+    over two whose 'beta' starts at its 'beta' stays one line each."""
+    rows: list[Word] = [("Alpha", 28.35, 55.0, 110.48, 121.39, 119.01, 10.91, "CMSS10"),
+                        ("beta", 64.8, 85.0, 110.48, 121.39, 119.01, 10.91, "CMSS10"),
+                        ("gamma", 94.8, 125.0, 110.48, 121.39, 119.01, 10.91, "CMSS10")]
+    for base in (132.56, 146.11):
+        top = base - 8.53
+        rows += [("Alphabet", 28.35, 61.17, top, top + 10.91, base, 10.91, "CMSS10"),
+                 ("beta", 64.8, 85.0, top, top + 10.91, base, 10.91, "CMSS10"),
+                 ("gamma", 88.63, 118.8, top, top + 10.91, base, 10.91, "CMSS10")]
+    found = lines(rows)
+    assert found == [["Alpha", "beta", "gamma"], ["Alphabet", "beta", "gamma"], ["Alphabet", "beta", "gamma"]], found
+
+
+WARSAW_TITLE: list[Word] = [
+    ('Results', 154.02, 172.90, 2.24, 8.21, 6.91, 5.98, 'CMSS8'),
+    ('Main', 189.92, 203.30, 2.24, 8.21, 6.91, 5.98, 'CMSS8'),
+    ('A', 13.19, 22.47, 15.26, 29.60, 26.47, 14.35, 'CMSS12'),
+    ('rather', 27.14, 61.89, 15.26, 29.60, 26.47, 14.35, 'CMSS12'),
+    ('long', 66.58, 91.11, 15.26, 29.60, 26.47, 14.35, 'CMSS12'),
+    ('frame', 95.79, 128.90, 15.26, 29.60, 26.47, 14.35, 'CMSS12'),
+    ('title', 133.58, 156.55, 15.26, 29.60, 26.47, 14.35, 'CMSS12'),
+    ('that', 161.24, 185.28, 15.26, 29.60, 26.47, 14.35, 'CMSS12'),
+    ('will', 189.96, 209.40, 15.26, 29.60, 26.47, 14.35, 'CMSS12'),
+    ('certainly', 214.09, 263.33, 15.26, 29.60, 26.47, 14.35, 'CMSS12'),
+    ('wrap', 268.00, 296.22, 15.26, 29.60, 26.47, 14.35, 'CMSS12'),
+    ('onto', 300.90, 327.20, 15.26, 29.60, 26.47, 14.35, 'CMSS12'),
+    ('a', 331.89, 338.60, 15.26, 29.60, 26.47, 14.35, 'CMSS12'),
+    ('second', 13.19, 52.47, 33.19, 47.53, 44.40, 14.35, 'CMSS12'),
+    ('line', 57.14, 77.18, 33.19, 47.53, 44.40, 14.35, 'CMSS12'),
+    ('in', 81.88, 92.38, 33.19, 47.53, 44.40, 14.35, 'CMSS12'),
+    ('this', 97.05, 118.00, 33.19, 47.53, 44.40, 14.35, 'CMSS12'),
+    ('theme', 122.69, 158.54, 33.19, 47.53, 44.40, 14.35, 'CMSS12'),
+    ('With', 13.19, 32.18, 51.44, 60.41, 58.45, 8.97, 'CMSS9'),
+    ('a', 35.25, 39.67, 51.44, 60.41, 58.45, 8.97, 'CMSS9'),
+    ('subtitle', 42.74, 70.91, 51.44, 60.41, 58.45, 8.97, 'CMSS9'),
+    ('under', 73.99, 95.48, 51.44, 60.41, 58.45, 8.97, 'CMSS9'),
+    ('it', 98.55, 104.07, 51.44, 60.41, 58.45, 8.97, 'CMSS9'),
+    ('C.', 148.18, 154.00, 264.47, 270.44, 269.14, 5.98, 'CMSS8'),
+    ('Writer', 156.12, 172.89, 264.47, 270.44, 269.14, 5.98, 'CMSS8'),
+    ('Long', 189.92, 203.00, 264.47, 270.44, 269.14, 5.98, 'CMSS8'),
+    ('Titles', 205.12, 220.02, 264.47, 270.44, 269.14, 5.98, 'CMSS8'),
+]
+
+
+def test_a_title_word_where_the_headline_starts_a_column_is_no_gutter() -> None:
+    """The guard: a word space is a column's end only between two rows starting the column there.
+    Warsaw's headline 'Main' (after 'Results' 17 pt off) and its footline's 'Long' start at
+    189.92, where a two-line frame title's 'will' follows 'that' 0.33 em on: the title split there
+    (themes y05)."""
+    found = lines(WARSAW_TITLE)
+    assert together(found, "that", "will"), found

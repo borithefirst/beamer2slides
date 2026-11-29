@@ -3,6 +3,7 @@ labels and braces, and where side-by-side text splits.
 """
 
 import re
+from bisect import bisect_left, bisect_right
 from dataclasses import replace
 
 from . import bidi
@@ -244,6 +245,9 @@ class LinesMixin(GraphicsMixin):
         # overfull block over a footline the deck does not repeat whole.
         row = self.overprinted_rows(spans)
         words = [self.prose_word(s) and any(c.isalpha() for c in s.text) for s in spans]
+        # Where other rows start a column: a word with no word of its row within GUTTER_WIDE_EM
+        # before it, but some further left (`column_start`).
+        starts = self.column_starts(spans, words)
 
         def one_grid(a: Span, b: Span) -> bool:
             """Spans on one listing's column grid (extract.column_grid): one pitch, whole columns apart."""
@@ -318,7 +322,8 @@ class LinesMixin(GraphicsMixin):
                 both_mono = a.info.family == "mono" and b.info.family == "mono"
                 prose = words[i] and words[j] and not both_mono
                 asked = gap > (GUTTER_ASK_EM if prose else GUTTER_WIDE_EM) * big \
-                    or prose and GUTTER_KERN_EM * big < gap < GUTTER_SHRUNK_EM * big
+                    or prose and GUTTER_KERN_EM * big < gap < GUTTER_SHRUNK_EM * big \
+                    or prose and gap >= GUTTER_SHRUNK_EM * big and self.column_start(starts, a, b)
                 if same_row and gap <= 2.0 * big and (panel[i] == panel[j] or a.color == b.color
                                                       or self.over_panel_edge(a, b, panel[i], panel[j], gap, big)) \
                         and artwork[i] == artwork[j] \
@@ -911,6 +916,38 @@ class LinesMixin(GraphicsMixin):
         return (x0 + lo) / 2 if lo - x0 > x1 - hi else (hi + x1) / 2
 
     @staticmethod
+    def column_starts(spans: list[Span], words: list[bool]) -> list[tuple[float, float]]:
+        """(x0, baseline) of each word of prose that starts a column inside its row: the words
+        before it on its baseline end more than GUTTER_WIDE_EM before it."""
+        order = sorted(range(len(spans)), key=lambda i: spans[i].baseline)
+        bases = [spans[i].baseline for i in order]
+        out: list[tuple[float, float]] = []
+        for i, s in enumerate(spans):
+            if not words[i]:
+                continue
+            reach = 0.5 * 2.5 * s.size  # (build_lines' rows: half the larger size, at most 2.5x)
+            lo, hi = bisect_left(bases, s.baseline - reach), bisect_right(bases, s.baseline + reach)
+            before = [t.rect.x1 for t in (spans[k] for k in order[lo:hi]) if t is not s
+                      and abs(t.baseline - s.baseline) <= 0.5 * max(s.size, t.size)
+                      and min(s.rect.y1, t.rect.y1) > max(s.rect.y0, t.rect.y0) and t.rect.x1 <= s.rect.x0 + 0.5]
+            if before and s.rect.x0 - max(before) > GUTTER_WIDE_EM * s.size:
+                out.append((s.rect.x0, s.baseline))
+        return out
+
+    @staticmethod
+    def column_start(starts: list[tuple[float, float]], a: Span, b: Span) -> bool:
+        """The right one of two words a word space apart starts where two other rows start a
+        column (`column_starts`): three abutting [onlytextwidth] columns of 0.333\\textwidth
+        leave a ragged line's end and a word space, 0.22 em between 'the' and 'hides' (as narrow
+        as a shrunk word space), on the row between two whose gaps there are 1.58 and 2.4 em
+        (variations-4). `gutter` is asked about the gap; what it asks of other rows decides."""
+        right = a if a.rect.x0 > b.rect.x0 else b
+        size = max(a.size, b.size)
+        rows = {round(base, 1) for x, base in starts
+                if abs(x - right.rect.x0) <= 0.5 and abs(base - right.baseline) > 0.5 * size}
+        return len(rows) >= 2
+
+    @staticmethod
     def gutter(spans: list[Span], a: Span, b: Span, size: float) -> bool:
         """`gutter_of`, looking back past a gutter before the gap's left word."""
         return LinesMixin.gutter_of(spans, a, b, size, True)
@@ -1019,6 +1056,7 @@ class LinesMixin(GraphicsMixin):
         on_left = [s for s in others if s.rect.x1 <= mid]
         on_right = [s for s in others if s.rect.x0 >= mid]
         pairs: list[tuple[Span, Span]] = []
+        ends: list[tuple[Span, Span]] = []
         for l in on_left:
             if any(s.rect.x1 > l.rect.x1 for s in on_left if same_line(s, l)):
                 continue  # (l: the last word left of the gap on its line)
@@ -1029,6 +1067,22 @@ class LinesMixin(GraphicsMixin):
             if r.rect.x0 - l.rect.x1 > 0.8 * size and \
                     (abs(r.rect.x0 - right.rect.x0) <= 1 or abs(l.rect.x1 - left.rect.x1) <= 1):
                 pairs.append((l, r))
+            elif r.rect.x0 - l.rect.x1 >= GUTTER_SHRUNK_EM * size and abs(r.rect.x0 - right.rect.x0) <= 0.5:
+                ends.append((l, r))
+        # A row whose words run to within a word space of where two others' next column starts
+        # is that column's line too: its ragged end met the edge. Three abutting 0.333\textwidth
+        # columns' lines run 7-7.8 em, under GUTTER_PROSE_EM, but the middle one's 'larger pages
+        # make the' ends 0.22 em before 'hides', where 'Third,' and 'remaining' start after 1.58
+        # and 2.4 em (variations-4). A table's cells are 2\tabcolsep apart, never a word space.
+        at_edge = [(l, r) for l, r in pairs if abs(r.rect.x0 - right.rect.x0) <= 0.5]
+        if at_edge and len(at_edge) + len(ends) >= 2:
+            pairs += ends
+        if GUTTER_SHRUNK_EM * size <= right.rect.x0 - left.rect.x1 <= GUTTER_ASK_EM * size and len(at_edge) < 2:
+            # A word space itself (`column_start` asked) is a column's end only between two rows
+            # starting the column there: Warsaw's headline 'Main' after 'Results' (and its
+            # footline's 'Long', off this band) start where a two-line frame title's 'will'
+            # follows 'that' 0.33 em on, and the title split there.
+            return False
         # But a row of another block with a word starting where this row's right word does is the
         # next column's edge, whatever its own gap: abutting [onlytextwidth] columns leave a line's
         # ragged end, as little as 0.29 em ('here' before 'Costs' over a \vspace{1.5em}, 'here'
