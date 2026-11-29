@@ -379,3 +379,53 @@ def test_a_ruled_table_whose_cells_open_on_comment_marks_keeps_its_cells_and_rul
         assert len(table["cells"]) == 3 and len(table["cells"][0]) == 2 and len(table["rules"]) == 2
     assert cells(page(PLAY, [rule(1, 142.46, 220.37, 102.97, 0.87), rule(2, 142.46, 220.37, 149.58, 0.87)]))[0] == \
         ["Play", "▷ start"]
+
+
+# codereview11's cm.pdf: the comment-syntax table as {lr}, its comments right-aligned and so
+# ending flush (248.77-248.81), as an algorithm's \Comment do; and as {ll} with keys of three
+# words, a statement's length. Every row is a key and a comment: a column of them, a table's.
+COMMENT_SYNTAX_RIGHT: list[Word] = [
+    ("C++", "CMSS10", 10.909, 113.99, 137.9, 107.52, 118.43, 116.04),
+    ("//", "CMSS10", 10.909, 172.88, 183.79, 107.52, 118.43, 116.04),
+    ("line", "CMSS10", 10.909, 187.43, 203.09, 107.52, 118.43, 116.04),
+    ("comment", "CMSS10", 10.909, 206.73, 248.77, 107.52, 118.43, 116.04),
+    ("C", "CMSS10", 10.909, 113.99, 120.95, 121.07, 131.97, 129.59),
+    ("/*", "CMSS10", 10.909, 149.87, 160.77, 121.07, 131.97, 129.59),
+    ("block", "CMSS10", 10.909, 164.42, 188.57, 121.07, 131.97, 129.59),
+    ("comment", "CMSS10", 10.909, 192.2, 234.24, 121.07, 131.97, 129.59),
+    ("*/", "CMSS10", 10.909, 237.87, 248.78, 121.07, 131.97, 129.59),
+    ("Java", "CMSS10", 10.909, 113.99, 134.64, 134.61, 145.52, 143.14),
+    ("//", "CMSS10", 10.909, 216.8, 227.71, 134.61, 145.52, 143.14),
+    ("also", "CMSS10", 10.909, 231.35, 248.81, 134.61, 145.52, 143.14),
+]
+LONG_KEYS: list[Word] = [
+    ("Single", "CMSS10", 10.909, 79.43, 106.6, 107.52, 118.43, 116.04),
+    ("line", "CMSS10", 10.909, 110.23, 125.9, 107.52, 118.43, 116.04),
+    ("comment", "CMSS10", 10.909, 129.54, 171.57, 107.52, 118.43, 116.04),
+    ("//", "CMSS10", 10.909, 231.01, 241.92, 107.52, 118.43, 116.04),
+    ("text", "CMSS10", 10.909, 245.56, 263.31, 107.52, 118.43, 116.04),
+    ("Block", "CMSS10", 10.909, 79.43, 105.21, 121.07, 131.97, 129.59),
+    ("comment", "CMSS10", 10.909, 108.85, 150.88, 121.07, 131.97, 129.59),
+    ("form", "CMSS10", 10.909, 154.52, 175.38, 121.07, 131.97, 129.59),
+    ("/*", "CMSS10", 10.909, 231.03, 241.94, 121.07, 131.97, 129.59),
+    ("text", "CMSS10", 10.909, 245.58, 263.33, 121.07, 131.97, 129.59),
+    ("*/", "CMSS10", 10.909, 266.96, 277.87, 121.07, 131.97, 129.59),
+    ("Documentation", "CMSS10", 10.909, 79.43, 149.46, 134.61, 145.52, 143.14),
+    ("comment", "CMSS10", 10.909, 153.09, 195.13, 134.61, 145.52, 143.14),
+    ("style", "CMSS10", 10.909, 198.77, 219.05, 134.61, 145.52, 143.14),
+    ("/**", "CMSS10", 10.909, 231.01, 247.37, 134.61, 145.52, 143.14),
+    ("text", "CMSS10", 10.909, 251.0, 268.75, 134.61, 145.52, 143.14),
+    ("*/", "CMSS10", 10.909, 272.4, 283.31, 134.61, 145.52, 143.14),
+]
+
+
+def test_a_ruled_table_of_flush_or_long_keyed_comments_is_a_table():
+    """Comments flush right or after a statement's words make an algorithm's only when some
+    row holds none (its caption's, its other statements): the {lr} table was a math picture of
+    its keys and two text boxes, the long-keyed one a table without its rules."""
+    for words, x0, x1, first in ((COMMENT_SYNTAX_RIGHT, 108.01, 254.83, ["C++", "// line comment"]),
+                                 (LONG_KEYS, 73.45, 289.39, ["Single line comment", "// text"])):
+        slide = page(words, [rule(1, x0, x1, 102.97, 0.87), rule(2, x0, x1, 149.58, 0.87)])
+        assert kinds(slide) == ["table/table"]
+        table = next(e for e in slide["elements"] if e["kind"] == "table")
+        assert len(table["cells"]) == 3 and len(table["rules"]) == 2 and cells(slide)[0] == first

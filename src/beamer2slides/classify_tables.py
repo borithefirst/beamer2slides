@@ -89,8 +89,8 @@ class TablesMixin(PageState):
             run_on = self.sides_run_on(Rect(x0, y0, x1, y1))
             y0, y1 = run_on.y0, run_on.y1
             rows = self.rows_between(Rect(x0, y0, x1, y1))
-            flush = comments_flush(rows, x1)
-            if len(rows) >= 2 and any(cells_apart(row, flush) for row in rows):
+            comments = block_comments(rows, x1)
+            if len(rows) >= 2 and any(cells_apart(row, comments) for row in rows):
                 out |= {i for i, _ in group}
         return out
 
@@ -751,30 +751,40 @@ FLUSH_COMMENT_PT = 1.0
 # media symbols is a word or two ('C++ | // line comment', 'Play | ▷ start').
 STATEMENT_WORDS = 3
 
+Comments = Literal["column", "flush", "ragged"]
+"""How a block's comment marks stand (`block_comments`): a table's column of them, an
+algorithm's comments flush right, or comments ending ragged."""
+
 
 def opens_comment(row: list[RawSpan], k: int) -> bool:
     return row[k]["text"].lstrip().startswith(PSEUDOCODE_COMMENTS)
 
 
-def comments_flush(rows: list[list[RawSpan]], right: float) -> bool:
-    """The rows' comments (a gap of more than an em, `cell_gaps`, before a comment mark) end
+def block_comments(rows: list[list[RawSpan]], right: float) -> Comments:
+    """How the rows' comments (a gap of more than an em, `cell_gaps`, before a comment mark)
+    stand. A "column" when every row holds one: a table's column of comment marks, each row its
+    key and its comment (codereview11 cm.pdf: a booktabs {lr} table's right-aligned
+    '// line comment', '/* block comment */', '// also' end flush, at 248.77-248.81), where an
+    algorithm comments some statements only, under its caption's row. "flush" when they end
     flush right, as \\Comment's \\hfill and \\tcp* set them: two or more ending together, or a
-    lone one at the rules' end (`right`)."""
+    lone one at the rules' end (`right`). Else "ragged"."""
     ends = [row[-1]["bbox"][2] for row in rows if any(opens_comment(row, k) for k in cell_gaps(row))]
+    if ends and len(ends) == len(rows):
+        return "column"
     if len(ends) == 1:
-        return abs(ends[0] - right) <= FLUSH_COMMENT_PT
-    return len(ends) >= 2 and max(ends) - min(ends) <= FLUSH_COMMENT_PT
+        return "flush" if abs(ends[0] - right) <= FLUSH_COMMENT_PT else "ragged"
+    return "flush" if len(ends) >= 2 and max(ends) - min(ends) <= FLUSH_COMMENT_PT else "ragged"
 
 
-def pseudocode_gap(row: list[RawSpan], k: int, flush: bool) -> bool:
+def pseudocode_gap(row: list[RawSpan], k: int, comments: Comments) -> bool:
     """The gap before row[k] (the row left to right) is pseudocode's, not a table's: after the
     row's line number ("2:", `LISTING_NUMBER`, the statement indented by its nesting: 2.0, 3.5,
     5.0 em in algpx.pdf; a table's "[2]" or "2" opening a row is a cell) or before a comment
     (`PSEUDOCODE_COMMENTS`: 12.4 em before '▷ search range', 13.5 em before '// uncovered
-    elements remain') where the block's comments end flush right (`comments_flush`) or a
-    statement stands before it (`STATEMENT_WORDS`). A ruled two-column table of comment syntax
-    or of media symbols ('Play | ▷ start') has only such gaps, and lost its rules or its cells
-    (codereview10 item 2)."""
+    elements remain') where the block's comments (`block_comments`) end flush right, or end
+    ragged after a statement (`STATEMENT_WORDS`), and are no column of them. A ruled two-column
+    table of comment syntax or of media symbols ('Play | ▷ start') has only such gaps, and lost
+    its rules or its cells (codereview10 item 2, codereview11 cm.pdf)."""
     if k == 1 and LISTING_NUMBER.fullmatch(row[0]["text"].strip()):
         return True
     if not opens_comment(row, k):
@@ -782,7 +792,15 @@ def pseudocode_gap(row: list[RawSpan], k: int, flush: bool) -> bool:
     words = [w for s in row[:k] for w in s["text"].split()]
     if words and LISTING_NUMBER.fullmatch(words[0]):
         words = words[1:]
-    return flush or len(words) >= STATEMENT_WORDS
+    match comments:
+        case "column":
+            return False
+        case "flush":
+            return True
+        case "ragged":
+            return len(words) >= STATEMENT_WORDS
+        case _:
+            assert_never(comments)
 
 
 def cell_gaps(row: list[RawSpan]) -> list[int]:
@@ -791,10 +809,10 @@ def cell_gaps(row: list[RawSpan]) -> list[int]:
             if row[k]["bbox"][0] - row[k - 1]["bbox"][2] >= max(row[k - 1]["size"], row[k]["size"])]
 
 
-def cells_apart(row: list[RawSpan], flush: bool) -> bool:
+def cells_apart(row: list[RawSpan], comments: Comments) -> bool:
     """The row (left to right) holds cells: words set more than an em apart, where the gap is no
-    pseudocode's (`pseudocode_gap`; flush: the block's comments end flush right)."""
-    return any(not pseudocode_gap(row, k, flush) for k in cell_gaps(row))
+    pseudocode's (`pseudocode_gap`; comments: how the block's comments stand)."""
+    return any(not pseudocode_gap(row, k, comments) for k in cell_gaps(row))
 
 
 def pseudocode_rows(rows: list[list[RawSpan]], right: float) -> bool:
@@ -804,10 +822,10 @@ def pseudocode_rows(rows: list[list[RawSpan]], right: float) -> bool:
     (algorithm + algorithmicx, algorithm2e [ruled]) draws three rules of one extent, a table's:
     as a table's frame its span was one picture (hunt talks2-1: algpx.pdf 12 of 191 characters
     native, full.pdf 15 of 196), where the same algorithmic outside a float was native text."""
-    flush = comments_flush(rows, right)
-    return bool(rows) and not any(cells_apart(row, flush) for row in rows) and (
+    comments = block_comments(rows, right)
+    return bool(rows) and not any(cells_apart(row, comments) for row in rows) and (
         numbered_lines([row[0]["text"] for row in rows])
-        or any(pseudocode_gap(row, k, flush) for row in rows for k in cell_gaps(row)))
+        or any(pseudocode_gap(row, k, comments) for row in rows for k in cell_gaps(row)))
 
 
 class TableRows:
