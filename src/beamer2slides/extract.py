@@ -14,7 +14,7 @@ import numpy as np
 
 from . import bidi, type3
 from .cjk_glue import CJK_GLUE, boundary, chinese_or_japanese, in_glue
-from .classify_model import extension_font
+from .classify_model import ACCENTS, extension_font
 from .fonts import font_info
 from .pdf import NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Char, Document, Page, PdfDocument, PdfError, char_box
 from .pdf.api import Drawing, Link, clip_cuts, clipped_box, fill_drawing, font_metrics, stretch_across
@@ -1739,14 +1739,93 @@ def _low_quotes(chars: list[Char]) -> list[Char]:
     return out
 
 
+# A mark TeX builds from a glyph of its own over or under a letter: OT1's \accent (¨ then O,
+# kerned back -0.62 em over a capital, past BACK_GAP: 'Osterreicḧ'), \c and T1's \k set after a
+# letter taller than 1ex by \ooalign (S then ¸: 'Si̧şli', 'us̨as'), T1's \textcommabelow (s then a
+# script-size comma 0.14 em down: SFSS0600 at 5.98 under SFSS1095 at 10.91, multilingual
+# m_baltic.pdf) and \textcommaabove (‘ 0.31 em up before g). classify composed the mark with the
+# next letter in reading order, which was the wrong one for a mark set after its letter
+# ('Ca̧ marche', 'Arhus,̊'); a raised accent kept its own baseline, splitting its word or eating
+# the word space before it ('andÎle-de-France'); a comma left the word an overprint hole
+# ('Brâncus ,'). The letter is the neighbour (before or after it in the content) whose room - its
+# advance and its ink - holds the middle of the mark's ink, of the mark's font in the same face
+# (CM's accents over a math letter come from another font: \hat x stays classify's), on the
+# baseline the mark's kind allows: the precomposed letter (NFC), its ink the two together.
+BUILT_ABOVE = (-SAME_BASELINE, 0.5)    # em the mark's baseline is above its letter's: OT1 over a capital 0.25
+BUILT_BELOW = (-SAME_BASELINE, SAME_BASELINE)  # a cedilla or an ogonek on its letter's baseline
+COMMA_BELOW = (-0.3, -SAME_BASELINE)   # \textcommabelow: 0.31 ex down
+COMMA_ABOVE = (0.1, 0.5)               # \textcommaabove: 0.31 em up
+COMMA_SIZE = 0.8                       # a script-size comma's size over its letter's (0.55)
+BELOW_MARKS = {"¸": "̧", "˛": "̨"}
+COMMA_MARKS = ("̦", "̧")     # ș ț take a comma below, ķ ļ ņ ŗ a cedilla (drawn as one)
+
+
+def _built_mark(mark: Char, letter: Char) -> str | None:
+    """The precomposed letter `mark` draws over or under `letter` when TeX built it from the two
+    (`BUILT_ABOVE`...), else None."""
+    if letter.synthetic or letter.dir != mark.dir or len(letter.c) != 1 or not letter.c.isalpha() \
+            or letter.size <= 0 or re.sub(r"\d+", "", letter.font) != re.sub(r"\d+", "", mark.font) \
+            or font_info(letter.font).family == "math":
+        return None
+    raise_ = (letter.origin[1] - mark.origin[1]) / letter.size
+    same_size = abs(mark.size - letter.size) <= 0.01 * letter.size
+    small = mark.size <= COMMA_SIZE * letter.size
+    above = (mark.ink[1] + mark.ink[3]) < (letter.ink[1] + letter.ink[3])
+    marks: tuple[str, ...] = ()
+    if mark.c in BELOW_MARKS and same_size and not above and BUILT_BELOW[0] <= raise_ <= BUILT_BELOW[1]:
+        marks = (BELOW_MARKS[mark.c],)
+    elif mark.c in ACCENTS and mark.c not in BELOW_MARKS and same_size and above \
+            and BUILT_ABOVE[0] <= raise_ <= BUILT_ABOVE[1] and not (mark.c == "`" and font_info(mark.font).family == "mono"):
+        marks = (ACCENTS[mark.c],)
+    elif mark.c == "," and small and not above and COMMA_BELOW[0] <= raise_ <= COMMA_BELOW[1]:
+        marks = COMMA_MARKS
+    elif mark.c == "‘" and small and above and letter.c == "g" and COMMA_ABOVE[0] <= raise_ <= COMMA_ABOVE[1]:
+        marks = ("̧",)  # (ģ is g with a cedilla, which its faces draw as a turned comma above)
+    middle = (mark.ink[0] + mark.ink[2]) / 2
+    if not marks or mark.ink[2] <= mark.ink[0] or \
+            not min(letter.ink[0], letter.origin[0]) <= middle <= max(letter.ink[2], letter.origin[0] + letter.advance):
+        return None
+    base = "ij"["ıȷ".index(letter.c)] if letter.c in "ıȷ" and marks[0] not in BELOW_MARKS.values() else letter.c
+    return next((one for one in (unicodedata.normalize("NFC", base + m) for m in marks) if len(one) == 1), None)
+
+
+def _built_accents(chars: list[Char]) -> list[Char]:
+    """The characters with each mark TeX built over or under a letter from a glyph of its own
+    (`_built_mark`) composed into that letter, the mark itself gone."""
+    if not any(ch.c in ACCENTS or ch.c in ",‘" for ch in chars):
+        return chars
+    out: list[Char | None] = list(chars)
+    for k, mark in enumerate(chars):
+        if mark.synthetic or mark.dir != (1.0, 0.0) or not (mark.c in ACCENTS or mark.c in ",‘"):
+            continue
+        middle = (mark.ink[0] + mark.ink[2]) / 2
+        found: list[tuple[float, int, str]] = []
+        for j in (k - 1, k + 1):
+            letter = out[j] if 0 <= j < len(out) else None
+            composed = _built_mark(mark, letter) if letter is not None else None
+            if letter is not None and composed is not None:
+                found.append((abs((letter.ink[0] + letter.ink[2]) / 2 - middle), j, composed))
+        if found:
+            _, j, composed = min(found)
+            letter = out[j]
+            if letter is not None:
+                ink = (min(letter.ink[0], mark.ink[0]), min(letter.ink[1], mark.ink[1]),
+                       max(letter.ink[2], mark.ink[2]), max(letter.ink[3], mark.ink[3]))
+                out[j] = dataclasses.replace(letter, c=composed, ink=ink)
+                out[k] = None
+    return [ch for ch in out if ch is not None]
+
+
 def page_chars(page: Page) -> tuple[list[Char], set[int]]:
     """The page's characters, those in bitmap TeX fonts (Type 3: pdflatex without cm-super) read
     as their encoding says and named for their TeX font (`type3`), right-to-left lines as the page
     draws them (`bidi.visual_chars`), and the font ids read as TeX fonts; a character whose size
-    is no em of its font at its em (`_em_sizes`), OT1's lowered ” and ’ as „ and ‚ (`_low_quotes`)."""
+    is no em of its font at its em (`_em_sizes`), OT1's lowered ” and ’ as „ and ‚ (`_low_quotes`),
+    a mark TeX built from a glyph of its own as its precomposed letter (`_built_accents`)."""
     chars = page.chars()
     found = type3.page_fonts(chars)
-    return bidi.visual_chars(_low_quotes(_em_sizes(type3.decode(chars, found) if found else chars))), set(found)
+    return bidi.visual_chars(_built_accents(_low_quotes(_em_sizes(type3.decode(chars, found) if found else chars)))), \
+        set(found)
 
 
 class Reading:

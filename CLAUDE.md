@@ -260,7 +260,7 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
 after a sentence, a script or a formula letter is U+2008 + space where the line has room,
 `wide_gap`/`widens_after`/`widened`, read back as one space by `inverse.latex_escape`; the
 prose space at an edge of inline code gets U+2006s before it, `mono_edges.edge_fill`; emit keeps
-a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_text.within_budget`); OT1 accents compose (`compose_accents`), its lowered ” ’ are „ ‚ on their word's baseline (`extract._low_quotes`), `\not`
+a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_text.within_budget`); OT1 accents compose (`compose_accents`; a mark TeX built from a glyph of its own - OT1 \accent, \c or \k after a tall letter, T1 \textcommabelow - is the precomposed letter whose advance or ink holds its ink, `extract._built_accents`), its lowered ” ’ are „ ‚ on their word's baseline (`extract._low_quotes`), `\not`
   negates (`negate`; its slash over the relation is no overprint, `graphic_holes`, nor \notin's /
   over ∈: ∉, ≇). Every text range emit writes is UTF-16 (`emit.u16`: astral math letters). A
   run inside a sentence keeps its paragraph's size (`emit.in_sentence`); leader dots and ellipses
