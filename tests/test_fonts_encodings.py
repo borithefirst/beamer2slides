@@ -8,6 +8,7 @@ import pytest
 
 from beamer2slides.classify import (PageClassifier, Rect, compose_accents, math_family, math_pieces, math_text,
                                     negate, new_line, new_paragraph, new_span, type3_symbol)
+from beamer2slides.classify_model import extension_font
 from beamer2slides.fonts import font_info, google_font, plain_face
 from beamer2slides.ir import Run
 from beamer2slides.raw_types import RawSpan
@@ -36,15 +37,63 @@ from beamer2slides.raw_types import RawSpan
     ("ArialUnicodeMS", "sans", False, False, False),                 # "code" in Unicode is not code
     ("FiraSans-Medium", "sans", False, False, False),                # Medium is not bold
     ("LMRomanCaps10-Regular", "serif", False, False, True),
+    # xelatex's CMap suffix says nothing of the face (fonts-8: an italic and small caps lost)
+    ("ABCDEF+MinionPro-It-Identity-H", "serif", False, True, False),
+    ("MinionPro-SC-Identity-H", "serif", False, False, True),
+    ("LibertinusSerif-BoldItalic-Identity-H", "serif", True, True, False),
+    # CM Bright (fonts-2: a cmbright deck was PT Serif throughout, its bold, italic and code lost):
+    # OT1's HFBR*, cm-super's T1 SFB*, and their typewriter light
+    ("HFBR10", "sans", False, False, False), ("HFBR8", "sans", False, False, False),
+    ("HFBRBX10", "sans", True, False, False), ("HFBRSL10", "sans", False, True, False),
+    ("HFTL10", "mono", False, False, False), ("HFSLTL10", "mono", False, True, False),
+    ("SFBMR10", "sans", False, False, False), ("SFBMR8", "sans", False, False, False),
+    ("SFBBX10", "sans", True, False, False), ("SFBMO10", "sans", False, True, False),
+    ("SFBSR10", "sans", True, False, False), ("SFBSO17", "sans", True, True, False),
+    ("SFBTL10", "mono", False, False, False), ("SFBTO10", "mono", False, True, False),
+    ("SFBX1000", "serif", True, False, False),                       # (EC's bold, not CM Bright's)
+    # kpfonts (fonts-4): Medium is its bold, Sf- its sans, Tt- its typewriter, Sc its small caps
+    ("Kp-Regular", "serif", False, False, False), ("Kp-Medium", "serif", True, False, False),
+    ("Kp-MediumItalic", "serif", True, True, False), ("Kp-Expert-Medium", "serif", True, False, False),
+    ("Kp-SmallCaps-Regular", "serif", False, False, True), ("Kp-SC-Expert-Regular", "serif", False, False, True),
+    ("Kp-Light-Medium", "serif", True, False, False),
+    ("Sf-Kp-Regular", "sans", False, False, False), ("Sf-Kp-Medium-Slant_167", "sans", True, True, False),
+    ("Sf-Kp-Regular-Slant_167", "sans", False, True, False), ("Sf-Kp-Sc-Regular", "sans", False, False, True),
+    ("Tt-Kp-Regular", "mono", False, False, False), ("Tt-Kp-Medium", "mono", True, False, False),
 ])
 def test_a_font_name_says_its_class_and_style(name: str, family: str, bold: bool, italic: bool, smallcaps: bool) -> None:
     info = font_info(name)
     assert (info.family, info.bold, info.italic, info.smallcaps) == (family, bold, italic, smallcaps)
 
 
-@pytest.mark.parametrize("name", ["NewTXMI", "txsys", "txmiaX", "PazoMath-Italic", "LibertinusT1Math"])
+def test_cm_bright_has_no_computer_modern_optical_size() -> None:
+    # its widths are not CMSS's (CM_ADVANCES): sized as an unknown sans face, no shape ratio from CM's
+    assert font_info("HFBR8").design_size is None and font_info("SFBMR10").design_size is None
+
+
+@pytest.mark.parametrize("name", [
+    "NewTXMI", "txsys", "txmiaX", "PazoMath-Italic", "LibertinusT1Math",
+    "zsfmi-reg", "zsfmia-reg", "zsfmi-bol", "rtxmi", "rtxbmi5", "rntxmi",  # newtxsf, newtxmath (fonts-7)
+    "HFBRMI10", "HFBRMB10", "HFBRSY8", "HFBRAS10", "HFBRBS10",              # CM Bright (fonts-2)
+    "Kp--M-Italic", "Kp--M-Sy-Regular", "Kp--M-Sya-Regular", "Kp--M-Ex-Regular", "Kp--M-Exa-Medium",
+    "Kp--M-Regular", "Kp-Light-M-Italic", "Kp-Light-M-Medium",               # kpfonts (fonts-4)
+])
 def test_newtx_and_friends_math_fonts_are_math(name: str) -> None:
     assert font_info(name).family == "math"
+
+
+def test_kpfonts_extension_is_an_extension_font() -> None:
+    # fonts-4: Kp--M-Ex-Regular's ∑ hung from its origin unseen and stayed baked (stray_ink 721 px)
+    for name in ("ABCDEF+Kp--M-Ex-Regular", "Kp--M-Exa-Regular", "Kp-Light-M-Ex-Medium", "Kp--M-Exa-Medium"):
+        assert extension_font(name), name
+    for name in ("Kp-Medium", "Kp-Expert-Regular", "Kp--M-Sy-Regular", "Kp-Light-Medium"):
+        assert not extension_font(name), name
+
+
+@pytest.mark.parametrize("font, italic", [("zsfmi-reg", True), ("zsfmia-reg", False), ("HFBRMI10", True),
+                                          ("rtxmi", False), ("Kp--M-Italic", True)])
+def test_math_letters_of_the_new_math_fonts_slant_as_their_font_does(font: str, italic: bool) -> None:
+    # firanewtx (fonts-7): newtxsf's θ η λ were upright PT Serif text among Fira Sans words
+    assert math_text(font, "θ") == ("θ", italic)
 
 
 def test_stand_ins_set_the_pdfs_widths():

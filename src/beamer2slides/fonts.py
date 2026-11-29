@@ -33,10 +33,17 @@ MATH_PREFIXES = (
     # newtx / newpx / txfonts / pxfonts math: letters (NewTXMI, txmiaX), symbols (txsys), extension
     "NEWTXMI", "NEWTXBMI", "NEWPXMI", "NEWPXBMI", "NTXMI", "NTXBMI", "NTXSY", "NTXEX", "TXMI",
     "TXBMI", "TXSY", "TXBSY", "TXEX", "PXMI", "PXBMI", "PXSY", "PXBSY", "PXEX",
-)  # plus any name containing MATH
-# Math fonts whose letters are italic (math_text): CMMI and its cousins; PazoMath-Italic and
-# the like say so in their name.
-MATH_ITALIC_RE = re.compile(r"^(CMMI|LMMATHITALIC|NEWTXB?MI|NEWPXB?MI|NTXB?MI|TXB?MI|PXB?MI)|ITALIC")
+    # newtxmath's rtxmi / rntxmi (its upright letters and punctuation) and newtxsf's sans letters
+    # (zsfmi-reg, zsfmia-reg): read as text, newtxsf's θ η λ were upright PT Serif in a Fira deck
+    "RTXMI", "RTXBMI", "RNTXMI", "RNTXBMI", "ZSFMI",
+    # CM Bright's math (cmbright: letters HFBRMI, bold HFBRMB, symbols HFBRSY, AMS HFBRAS / HFBRBS)
+    "HFBRMI", "HFBRMB", "HFBRSY", "HFBRAS", "HFBRBS",
+)  # plus any name containing MATH, and kpfonts' math (`kpfonts_face`)
+# Math fonts whose letters are italic (math_text): CMMI and its cousins (newtxsf's zsfmi, not its
+# zsfmia; CM Bright's HFBRMI and HFBRMB); PazoMath-Italic, Kp--M-Italic and the like say so in
+# their name.
+MATH_ITALIC_RE = re.compile(r"^(CMMI|LMMATHITALIC|NEWTXB?MI|NEWPXB?MI|NTXB?MI|TXB?MI|PXB?MI|ZSFMI(?!A)|HFBRM[IB])"
+                            r"|ITALIC")
 # Math-letter fonts whose letters are a serif's (Computer Modern's, Times', Palatino's), whatever
 # family the words around them are in: beamer's sans math still takes its Greek from CMMI.
 SERIF_MATH_LETTERS_RE = re.compile(r"^(CMMI|LMMATHITALIC|NEWTXB?MI|NEWPXB?MI|NTXB?MI|TXB?MI|PXB?MI|PAZOMATH)")
@@ -78,6 +85,27 @@ EC_VARIANTS = {
     "ST": ("mono", False, True, False), "TC": ("mono", False, False, True),
 }
 EC_NAME_RE = re.compile(r"(SF|EC|TC|LA)([A-Z]{2})(\d{4})")
+# CM Bright (cmbright, Walter Schmidt's sans Computer Modern): its OT1 Type 1 names HFBR<variant>
+# <size> and its typewriter light HFTL / HFSLTL (hfbright.map), cm-super's T1 ones SFB<variant>
+# <size> (SFBMR10, SFBBX10, sfb*.pfb). They matched neither CM's names nor EC's: a cmbright deck
+# came out PT Serif throughout, its bold, italic and code lost. Its metrics are not CM's: no
+# optical size (CM_ADVANCES' CMSS faces are not its widths).
+CM_BRIGHT_RE = re.compile(r"(HF[A-Z]+|SFB[A-Z]{2})(\d{1,2})")
+CM_BRIGHT_VARIANTS = {
+    "HFBR": ("sans", False, False, False), "HFBRBX": ("sans", True, False, False),
+    "HFBRSL": ("sans", False, True, False), "HFTL": ("mono", False, False, False),
+    "HFSLTL": ("mono", False, True, False),
+    "SFBMR": ("sans", False, False, False), "SFBMO": ("sans", False, True, False),
+    "SFBSR": ("sans", True, False, False), "SFBSO": ("sans", True, True, False),  # (semibold)
+    "SFBBX": ("sans", True, False, False), "SFBTL": ("mono", False, False, False),
+    "SFBTO": ("mono", False, True, False),
+}
+# kpfonts' Type 1 names (kpfonts.map): Kp-<style> its serif, Sf-Kp-<style> its sans, Tt-Kp-<style>
+# its typewriter, Kp-Light-... its light cut, Kp--M-... and Kp-Light-M-... its math. Its \bfseries
+# is Medium (Kp-Medium, Sf-Kp-Medium-Slant_167), its small caps SmallCaps, Smallcaps, SC or Sc
+# (Kp-SC-Expert-Regular, Sf-Kp-Sc-Regular). Read by the general rules every face was a regular
+# serif (Sf- and Tt- say no class, and Medium is no other family's bold) and its math was text.
+KPFONTS_RE = re.compile(r"(Sf-|Tt-)?Kp-(Light-)?(.+)")
 
 
 # PDF font name prefix (spaces removed) -> Google Fonts family available in Google Slides.
@@ -233,6 +261,16 @@ WEIGHTS = [("thin", 100), ("hairline", 100), ("extralight", 200), ("ultralight",
            ("extrabold", 800), ("ultrabold", 800), ("bold", 700), ("black", 900), ("heavy", 900)]
 
 
+IDENTITY_SUFFIX = re.compile(r"-Identity-[HV]$")
+
+
+def base_name(name: str) -> str:
+    """A PDF font's name without its subset tag ('ABCDEF+') and xdvipdfmx's CMap suffix
+    (`IDENTITY_SUFFIX`), neither of which says anything of the face: read with the suffix,
+    'MinionPro-It-Identity-H' was no italic and 'MinionPro-SC-Identity-H' no small caps."""
+    return IDENTITY_SUFFIX.sub("", name.split("+", 1)[-1])
+
+
 @lru_cache(maxsize=None)
 def google_font(name: str) -> tuple[str, int, bool] | None:
     """(Google family, weight, italic) when the PDF font is itself a Google font, e.g.
@@ -240,8 +278,7 @@ def google_font(name: str) -> tuple[str, int, bool] | None:
     cjk = cjk_font(name)
     if cjk:
         return cjk
-    base = name.split("+", 1)[-1]
-    base = re.sub(r"-Identity-H$", "", base)
+    base = base_name(name)
     family_part, _, style = base.partition("-")
     family_part = family_part.replace(" ", "")
     # TeX Gyre and friends come lower-cased from some engines ("texgyreheros-bold").
@@ -395,14 +432,33 @@ def letter_face(font: str) -> str | None:
     return next((face for prefix, face in LETTER_FACES if key.startswith(prefix)), CALLIGRAPHIC_FACE)
 
 
+def kpfonts_face(base: str) -> FontInfo | None:
+    """The face a kpfonts Type 1 name (`KPFONTS_RE`, without its subset tag) says, e.g.
+    'Sf-Kp-Medium-Slant_167' -> bold italic sans, 'Kp--M-Italic' -> math; None for any other name."""
+    m = KPFONTS_RE.fullmatch(base)
+    if m is None:
+        return None
+    kind, _, rest = m.groups()
+    if re.match(r"-?M-", rest):  # Kp--M-Italic, Kp-Light-M-Sy-Regular (Kp-Light-Medium is no math)
+        return plain_face("math")
+    words = re.split(r"[-_]", rest.lower())
+    return FontInfo(family="sans" if kind == "Sf-" else "mono" if kind == "Tt-" else "serif",
+                    bold=any(w.startswith("medium") for w in words),
+                    italic=any("italic" in w or w == "slant" for w in words),
+                    smallcaps=any("smallcaps" in w or w == "sc" for w in words), design_size=None)
+
+
 @lru_cache(maxsize=None)
 def font_info(name: str) -> FontInfo:
-    base = name.split("+", 1)[-1]
+    base = base_name(name)
     key = re.sub(r"[^A-Z0-9]", "", base.upper())
     if ICON_FONT_RE.search(key):
         return plain_face("icon")
     if key.startswith(MATH_PREFIXES) or "MATH" in key:
         return plain_face("math")
+    kp = kpfonts_face(base)
+    if kp is not None:
+        return kp
 
     m = re.fullmatch(r"CM([A-Z]+)(\d+)", key)
     if m and m.group(1) in CM_VARIANTS:
@@ -410,6 +466,10 @@ def font_info(name: str) -> FontInfo:
     m = EC_NAME_RE.fullmatch(key)
     if m and m.group(2) in EC_VARIANTS:
         return variant_face(EC_VARIANTS[m.group(2)], int(m.group(3)) / 100)
+    m = CM_BRIGHT_RE.fullmatch(key)
+    if m and m.group(1) in CM_BRIGHT_VARIANTS:
+        family, bold, italic, smallcaps = CM_BRIGHT_VARIANTS[m.group(1)]
+        return FontInfo(family=family, bold=bold, italic=italic, smallcaps=smallcaps, design_size=None)
 
     # Latin Modern (LMSans10-Bold, LMRomanCaps10-Regular, LMMono10-Italic, ...) and
     # anything else: read the class and the style from the name.

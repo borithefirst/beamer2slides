@@ -13,8 +13,9 @@ from .raw_types import PathItem, RawDrawing
 
 
 # Math extension fonts: big operators, big delimiters, radical signs - glyphs that hang from their
-# origin (Computer Modern's CMEX, Latin Modern's LMMathExtension, txfonts/pxfonts/newtx's).
-EXTENSION_FONT_RE = re.compile(r"^(CMEX|EUEX|ESINT|(NEW)?(N?TX|PX)EX)|MATHEXTENSION")
+# origin (Computer Modern's CMEX, Latin Modern's LMMathExtension, txfonts/pxfonts/newtx's, kpfonts'
+# Kp--M-Ex-Regular / Kp--M-Exa-Regular and their light and medium cuts: its ∑ stayed baked).
+EXTENSION_FONT_RE = re.compile(r"^(CMEX|EUEX|ESINT|(NEW)?(N?TX|PX)EX|KP(LIGHT)?MEXA?(REGULAR|MEDIUM))|MATHEXTENSION")
 
 
 @functools.lru_cache(maxsize=None)

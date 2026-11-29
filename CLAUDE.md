@@ -225,7 +225,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   xeCJK drops its blank half); a luatexja span reports 0.962 of its TeX size, which line pitch is judged
   by (`tex_size`). Font names
   map through family tables (`fonts.font_info`: `SANS_FAMILIES`, `TEX_TT_RE`, `LIBERTINE_RE`;
-  0.6 em monos -> Roboto Mono; CJK faces -> Noto Sans/Serif JP/SC/TC/KR, `fonts.cjk_font`; a CM sans
+  CM Bright's HFBR*/SFB* `CM_BRIGHT_RE`; kpfonts `kpfonts_face`, Medium its bold, Sf-/Tt- its
+  sans/mono; `base_name` drops xelatex's -Identity-H; 0.6 em monos -> Roboto Mono; CJK faces -> Noto Sans/Serif JP/SC/TC/KR, `fonts.cjk_font`; a CM sans
   cut of 6 pt or less is written at weight 600 (`FontMapper.optical_weight`), drawn Regular: Lato
   has no served medium and its Bold measured 27% heavier than the PDF's stroke, Regular 6% lighter;
   deck_ir reads it (and wave 4's 800) back as a small cut, not bold; CM math
