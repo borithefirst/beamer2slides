@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from beamer2slides import render
 from beamer2slides.arrays import Pixels
@@ -99,6 +100,69 @@ def test_the_writer_saves_through_save_png_as_it_is_when_it_runs(tmp_path: Path,
     finally:
         writer.close()
     assert kept == [tmp_path / "a.png"] and not (tmp_path / "a.png").exists()
+
+
+@pytest.mark.parametrize("workers", [0, 3])
+def test_a_repeated_picture_is_encoded_once_and_written_alike(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                              workers: int) -> None:
+    """Every page of a background template, or on one photo, is the same background: 25 slides
+    on one photo encoded 25 identical 4.8 MB PNGs, 17.4 s of their render's 25.8. A picture of
+    pixels handed over before is a copy of that one's file: the same bytes, encoded once."""
+    rng = np.random.default_rng(7)
+    ground = rng.integers(0, 256, (90, 160, 3), dtype=np.uint8)
+    other = ground.copy()
+    other[45, 80, 1] ^= 1   # (one value apart: another picture)
+    pictures = [ground.copy(), other, ground.copy(), ground[:, :80].copy(), ground.copy(), ground.copy()]
+    encoded: list[int] = []
+    fromarray = render.Image.fromarray
+
+    def counted(img: Pixels) -> Image.Image:
+        encoded.append(img.shape[1])
+        return fromarray(img)
+    writer = render.PngWriter(workers)
+    try:
+        monkeypatch.setattr(render.Image, "fromarray", counted)
+        for k, img in enumerate(pictures):
+            writer.save(img, tmp_path / "pages" / f"bg-{k}.png")
+        writer.save(pictures[0], tmp_path / "pages" / "bg-0.png")   # (the same file again: nothing to copy)
+        writer.finish()
+    finally:
+        writer.close()
+    monkeypatch.undo()
+    assert sorted(encoded) == [80, 160, 160]
+    for k, img in enumerate(pictures):
+        Image.fromarray(img).save(tmp_path / f"alone-{k}.png")
+        assert (tmp_path / "pages" / f"bg-{k}.png").read_bytes() == (tmp_path / f"alone-{k}.png").read_bytes()
+
+
+def test_a_replaced_save_png_still_sees_every_picture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """checks.convert_locally keeps the pictures in memory, by path: a repeated one too."""
+    kept: list[Path] = []
+
+    def keep(img: Pixels, path: Path) -> None:
+        kept.append(path)
+    writer = render.PngWriter(2)
+    try:
+        monkeypatch.setattr(render, "save_png", keep)
+        for name in ("a", "b"):
+            writer.save(np.zeros((2, 2, 3), np.uint8), tmp_path / f"{name}.png")
+        writer.finish()
+    finally:
+        writer.close()
+    assert sorted(kept) == [tmp_path / "a.png", tmp_path / "b.png"]
+
+
+def test_a_repeat_of_a_picture_whose_write_failed_fails_too(tmp_path: Path) -> None:
+    (tmp_path / "taken").write_text("a file where the first picture's folder would be")
+    writer = render.PngWriter(2)
+    try:
+        writer.save(np.zeros((2, 2, 3), np.uint8), tmp_path / "taken" / "a.png")
+        writer.save(np.zeros((2, 2, 3), np.uint8), tmp_path / "b.png")
+        with pytest.raises(OSError):
+            writer.finish()
+    finally:
+        writer.close()
+    assert not (tmp_path / "b.png").exists()
 
 
 def test_a_failed_write_is_raised(tmp_path: Path) -> None:

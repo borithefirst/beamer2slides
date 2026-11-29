@@ -12,8 +12,11 @@ picture) and then removed: their labels, vector paths inside the figure box and 
 within it.
 """
 
+import hashlib
 import io
 import os
+import shutil
+import threading
 from collections import deque
 from collections.abc import Callable, Collection, Iterable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -109,6 +112,14 @@ def save_png(img: Pixels, path: Path) -> None:
     Image.fromarray(img).save(path)
 
 
+OWN_SAVE_PNG = save_png  # (`PngWriter` copies a repeated picture's file only while nobody replaced it)
+
+
+def pixels_key(img: Pixels) -> tuple[bytes, tuple[int, ...], str]:
+    """What tells two pictures' pixels apart: a digest of their bytes, their shape and type."""
+    return hashlib.sha256(np.ascontiguousarray(img).data).digest(), img.shape, img.dtype.str
+
+
 def load_png(path: Path) -> RGB:
     return np.array(Image.open(path).convert("RGB"))
 
@@ -123,15 +134,46 @@ PNG_IN_FLIGHT = 8   # pictures waiting to be written at most (a page is 9 MB of 
 class PngWriter:
     """`save_png` (or another write, `submit`) on worker threads. A picture handed over is never
     changed afterwards. `finish` waits for every write and raises the first that failed; `close`
-    stops the threads."""
+    stops the threads. A picture of the same pixels as one handed over before is written as a
+    copy of that one's file, encoded once (`save`)."""
 
     def __init__(self, workers: int) -> None:
         self.pool = ThreadPoolExecutor(workers, thread_name_prefix="b2s-png") if workers else None
         self.pending: deque[Future[None]] = deque()
+        # pixels (`pixels_key`) -> the first picture of them: its path, once written
+        self.written: dict[tuple[bytes, tuple[int, ...], str], Future[Path]] = {}
+        self.lock = threading.Lock()
 
     def save(self, img: Pixels, path: Path) -> None:
-        # (save_png as the module holds it now: checks.convert_locally keeps pictures in memory)
-        self.submit(lambda: save_png(img, path))
+        self.submit(lambda: self._save(img, path))
+
+    def _save(self, img: Pixels, path: Path) -> None:
+        """One picture, on a writer thread. Every page of a background template, or under one
+        photo, is the same background: a deck of 25 slides on one photo encoded 25 identical
+        4.8 MB PNGs, 17.4 of its render's 25.8 s CPU. The pixels' digest decides: 4 ms for a
+        1600 x 900 background (hashlib lets the GIL go), whose PNG takes 50 to 700 ms."""
+        store = save_png  # (as the module holds it now: checks.convert_locally keeps pictures in memory)
+        if store is not OWN_SAVE_PNG:   # (every picture reaches a replaced one)
+            store(img, path)
+            return
+        key = pixels_key(img)
+        mine: Future[Path] = Future()
+        with self.lock:
+            first = self.written.get(key)
+            if first is None:
+                self.written[key] = mine
+        if first is None:
+            try:
+                store(img, path)
+            except BaseException as e:
+                mine.set_exception(e)
+                raise
+            mine.set_result(path)
+            return
+        source = first.result()   # (being written by the thread that took it first)
+        if source != path:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, path)
 
     def submit(self, job: Callable[[], None]) -> None:
         if self.pool is None:
