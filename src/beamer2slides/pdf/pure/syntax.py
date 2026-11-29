@@ -536,6 +536,28 @@ def content_operations(data: bytes, components: Components) -> Iterator[tuple[st
         operands = []
 
 
+def operation_ends(data: bytes) -> Iterator[tuple[str, list[Operand], int]]:
+    """`operations` of a content stream, each with the offset just past its operator (its operands
+    stand before it), so that a cut between two operations keeps both whole (`pdf.sheets`). Read
+    element by element, the slow path `content_operations` takes for anything unusual."""
+    parser = _StreamParser(data, 0)
+    operands: list[Operand] = []
+    while True:
+        e = parser.element()
+        if e is END:
+            return
+        if not isinstance(e, Op):
+            operands.append(None if e is _NOTHING else e)
+            continue
+        op = str.__str__(e)
+        if op == "BI":
+            image = _begin_image(parser, data, _device_components)
+            yield "BI", [] if image is None else [image], parser.pos
+        else:
+            yield op, operands, parser.pos
+        operands = []
+
+
 def _begin_image(parser: _StreamParser, data: bytes, components: Components) -> InlineImage | None:
     """Handle_BeginImage: /Key value pairs up to ID (any other keyword abandons the image and
     parsing goes on after BI), the data (ReadInlineStream), then every element up to the keyword EI;

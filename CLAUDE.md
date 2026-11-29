@@ -132,7 +132,8 @@ decorations) is a picture, or baked into a per-slide background picture.
   keeps every page; a kept page carries its dropped steps' notes (`carry_notes`); the log names
   what it merged in the given PDF's page numbers (`overlay_steps`); `--overlays all` keeps every page.
 - **Speaker notes** (`notes.py`, docs/speaker-notes.md): note pages of the default, compressed
-  and plain templates and a second screen (the note on any side, `notes.screen`) are read as text (paragraphs, `• `/`1. ` items, math as
+  and plain templates and a second screen (the note on any side, `notes.screen`; slides.pdf without the
+  note page's pgfpages group, `pdf.sheets.placed_only`: a long `=top` note ran over the slide) are read as text (paragraphs, `• `/`1. ` items, math as
   Unicode, links as `words (uri)`, a `\note<2>` carried to the kept step). Our
   `src/beamer2slides/tex/b2snotes.sty` (`notes-package` writes it) makes the PDF one presents from
   carry its notes two page widths right of each page (`notes.carried_blocks`, mode `carried`; no

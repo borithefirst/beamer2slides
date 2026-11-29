@@ -20,9 +20,9 @@ from beamer2slides.devtools.render_torture import pdf_bytes
 from beamer2slides.extract import extract, select_overlays
 from beamer2slides.inverse import Workspace, tex_env
 from beamer2slides.notes import NoteLine, NotesMode, Prepared, SourceNotes
-from beamer2slides.pdf import Char, Document, char_box
+from beamer2slides.pdf import Char, Document, char_box, sheets
 
-from .test_hidden_text import pdf_page
+from .test_hidden_text import form, pdf_page
 
 DECKS = Path(__file__).parent / "decks"
 TEX = DECKS / "30_speaker_notes.tex"
@@ -140,21 +140,28 @@ def text_at(size: int, x: int, y: int, words: str) -> bytes:
     return b"BT /F1 %d Tf %d %d Td (%s) Tj ET\n" % (size, x, y, words.encode())
 
 
+def logical_page(content: bytes, x: int, y: int) -> bytes:
+    """`content`, a 363 x 272 pt page, placed with its corner at (`x`, `y`) as pgfpages ships a
+    logical page: one top-level group whose first operation puts the page's centre in place."""
+    return b"q 1 0 0 1 %.1f %d cm q 1 0 0 1 -181.5 -136 cm\n%sQ Q\n" % (x + 181.5, y + 136, content)
+
+
 def screen_content(side: notes.Side) -> bytes:
     """The content of a one-page second screen of a 363 x 272 pt slide (PDF space, y up): the
-    slide drawn first, then the default note template's page on `side` - its grey header a
-    quarter of the page high, with the frame's title in small words at its right end, and the
-    note below it. On `=top` the note runs on past its page's foot, over the slide."""
+    slide drawn first, then the default note template's page on `side`, each a pgfpages logical
+    page - the note page's grey header a quarter of the page high, with the frame's title in
+    small words at its right end, and the note below it. On `=top` the note runs on past its
+    page's foot, over the slide (30_speaker_notes' "A long note": eleven lines)."""
     w, h = 363, 272
     slide_x, slide_y = (w if side == "left" else 0), (h if side == "bottom" else 0)
     note_x, note_y = (w if side == "right" else 0), (h if side == "top" else 0)
-    content = text_at(14, slide_x + 20, slide_y + 250, "Motivation") + text_at(11, slide_x + 20, slide_y + 150, "First point")
-    content += b"0.9 g %d %d %d 68 re f 0 g\n" % (note_x, note_y + h - 68, w)
-    content += text_at(4, note_x + 300, note_y + h - 40, "Motivation")
-    content += text_at(11, note_x + 20, note_y + 150, "Start slowly.")
+    slide = text_at(14, 20, 250, "Motivation") + text_at(11, 20, 150, "First point")
+    note = b"0.9 g 0 %d %d 68 re f 0 g\n" % (h - 68, w)
+    note += text_at(4, 300, h - 40, "Motivation")
+    note += text_at(11, 20, 150, "Start slowly.")
     if side == "top":
-        content += text_at(11, note_x + 20, note_y - 100, "Then run on.")
-    return content
+        note += text_at(11, 20, -100, "Then run on.")
+    return logical_page(slide, slide_x, slide_y) + logical_page(note, note_x, note_y)
 
 
 def second_screen(side: notes.Side) -> bytes:
@@ -167,8 +174,8 @@ def second_screen(side: notes.Side) -> bytes:
 def test_a_second_screen_shows_its_note_on_any_side(side: notes.Side, tmp_path: Path) -> None:
     """`show notes on second screen=left|bottom|top` as `=right`: the note read, the slide alone
     kept (`=left` and `=bottom` were one slide twice as large, with no notes). A long note on
-    `=top` runs on over the slide: its words are the note's, and the slide's too, as drawn
-    (docs/speaker-notes.md, Known limits)."""
+    `=top` runs on over the slide: its words are the note's, not the slide's (they were, a text
+    box of the slide reaching 22 pt above its page: `pdf.sheets`)."""
     pdf = tmp_path / "screen.pdf"
     pdf.write_bytes(second_screen(side))
     prepared = notes.prepare(pdf, tmp_path)
@@ -176,7 +183,23 @@ def test_a_second_screen_shows_its_note_on_any_side(side: notes.Side, tmp_path: 
     assert prepared.notes == {0: "Start slowly. Then run on." if side == "top" else "Start slowly."}
     page = extract(prepared.pdf, prepared.labels)["pages"][0]
     assert page["size"] == [363.0, 272.0]
-    assert [s["text"] for s in page["spans"]] == ["Motivation", "First point"] + (["Then run on."] if side == "top" else [])
+    assert [s["text"] for s in page["spans"]] == ["Motivation", "First point"]
+
+
+def test_a_cut_page_leaves_out_only_the_logical_pages_placed_off_it() -> None:
+    """`sheets.placed_here`: the top-level groups whose opening `cm` puts their origin outside the
+    page's box go, whatever they hold, and the rest stays byte for byte; content of any other
+    shape is left alone (None)."""
+    slide, note = logical_page(b"(s) Tj\n", 0, 0), logical_page(b"(n) Tj\n", 0, 272)
+    box = (0.0, 0.0, 363.0, 272.0)
+    assert sheets.placed_here(b"0 g\n" + slide + note + b"1 g\n", box) == b"0 g\n" + slide + b"1 g\n"
+    assert sheets.placed_here(note + slide, box) == b"\n" + slide
+    assert sheets.placed_here(slide + slide, box) is None                      # nothing placed elsewhere
+    assert sheets.placed_here(note, box) is None                               # nothing would be left
+    assert sheets.placed_here(slide + note + b"Q\n", box) is None              # q and Q do not balance
+    assert sheets.placed_here(slide + note[:-2], box) is None
+    assert sheets.placed_here(b"q 0 g 1 0 0 1 181.5 408 cm Q\n" + slide, box) is None   # its cm is not first
+    assert sheets.placed_here(slide + b"q (Q) Tj 1 0 0 1 181.5 408 cm Q\n", box) is None  # a Q in a string
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows refuses to replace a file another process has open")
@@ -184,16 +207,18 @@ def test_the_slides_pdf_is_replaced_whole_under_a_reader_of_it(tmp_path: Path) -
     """Two classifies of PDFs with notes into one folder: the second's slides.pdf never changes
     the file under the first's open document, which reads its pages from it as they are asked
     for (`write_bytes` emptied it: "page 4: Failed to load page" in the first's render_debug, 1
-    run in 9), and nothing is left beside it. (Padded past what PDFium reads at its open.)"""
+    run in 9), and nothing is left beside it. (Padded past what PDFium reads at its open, in a
+    form the page lists: slides.pdf keeps it, and its rewritten page content is compressed.)"""
     first, second = tmp_path / "first.pdf", tmp_path / "second.pdf"
-    first.write_bytes(pdf_page(screen_content("right") + b"%" + b"." * 200_000 + b"\n", {}, 726, 272))
-    second.write_bytes(pdf_page(screen_content("top") + b"%" + b"." * 100_000 + b"\n", {}, 363, 544))
+    first.write_bytes(pdf_page(screen_content("right"), {"Pad": form(b"%" + b"." * 200_000, b"0 0 1 1")}, 726, 272))
+    second.write_bytes(pdf_page(screen_content("top").replace(b"First point", b"Other point"),
+                                {"Pad": form(b"%" + b"." * 100_000, b"0 0 1 1")}, 363, 544))
     slides = notes.prepare(first, tmp_path).pdf
     shown = Document(slides)
     try:
         assert notes.prepare(second, tmp_path).pdf == slides
-        assert "".join(c.c for c in shown[0].chars()).replace(" ", "") == "MotivationFirstpointMotivationStartslowly."
-        assert extract(slides, ["1"])["pages"][0]["spans"][-1]["text"] == "Then run on."
+        assert "".join(c.c for c in shown[0].chars()).replace(" ", "") == "MotivationFirstpoint"
+        assert extract(slides, ["1"])["pages"][0]["spans"][-1]["text"] == "Other point"
     finally:
         shown.close()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["first.pdf", "second.pdf", "slides.pdf"]
@@ -280,6 +305,20 @@ def test_a_pdf_turned_whole_keeps_its_notes(mode: NotesMode, rotate: int, tmp_pa
     assert (prepared.mode, prepared.kept, prepared.notes) == (mode, [0], {0: "Start slowly."})
     page = extract(prepared.pdf, prepared.labels)["pages"][0]
     assert page["size"] == ([272.0, 363.0] if rotate % 180 else [363.0, 272.0])   # the slide, as shown
+    assert [s["text"] for s in page["spans"]] == ["Motivation", "First point"]
+
+
+@pytest.mark.parametrize("rotate", [0, 90, 180, 270])
+def test_a_turned_second_screen_leaves_its_long_note_off_the_slide(rotate: int, tmp_path: Path) -> None:
+    """`=top` turned by /Rotate: the note page's group, placed (its opening `cm`, user space)
+    outside the slide's media box as stored, goes from slides.pdf whatever the turn, so the note
+    that ran on over the slide is the note's alone (`pdf.sheets`)."""
+    pdf = tmp_path / "turned.pdf"
+    pdf.write_bytes(pdf_bytes([screen_content("top")], (), (0, 0, 363, 544), HELVETICA, b"/Rotate %d " % rotate))
+    prepared = notes.prepare(pdf, tmp_path)
+    assert (prepared.mode, prepared.notes) == ("second screen", {0: "Start slowly. Then run on."})
+    page = extract(prepared.pdf, prepared.labels)["pages"][0]
+    assert page["size"] == ([272.0, 363.0] if rotate % 180 else [363.0, 272.0])
     assert [s["text"] for s in page["spans"]] == ["Motivation", "First point"]
 
 

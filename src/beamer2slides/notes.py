@@ -45,6 +45,7 @@ from .extract import (JOIN_GAP, NO_FURNITURE, PageSpan, Reading, StepView, ViewS
                       step_view, union_notes)
 from .fonts import font_info
 from .pdf import Char, Document, Drawing, Page, PdfDocument
+from .pdf.sheets import placed_only
 from .raw_types import RawDoc
 from .typing_compat import assert_never
 
@@ -834,8 +835,10 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
         for k in everything:
             same = k > 0 and same_frame(views[k - 1], views[k], True)
             labels.append(labels[-1] if same else str(len(set(labels)) + 1))
-        # keep the slide's half
-        write_slides(path, doc.save(pages=None, boxes={k: ups[k].shown_box(s.slide) for k, s in screens.items()}))
+        # keep the slide's half, without the note page's group (a long note on `=top` runs on over
+        # the slide: `pdf.sheets`)
+        write_slides(path, placed_only(doc.save(pages=None, boxes={k: ups[k].shown_box(s.slide)
+                                                                   for k, s in screens.items()})))
         return Prepared(pdf=path, notes=notes, mode="second screen", labels=labels,
                         kept=everything)
 

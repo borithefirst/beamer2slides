@@ -23,7 +23,9 @@ measured by `tools/notes_score.py`; pinned in `tests/test_speaker_notes.py`.
      are rebuilt as a frame counter, because pgfpages' labels are useless there. pgfpages draws
      the slide first, then the note page: the note is what is drawn from the first glyph on its
      half on (`read_note`), so a long note on `=top`, which runs on over the slide, is still read
-     whole.
+     whole. `slides.pdf` leaves the note page out (`pdf.sheets.placed_only`: each logical page is
+     a top-level `q ... Q` group opening on the `cm` that places it; one placed off the cut page
+     goes), so those words are not the slide's too (they were: a text box 22 pt above the page).
    - Every note page goes to the slide page in front of it. Steps of one frame share their notes:
      a `\note<2>` that shows on step 2 only is joined to the note of the step overlays keep
      (`extract.carry_notes`, `union_notes`: `select_overlays` carries the notes of the pages it
@@ -158,8 +160,7 @@ Before the change, notes were lost in these ways:
   A plain-template second screen is not recognised at all.
 - On a second screen with the note on the left or below, the slide's own links (frame titles,
   the table of contents, buttons) lie over the note half (pgfpages leaves them there), outside
-  the slide `slides.pdf` keeps: the slides have no links. A long note on `=top` runs on over
-  the slide, and those words are read as the slide's too, as the sheet shows them.
+  the slide `slides.pdf` keeps: the slides have no links.
 - `inverse.original_pages` still finds note pages by their header, so it misses plain-template
   ones. `Prepared.kept` lists the kept pages, and inverse could read that instead.
 - b2snotes.sty patches beamer internals (`\beamer@framenotesend`, and `\note` outside a frame).
