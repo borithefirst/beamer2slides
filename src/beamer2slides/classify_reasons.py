@@ -575,6 +575,7 @@ class ReasonsMixin(FiguresMixin):
         bars = self.line_bars(line)
         simple_bars = [f[0] for f in fractions]
         in_fraction = {id(s) for f in fractions for s in f[1] + f[2]}
+        held = {id(s) for h in line.holes for s in h}
 
         def mathish(s: Span) -> bool:
             t = s.text.strip()
@@ -592,6 +593,13 @@ class ReasonsMixin(FiguresMixin):
         for s in spans:
             if not mathish(s):
                 segments.append([])
+                continue
+            if id(s) in held:
+                # A span a hole holds already (`graphic_holes`) is a segment of its own: a beamer
+                # button's 5.98 pt "Details", raised 2 pt, read as a superscript of "(1984)." 14 pt
+                # (1.28 em) before it, the two one complex formula, and the citation went into the
+                # button's picture.
+                segments += [[s], []]
                 continue
             if segments and segments[-1]:
                 segments[-1].append(s)
