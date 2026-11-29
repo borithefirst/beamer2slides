@@ -199,6 +199,40 @@ def fill_drawing(*, items: list[DrawingItem], rect: Box, even_odd: bool, fill: R
             "fill_opacity": fill_opacity, "object": obj, "soft_mask": soft_mask}
 
 
+# A stencil mask (an image with /ImageMask true, or no /ColorSpace: PDFium reads both alike) paints
+# its fill colour where its samples say so. ps2pdf writes every rule dvips draws as one, `BI /IM
+# true /W 1 /H 1 /BPC 1 ID <00> EI` scaled to the rule (latex + dvips + ps2pdf, hunt pipelines-4),
+# and the theme's title band and footline too: a booktabs table's rules were images and the table
+# four loose text boxes, a block's panel no panel. A mask whose every sample paints is the filled
+# rectangle of its box: `PdfPage.drawings` gives it as that path's fill (the object stays an
+# image), `PdfPage.images` leaves it out. Which samples paint is what the renderer shows (the
+# /Decode array turns them), so it is read from the object's rendering: opaque everywhere and in
+# its fill colour (a pattern-filled mask is not).
+MASK_FILL_SAMPLES = 4096  # a mask of more samples is not looked at (decoding one costs; dvips's are 1)
+
+
+def paints_its_box(rendered: Pixels | None, fill: tuple[int, int, int, int]) -> bool:
+    """Whether an image mask's rendering (FPDFImageObj_GetRenderedBitmap, RGBA) is its fill colour
+    (0-255 RGBA, FPDFPageObj_GetFillColor) on every pixel, opaque (above)."""
+    if rendered is None or rendered.size == 0 or rendered.ndim != 3 or rendered.shape[2] != 4 or fill[3] != 255:
+        return False
+    colour = np.array(fill[:3], np.int16)
+    return bool((rendered[..., 3] == 255).all() and (np.abs(rendered[..., :3].astype(np.int16) - colour) <= 1).all())
+
+
+def mask_fill(matrix: Matrix, fill: tuple[int, int, int, int], obj: int) -> Drawing | None:
+    """An image mask that paints its whole box (`paints_its_box`) as the fill of the path around
+    its unit square, drawn by `matrix` (unit square -> page space)."""
+    a, b, c, d, e, f = matrix
+    corners = [(e, f), (a + e, b + f), (a + c + e, b + d + f), (c + e, d + f)]
+    traced = trace([(SEG_MOVE if k == 0 else SEG_LINE, x, y, k == 3) for k, (x, y) in enumerate(corners)], True)
+    if traced is None:
+        return None
+    items, rect = traced
+    return fill_drawing(items=items, rect=rect, even_odd=False, fill=(fill[0] / 255, fill[1] / 255, fill[2] / 255),
+                        fill_opacity=1.0, obj=obj, soft_mask=False)
+
+
 def add_stroke(out: list[Drawing], *, items: list[DrawingItem], rect: Box, color: Rgb | None,
                stroke_opacity: float, width: float, dash: tuple[float, ...], dash_phase: float, cap: LineCap,
                obj: int) -> None:
@@ -302,10 +336,11 @@ class PdfPage(Protocol):
         character (its lowest character code), or None when the font has none."""
 
     def drawings(self) -> list[Drawing]:
-        """Active path objects as drawings, in painting order."""
+        """Active path objects as drawings, in painting order, and the image masks that paint
+        their whole box as the fill of that box (`mask_fill`)."""
 
     def images(self) -> list[ImageInfo]:
-        """Active images and shadings, in painting order."""
+        """Active images and shadings, in painting order: no image mask `drawings` gives."""
 
     def embedded_image(self, obj: int) -> EmbeddedImage | None:
         """Everything the library knows about one image object (None for anything else)."""

@@ -614,6 +614,59 @@ def test_a_type1_program_with_undefined_subroutines_reads() -> None:
     assert len(subrs) == 18 and subrs[0] == b"\x0b" and subrs[1:] == [None] * 17
 
 
+def stencil_pdf() -> bytes:
+    """Rules as latex + dvips + ps2pdf paints them (hunt pipelines-4, m_table_dvips.pdf): a 1 x 1
+    image mask whose one sample paints, scaled to a booktabs rule, in black; an 8 x 1 mask every
+    sample of which paints, in red; one half of whose samples paint; and a 1 x 1 mask whose
+    /Decode [1 0] makes its sample paint nothing."""
+    from beamer2slides.devtools import render_torture_text as T
+
+    def mask(fill: bytes, matrix: bytes, size: bytes, decode: bytes, data: bytes) -> bytes:
+        return (b"q " + fill + b" " + matrix + b" cm BI /IM true /W " + size + b" /H 1 /BPC 1" + decode
+                + b" ID " + data + b" EI Q ")
+    return T.pdf_bytes(mask(b"0 g", b"140.04 0 0 0.96 30 120", b"1", b"", b"\x00")
+                       + mask(b"1 0 0 rg", b"50 0 0 10 20 60", b"8", b"", b"\x00")
+                       + mask(b"0 g", b"50 0 0 10 20 40", b"8", b"", b"\x0f")
+                       + mask(b"0 g", b"50 0 0 10 20 20", b"1", b" /D [1 0]", b"\x00"), [])
+
+
+def test_an_image_mask_painting_its_whole_box_is_a_filled_rectangle(backend: PdfBackend) -> None:
+    """ps2pdf paints every rule dvips draws as a 1 x 1 image mask scaled to it: a table's rules
+    were images (no table, four loose text boxes) and the theme's bands no panels. A mask whose
+    every sample paints is the fill of its box in its fill colour now, the image object's own
+    drawing, and no image; one that paints part of its box, or nothing, stays an image."""
+    doc = backend.open(stencil_pdf())
+    try:
+        page = doc[0]
+        objects = page.objects()
+        fills = [d for d in page.drawings()]
+        assert [(d["type"], d.get("fill"), d["object"]) for d in fills] == [("f", (0.0, 0.0, 0.0), 0),
+                                                                            ("f", (1.0, 0.0, 0.0), 1)]
+        assert all(objects[d["object"]].type == OBJ_IMAGE for d in fills)
+        rule, red = fills
+        assert rule["items"] == [("re", rule["rect"])]
+        x0, y0, x1, y1 = rule["rect"]
+        assert abs(x0 - 30) < 0.01 and abs(x1 - 170.04) < 0.01 and abs((y1 - y0) - 0.96) < 0.01
+        assert abs(red["rect"][2] - red["rect"][0] - 50) < 0.01
+        assert [i["object"] for i in page.images()] == [2, 3]
+    finally:
+        doc.close()
+
+
+def test_the_eraser_takes_a_painting_mask_away_with_the_paths() -> None:
+    """render switches a converted rule's objects off as paths: a mask fill too (a native table's
+    rule, a panel), or the rule stayed in the background under the native one."""
+    from beamer2slides.render import Eraser
+
+    doc = pdf.Document(stencil_pdf())
+    try:
+        eraser = Eraser(doc[0])
+        eraser.remove_paths_inside((20.0, 20.0, 180.0, 40.0))
+        assert eraser.removed == {0}
+    finally:
+        doc.close()
+
+
 def test_a_type1_programs_own_encoding_names_its_codes() -> None:
     """Its clear text's `dup code /name put` lines; nothing for StandardEncoding (TeX's for a font
     the PDF re-encodes) or for a program of another kind."""

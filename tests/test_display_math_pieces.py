@@ -247,3 +247,29 @@ def test_a_heading_pulled_over_a_line_opening_on_an_arrow_is_no_mark():
     assert pictures(slide) == []  # "Idea" and the arrow were a hole picture
     said = [t.replace("\t", " ") for t in texts(slide)]
     assert said == ["Idea", "⇒ follows from the above."]
+
+
+def test_a_fraction_bar_painted_as_a_filled_box_is_a_bar():
+    # \[ E[T] = h c_h + (1-h) c_m = \sum_{i=1}^{n} \frac{c_i}{n}. \] through latex + dvips + ps2pdf
+    # (hunt pipelines-4, v_dvips.pdf p3): ps2pdf paints the bar as an image mask, a filled box
+    # 0.48 pt thick (pdf.api.paints_its_box), where pdflatex strokes a line. As no bar, it was a
+    # figure picture of the sum and the fraction, the rest of the display another picture.
+    words = spans([("For", "CMSS10", BODY, 10.92, 25.56, 95.77, 103.95), ("a", "CMSS10", BODY, 29.28, 34.52, 95.77, 103.95),
+                   ("hit", "CMSS10", BODY, 38.16, 50.38, 95.77, 103.95), ("rate", "CMSS10", BODY, 54.0, 71.8, 95.77, 103.95),
+                   ("E", "MSBM10", BODY, 101.04, 108.31, 125.44, 136.35), ("[", "CMSS10", BODY, 108.36, 111.5, 128.17, 136.35),
+                   ("T", "CMSSI10", BODY, 111.48, 118.9, 127.82, 136.35), ("] =", "CMSS10", BODY, 120.36, 135.08, 128.17, 136.35),
+                   (" h c", "CMSSI10", BODY, 135.08, 150.64, 127.82, 136.35), ("h", "CMSSI8", 7.97, 150.6, 154.97, 130.18, 138.15),
+                   ("+ (1", "CMSS10", BODY, 158.04, 178.61, 128.17, 136.35), (" −", "CMSY10", BODY, 178.61, 189.56, 125.44, 136.35),
+                   (" h", "CMSSI10", BODY, 189.56, 197.63, 127.82, 136.35), (")", "CMSS10", BODY, 197.88, 202.11, 128.17, 136.35),
+                   (" c", "CMSSI10", BODY, 202.11, 208.72, 127.82, 136.35), ("m", "CMSSI8", 7.97, 208.68, 215.4, 130.06, 138.03),
+                   ("=", "CMSS10", BODY, 219.12, 227.6, 128.17, 136.35), ("n", "CMSSI8", 7.97, 236.28, 240.65, 114.7, 122.67),
+                   ("�", "CMEX10", BODY, 230.64, 246.39, 116.09, 125.91), ("i", "CMSSI8", 7.97, 231.72, 233.74, 141.58, 149.55),
+                   ("=1", "CMSS8", 7.97, 234.6, 245.43, 143.57, 149.55), ("c", "CMSSI10", BODY, 249.36, 254.2, 120.38, 128.91),
+                   ("i", "CMSSI8", 7.97, 254.16, 256.18, 122.62, 130.59), ("n", "CMSSI10", BODY, 250.56, 256.19, 135.26, 143.79),
+                   (".", "CMMI10", BODY, 258.72, 261.74, 125.44, 136.35)], "#000000")
+    bar: RawDrawing = {"id": "p0d0", "type": "f", "items": "re", "bbox": [249.35, 133.36, 257.51, 133.84],
+                       "fill": "#000000", "stroke": None, "width": None, "fill_opacity": 1.0, "stroke_opacity": 1.0,
+                       "soft_mask": False, "corners": {}, "path": [("re", [[249.35, 133.36], [257.51, 133.84]])]}
+    slide = classify_page(page(words, [bar]), BODY)
+    assert pictures(slide) == ["math"]
+    assert texts(slide) == ["For a hit rate"]

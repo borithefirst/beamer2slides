@@ -27,7 +27,7 @@ from ..api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_
                    transform_box)
 from ..api import Drawing, ImageInfo, Matrix, Metadata, Point, Rgb, Segment, add_stroke, draws_stroke, dropped_stroke
 from ..api import AXIS, PageSpace, actual_text, fill_drawing, drawn_width, image_digest, line_cap, quarter_turns
-from ..api import width_on_ink, with_origin
+from ..api import MASK_FILL_SAMPLES, mask_fill, paints_its_box, width_on_ink, with_origin
 from .content import FontCache, Parser, PObj
 from .fonts import Font
 from .render import render_page
@@ -143,6 +143,8 @@ class Page:
         self._font_info: dict[int, FontInfo] = {}   # id(Font) -> what chars reads of it
         # (id(Font), Unicode value) -> FPDFFont_GetGlyphPath's points, em (`_drawn_width`)
         self._glyph_paths: dict[tuple[int, int], list[Point]] = {}
+        # image masks that paint their whole box, by object id: the fill colour (`_mask_fills`)
+        self._painting_masks: dict[int, tuple[int, int, int, int]] | None = None
         # CPDF_PageImageCache lives as long as the page: a JPEG decoded smaller stays so
         self._image_cache: ImageCache = {}
         self._hairline = 0.0    # pt: the thinnest stroke `render` draws (set_hairline)
@@ -381,8 +383,14 @@ class Page:
     def drawings(self) -> list[Drawing]:
         out: list[Drawing] = []
         pobjs = self._parse()
+        masks = self._mask_fills()
         for po in self.objects():
             o = pobjs[po.id]
+            if po.id in masks and o.active:
+                painted = mask_fill(po.matrix, masks[po.id], po.id)  # (api.paints_its_box)
+                if painted is not None:
+                    out.append(painted)
+                continue
             if po.type != OBJ_PATH or not o.active:
                 continue
             segments = self._segments(po.id)
@@ -406,6 +414,35 @@ class Page:
                                width=o.line_width * scale, dash=tuple(float32(v) * scale for v in o.dash),
                                dash_phase=float32(o.dash_phase) * scale, cap=line_cap(o.line_cap), obj=po.id)
         return out
+
+    def _mask_fills(self) -> dict[int, tuple[int, int, int, int]]:
+        """pdfium_backend._mask_fills: an image CPDF_DIB loads as a mask (/ImageMask true, or no
+        /ColorSpace and no JPX stream) of at most MASK_FILL_SAMPLES samples, its rendering
+        (`_rendered_image`) opaque in its fill colour."""
+        if self._painting_masks is None:
+            found: dict[int, tuple[int, int, int, int]] = {}
+            r = self.doc.pdf.resolve
+            pobjs = self._parse()
+            for po in self.objects():
+                o = pobjs[po.id]
+                if po.type != OBJ_IMAGE or o.fill is None:
+                    continue
+                d = self._image_dict(o)
+                w, h = self._pixel_size(o)
+                f = r(d.get("Filter"))
+                last = r(f[-1]) if isinstance(f, list) and f else f
+                if w * h > MASK_FILL_SAMPLES or not (r(d.get("ImageMask")) is True or d.get("ColorSpace") is None) \
+                        or str(last) in ("JPXDecode", "JPX"):
+                    continue
+                fill = ((o.fill >> 16) & 0xFF, (o.fill >> 8) & 0xFF, o.fill & 0xFF, _alpha255(o.fill_alpha))
+                try:
+                    drawn = self._rendered_image(o)
+                except PdfError:  # (a pattern-filled stencil, which render_image refuses: no fill)
+                    continue
+                if paints_its_box(drawn, fill):
+                    found[po.id] = fill
+            self._painting_masks = found
+        return self._painting_masks
 
     # ------------------------------------------------------------------ bounds, images
 
@@ -485,8 +522,8 @@ class Page:
                     out.append({"bbox": (x0, y0, x1, y1), "width": x1 - x0, "height": y1 - y0, "object": po.id,
                                 "digest": ""})
                 continue
-            if po.type != OBJ_IMAGE or not o.active:
-                continue
+            if po.type != OBJ_IMAGE or not o.active or po.id in self._mask_fills():
+                continue  # (an image mask painting its box is a drawing: api.paints_its_box)
             full = self._unit_box(po)
             box = self._clipped(po, full)
             if box[2] <= box[0] or box[3] <= box[1]:

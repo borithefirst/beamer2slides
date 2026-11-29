@@ -23,7 +23,8 @@ from ..arrays import Pixels
 from .api import (AXIS, COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Box, Char,
                   Drawing, DrawingItem, EmbeddedImage, ImageInfo, Link, Mark, MarkParams, Matrix, Metadata, PageLink,
                   PageObject, PageSpace, PdfError, Point, Segment, UriLink, add_stroke, box_union, char_box, draws_stroke,
-                  dropped_stroke, fill_drawing, font_metrics, drawn_width, glyph_texts, actual_text, with_origin, width_on_ink, join_surrogates, joins, line_cap, mul,
+                  dropped_stroke, fill_drawing, font_metrics, drawn_width, glyph_texts, actual_text, with_origin, width_on_ink,
+                  MASK_FILL_SAMPLES, mask_fill, paints_its_box, join_surrogates, joins, line_cap, mul,
                   image_digest, pixel_bounds, render_matrix, stretch_across, trace, transform_box)
 
 if TYPE_CHECKING:
@@ -225,6 +226,8 @@ class Page:
         self._font_info: dict[int, _FontInfo] = {}  # font address -> what chars reads of it
         # (font address, Unicode value) -> FPDFFont_GetGlyphPath's points, em (`_drawn_width`)
         self._glyph_paths: dict[tuple[int, int], list[Point]] = {}
+        # image masks that paint their whole box, by object id: the fill colour (`_mask_fills`)
+        self._painting_masks: dict[int, tuple[int, int, int, int]] | None = None
         self._textpage: pdfium.PdfTextPage | None = None
         # a path's geometry, read once: switching objects off changes what is drawn, not where
         self._segment_cache: dict[int, list[Segment]] = {}
@@ -524,8 +527,14 @@ class Page:
 
     def drawings(self) -> list[Drawing]:
         out: list[Drawing] = []
+        masks = self._mask_fills()
         for po in self.objects():
             handle = self._handles[po.id]
+            if po.id in masks and _is_active(handle):
+                painted = mask_fill(po.matrix, masks[po.id], po.id)  # (api.paints_its_box)
+                if painted is not None:
+                    out.append(painted)
+                continue
             if po.type != OBJ_PATH or not _is_active(handle):
                 continue
             fillmode, stroke = ctypes.c_int(), ctypes.c_int()
@@ -559,6 +568,29 @@ class Page:
                                width=width.value * scale, dash=tuple(v * scale for v in dash),
                                dash_phase=phase * scale, cap=line_cap(R.FPDFPageObj_GetLineCap(handle)), obj=po.id)
         return out
+
+    def _mask_fills(self) -> dict[int, tuple[int, int, int, int]]:
+        """The image masks that paint all of their box (api.paints_its_box), by object id, with
+        their fill colour: an image with no colour space (FPDFImageObj_GetImageMetadata's
+        FPDF_COLORSPACE_UNKNOWN) at 1 bpp of at most MASK_FILL_SAMPLES samples, rendered opaque
+        in its fill colour."""
+        if self._painting_masks is None:
+            found: dict[int, tuple[int, int, int, int]] = {}
+            w, h = ctypes.c_uint(), ctypes.c_uint()
+            meta = R.FPDF_IMAGEOBJ_METADATA()
+            for po in self.objects():
+                if po.type != OBJ_IMAGE:
+                    continue
+                handle = self._handles[po.id]
+                if not R.FPDFImageObj_GetImagePixelSize(handle, w, h) or w.value * h.value > MASK_FILL_SAMPLES \
+                        or not R.FPDFImageObj_GetImageMetadata(handle, self.raw, meta) \
+                        or meta.colorspace != R.FPDF_COLORSPACE_UNKNOWN or meta.bits_per_pixel != 1:
+                    continue
+                fill = _rgba(R.FPDFPageObj_GetFillColor, handle)
+                if fill is not None and paints_its_box(self._rendered_image(handle), fill):
+                    found[po.id] = fill
+            self._painting_masks = found
+        return self._painting_masks
 
     def _trace(self, po: PageObject, filled: bool) -> tuple[list[DrawingItem], Box] | None:
         """`trace` of the object's path, worked out once per way of painting it: each answer
@@ -664,8 +696,8 @@ class Page:
                     out.append(ImageInfo(bbox=(x0, y0, x1, y1), width=x1 - x0, height=y1 - y0, object=po.id,
                                           digest=""))
                 continue
-            if po.type != OBJ_IMAGE or not _is_active(handle):
-                continue
+            if po.type != OBJ_IMAGE or not _is_active(handle) or po.id in self._mask_fills():
+                continue  # (an image mask painting its box is a drawing: api.paints_its_box)
             full = self._unit_box(po)
             box = self._clipped(po, full)  # \includegraphics[trim, clip]: only the clipped part shows
             if box[2] <= box[0] or box[3] <= box[1]:

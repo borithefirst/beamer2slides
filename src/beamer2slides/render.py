@@ -158,6 +158,9 @@ class Eraser:
         self.partial: dict[int, list[Box]] = {}   # object -> areas whose pixels come from the render without it
         self.objects = {po.id: po for po in page.objects()}
         self.bounds = page.object_bounds()        # by object id
+        # what page.drawings() gives: path objects, and the image masks that paint their box (a
+        # dvips rule through ps2pdf, pdf.api.paints_its_box), which go wherever paths go
+        self.drawn = {d["object"] for d in page.drawings()}
         self.chars: dict[int, list[Char]] = {}    # text object -> its glyphs still drawn
         for ch in page.chars():
             if not ch.synthetic and ch.obj in self.objects:
@@ -180,7 +183,8 @@ class Eraser:
 
     def remove_paths_inside(self, area: Box) -> None:
         for key, po in self.objects.items():
-            if po.type == OBJ_PATH and key not in self.removed and _inside(self.bounds[key], area):
+            if (po.type == OBJ_PATH or key in self.drawn) and key not in self.removed \
+                    and _inside(self.bounds[key], area):
                 self._remove(key)
 
     def remove_images_in(self, area: Box, keep: Collection[int]) -> None:

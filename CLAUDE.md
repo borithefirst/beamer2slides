@@ -79,7 +79,10 @@ decorations) is a picture, or baked into a per-slide background picture.
   the stroke the text page drops after a word space is brought back (`api.dropped_stroke`).
   An /ActualText's chars (cairo's ligature subsets) take no font width by their Unicode: the
   glyph's advance is its slices' union, or its ligature's width (`api.actual_text`); pure reads a
-  Type 1 /Subrs array with holes (`type1._fill_subr_holes`).
+  Type 1 /Subrs array with holes (`type1._fill_subr_holes`). An image mask painting its whole box
+  in one opaque colour (ps2pdf's dvips rules) is a filled `re` drawing, no image
+  (`api.paints_its_box`; render's eraser takes it as a path, `Eraser.drawn`); a filled box as thin
+  as a stroked bar is a fraction bar too (`analyse_graphics`).
   **PDFium is not thread-safe**: every PDF read stays on the main thread. `pdf.Document` opens a
   file whose widgets a printed page shows (Print set, Hidden/NoView not) rewritten with their
   normal appearances drawn after the page's own objects (`pdf/printed.py`, `as_printed`, every

@@ -968,7 +968,11 @@ class GraphicsMixin(TablesMixin):
                 self.panels.append(Panel(bbox=r, fill=d["fill"], id=d["id"], rounded="c" in d["items"],
                                          corners=d.get("corners", {}), opacity=d.get("fill_opacity", 1.0), image=False,
                                          frame=self.frames.get(d["id"]), tiles=tiles_of.get(d["id"], [])))
-            elif d["type"] == "s" and r.h <= 1.0 and set(d["items"]) <= {"l"} and (r.w <= 3 * self.body or any(
+            # (a level rule: a stroked line, or a filled box as thin - ps2pdf paints dvips's rules
+            # as image masks, `pdf.api.paints_its_box`, and a \frac's bar was then a figure)
+            elif r.h <= 1.0 and (d["type"] == "s" and set(d["items"]) <= {"l"}
+                                 or fill_only and d["items"] == "re" and r.w > 2 * r.h) \
+                    and (r.w <= 3 * self.body or any(
                     abs(s["bbox"][2] - r.x0) <= 1 and s["bbox"][1] - 1 <= r.y0 <= s["bbox"][3]
                     and (extension_font(s["font"]) or "√" in s["text"])
                     for s in self.raw["spans"]) or self.typeset_fraction(r)):
