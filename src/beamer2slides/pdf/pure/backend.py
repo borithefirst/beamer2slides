@@ -23,11 +23,11 @@ import numpy as np
 from ...arrays import Pixels, RGBA
 from ..api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Box, Char,
                    EmbeddedImage, Link, PageLink, PageObject, PdfError, UriLink, box_union, char_box, font_metrics,
-                   glyph_texts, join_surrogates, joins, mul, pixel_bounds, render_matrix, stretch_across, trace,
+                   glyph_texts, is_text, join_surrogates, joins, mul, pixel_bounds, render_matrix, stretch_across, trace,
                    transform_box)
 from ..api import Drawing, ImageInfo, Matrix, Metadata, Point, Rgb, Segment, add_stroke, draws_stroke, dropped_stroke
 from ..api import AXIS, PageSpace, actual_text, fill_drawing, drawn_width, image_digest, line_cap, quarter_turns
-from ..api import MASK_FILL_SAMPLES, mask_fill, paints_its_box, width_on_ink, with_origin
+from ..api import MASK_FILL_SAMPLES, mask_fill, paints_its_box, unread_text, width_on_ink, with_origin
 from .content import FontCache, Parser, PObj
 from .fonts import Font
 from .painted import Painted, grouped_alpha, names_patterns, painted
@@ -348,6 +348,8 @@ class Page:
         for ch in out:
             if any("\ud800" <= u <= "\udfff" for u in ch.c):
                 ch.c = join_surrogates(ch.c)
+            if ch.font != "Type3" and not all(is_text(u) for u in ch.c):
+                ch.c = unread_text(ch.c, ch.font)  # (a ToUnicode's unassigned code point)
         return [ch for _, ch in sorted(enumerate(out), key=lambda e: (e[1].obj, e[0]))]
 
     def _drawn_width(self, font: Font, u: int, origin: Point, font_size: float,

@@ -515,6 +515,95 @@ def test_the_ot1_stroke_a_word_space_hid_is_read(backend: PdfBackend) -> None:
         doc.close()
 
 
+def unassigned_pdf() -> bytes:
+    """xeCJK's punctuation as xdvipdfmx writes WenQuanYi Zen Hei Mono (hunt perf cjk20.pdf),
+    rebuilt as a simple TrueType: its ToUnicode, reversed from the font's cmap, maps the
+    monospaced ： and ， (glyphs uniFF1A.mono, uniFF0C.mono) to the unassigned U+3AE7E and U+3AE70
+    the cmap also maps them from; code 0x43 is 一, 0x44 an unassigned code point the font has no
+    glyph of its own for (U+3AC00), 0x45 a private-use one (an icon font's). /F1 is the same font
+    under another name."""
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+    from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
+
+    def ink(x0: int, y0: int, x1: int, y1: int) -> object:
+        pen = TTGlyphPen(None)
+        pen.moveTo((x0, y0))
+        pen.lineTo((x0, y1))
+        pen.lineTo((x1, y1))
+        pen.lineTo((x1, y0))
+        pen.closePath()
+        return pen.glyph()
+
+    names = {0x41: "colon", 0x42: "comma", 0x43: "one", 0x44: "other", 0x45: "icon"}
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder([".notdef", *names.values()])
+    fb.setupCharacterMap({})
+    fb.setupGlyf({".notdef": ink(0, 0, 100, 100), **{n: ink(100, 0, 400, 500) for n in names.values()}})
+    fb.setupHorizontalMetrics({".notdef": (500, 0), **{n: (500, 100) for n in names.values()}})
+    fb.setupHorizontalHeader(ascent=800, descent=-200)
+    fb.setupPost()
+    symbolic = CmapSubtable.newSubtable(4)  # (3, 0): a symbolic font's codes at 0xF000 + code
+    symbolic.platformID, symbolic.platEncID, symbolic.language = 3, 0, 0
+    symbolic.cmap = {0xF000 + code: name for code, name in names.items()}
+    fb.font["cmap"].tables = [symbolic]
+    buf = io.BytesIO()
+    fb.font.save(buf)
+    data = buf.getvalue()
+    cmap = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /T def"
+            b" 1 begincodespacerange <00> <FF> endcodespacerange 5 beginbfchar <41> <D8ABDE7E> <42> <D8ABDE70>"
+            b" <43> <4E00> <44> <D8ABDC00> <45> <E000> endbfchar endcmap CMapName currentdict /CMap defineresource"
+            b" pop end end")
+
+    def spec(name: bytes) -> T.FontSpec:
+        font = (b"<< /Type /Font /Subtype /TrueType /BaseFont /ABCDEF+%s /FirstChar 65 /LastChar 69"
+                b" /Widths [500 500 500 500 500] /FontDescriptor @1@ /ToUnicode @3@ >>" % name)
+        desc = (b"<< /Type /FontDescriptor /FontName /ABCDEF+%s /Flags 4 /FontBBox [0 -200 1000 800]"
+                b" /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 @2@ >>" % name)
+        program = b"<< /Length %d /Length1 %d >>\nstream\n" % (len(data), len(data)) + data + b"\nendstream"
+        to_unicode = b"<< /Length %d >>\nstream\n" % len(cmap) + cmap + b"\nendstream"
+        return T.FontSpec(name="wqy", kind="truetype", objects=[font, desc, program, to_unicode],
+                          codes=list(names), two_byte=False)
+
+    return T.pdf_bytes(b"BT /F0 10 Tf 20 100 Td <4341> Tj ET BT /F0 10 Tf 20 80 Td <42> Tj ET"
+                       b" BT /F0 10 Tf 20 60 Td <44> Tj ET BT /F0 10 Tf 20 40 Td <45> Tj ET"
+                       b" BT /F1 10 Tf 20 20 Td <41> Tj ET",
+                       [spec(b"WenQuanYiZenHeiMono"), spec(b"NotoSansCJKsc-Regular")])
+
+
+def test_a_code_point_unicode_has_not_assigned_is_no_text(backend: PdfBackend) -> None:
+    """WenQuanYi Zen Hei Mono's cmap maps its monospaced punctuation from the character and from
+    an unassigned plane-3 code point; xdvipdfmx kept the latter, so every xeCJK ：and ， read as
+    U+3AE7E, U+3AE70 (cjk20: 120 junk_text, tofu in Slides). They are the characters the font
+    also maps those glyphs from (api.unread_text, FONT_ALIASES). Any other unassigned code point,
+    or one of another font, is U+FFFD: no text; a private-use one stays (icon fonts set there)."""
+    doc = backend.open(unassigned_pdf())
+    try:
+        chars = sorted(doc[0].chars(), key=lambda c: (c.origin[1], c.origin[0]))
+        assert [c.c for c in chars] == ["一", "：", "，", "\ufffd", "\ue000", "\ufffd"]
+        assert chars[1].font == "WenQuanYiZenHeiMono" and chars[-1].font == "NotoSansCJKsc-Regular"
+    finally:
+        doc.close()
+
+
+def test_what_is_no_text_does_not_hang_on_this_pythons_unicode_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The package runs on Python 3.10, whose unicodedata is Unicode 13: CJK Extension H (U+31350,
+    Unicode 15), Extension J (U+323B0, Unicode 17), Kawi (U+11F00) and a 2022 emoji (U+1FAE0) are
+    Cn there. They stay text however unicodedata answers; past Extension J through plane 13 and
+    the noncharacters are no text; private use is text."""
+    def unassigned(c: str) -> str:
+        return "Cn"
+
+    monkeypatch.setattr(unicodedata, "category", unassigned)
+    for u in (0x31350, 0x323B0, 0x3347F, 0x11F00, 0x1FAE0, 0x4E00, 0xE000, 0xF0000):
+        assert api.is_text(chr(u)), hex(u)
+        assert api.unread_text(chr(u), "WenQuanYiZenHeiMono") == chr(u)
+    for u in (0x33480, 0x3AE7E, 0x40000, 0xDFFFF, 0xFDD0, 0xFFFE, 0x1FFFF, 0x10FFFF):
+        assert not api.is_text(chr(u)), hex(u)
+    assert api.unread_text("\U0003ae7e", "WenQuanYiZenHeiMono") == "："
+    assert api.unread_text("a\U0003ae7e", "NotoSansCJKsc-Regular") == "a�"
+
+
 def eurosym_pdf() -> bytes:
     """\\EUR{8.50} as pdflatex sets it with eurosym (hunt talks2-3, r_euro.pdf): the euro is
     feymr10's letter e (code 101), its program's header comment naming its maker in UTF-8

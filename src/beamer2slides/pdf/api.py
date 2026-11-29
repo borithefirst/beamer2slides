@@ -39,6 +39,7 @@ import numpy as np
 
 from ..arrays import Pixels
 from ..typing_compat import assert_never
+from .font_aliases import FONT_ALIASES
 from .tex_glyph_names import TEX_GLYPHS
 
 Point = tuple[float, float]
@@ -653,6 +654,37 @@ def glyph_texts(program: bytes) -> dict[int, str]:
     greaterorequalslant (⩾) read as U+FFFD, the bullets lost and every ⩾ a formula hole. A backend
     reads a char with no Unicode (a map error) of a font with this table as its text."""
     return {code: TEX_GLYPHS[name] for code, name in type1_encoding(program).items() if name in TEX_GLYPHS}
+
+
+# Where Unicode assigns nothing, fixed, so the reading does not hang on the running Python's
+# unicodedata (3.10's is Unicode 13: CJK Extension H, Kawi, every emoji since were Cn there): past
+# CJK Extension J, plane 3's last block in Unicode 17.0 (U+323B0-3347F), through plane 13 (planes
+# 4-13 hold nothing and the roadmap puts nothing there). A later Unicode that assigns more of
+# plane 3 moves UNASSIGNED_FROM.
+UNASSIGNED_FROM = 0x33480
+UNASSIGNED_TO = 0xDFFFF
+
+
+def is_text(c: str) -> bool:
+    """Whether a character a font's ToUnicode gives is one of text: not a code point Unicode has
+    assigned nothing at for good (UNASSIGNED_FROM to UNASSIGNED_TO) nor a noncharacter (U+FDD0-FDEF,
+    the last two of every plane). The rest is text whatever this Python's unicodedata says, so a
+    character newer than its tables stays; private use too (icon fonts and STIX 1.x set their
+    glyphs there, `stix_calligraphic`)."""
+    u = ord(c)
+    return not (UNASSIGNED_FROM <= u <= UNASSIGNED_TO or 0xFDD0 <= u <= 0xFDEF or u & 0xFFFE == 0xFFFE)
+
+
+def unread_text(c: str, font: str) -> str:
+    """The text of a char that a font of base name `font` (subset prefix dropped) gave as no text
+    (`is_text`), its other characters kept. A code point the font's cmap also maps the glyph from
+    (`FONT_ALIASES`) is that character: xdvipdfmx reversed WenQuanYi Zen Hei Mono's cmap into
+    U+3AE7E for xeCJK's ：, U+3AE70 for ，, U+3ADB5 for 。, every slide junk and tofu in Slides
+    (cjk20: 120 junk_text). Anything else is U+FFFD, a char with no Unicode, which classify
+    knows (a hole showing its glyph). A Type 3 font's codes are its text (`type3`): the backends
+    do not ask."""
+    aliases = FONT_ALIASES.get(font, {})
+    return "".join(ch if is_text(ch) else aliases.get(ord(ch), "\ufffd") for ch in c)
 
 
 # Computer Modern's slot 32: the stroke OT1 draws over l and L for ł and Ł (\l = \@xxxii l,

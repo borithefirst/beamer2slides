@@ -74,7 +74,11 @@ decorations) is a picture, or baked into a per-slide background picture.
   loose box less that glyph's overhang (`api.drawn_width`, pure `render_text.unicode_glyph_path`:
   LuaTeX's r.sc is 'r', 'Lear ning'). A char without Unicode of a Type 1 font reads its
   program's glyph name through glyphtounicode.tex (`api.glyph_texts`, `pdf/tex_glyph_names.py` from
-  `tools/tex_glyph_names.py`: lualatex writes no ToUnicode, MSAM10's ▶ bullet was U+FFFD). OT1's
+  `tools/tex_glyph_names.py`: lualatex writes no ToUnicode, MSAM10's ▶ bullet was U+FFFD). A
+  ToUnicode's code point in Unicode's fixed unassigned ranges (past plane 3's Ext J through plane
+  13, noncharacters; `api.is_text`, never unicodedata: 3.10's is Unicode 13) is no text: the
+  character the font's cmap also maps its glyph from (`api.unread_text`, `pdf/font_aliases.py`
+  from `tools/font_aliases.py`: WenQuanYi Zen Hei Mono's ： read U+3AE7E), else U+FFFD. OT1's
   \l/\L stroke (CM's code 32 `suppress`, U+FFFD) and its letter are ł/Ł (`extract._polish_strokes`);
   the stroke the text page drops after a word space is brought back (`api.dropped_stroke`).
   An /ActualText's chars (cairo's ligature subsets) take no font width by their Unicode: the

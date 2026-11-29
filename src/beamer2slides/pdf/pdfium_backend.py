@@ -24,8 +24,8 @@ from .api import (AXIS, COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_FORM, OBJ_IMAGE,
                   Drawing, DrawingItem, EmbeddedImage, ImageInfo, Link, Mark, MarkParams, Matrix, Metadata, PageLink,
                   PageObject, PageSpace, PdfError, Point, Segment, UriLink, add_stroke, box_union, char_box, draws_stroke,
                   dropped_stroke, fill_drawing, font_metrics, drawn_width, glyph_texts, actual_text, with_origin, width_on_ink,
-                  MASK_FILL_SAMPLES, mask_fill, paints_its_box, join_surrogates, joins, line_cap, mul,
-                  image_digest, pixel_bounds, render_matrix, stretch_across, trace, transform_box)
+                  MASK_FILL_SAMPLES, mask_fill, paints_its_box, is_text, join_surrogates, joins, line_cap, mul,
+                  image_digest, pixel_bounds, render_matrix, stretch_across, trace, transform_box, unread_text)
 from .pure.painted import PLAIN, Painted, grouped_alpha
 
 if TYPE_CHECKING:
@@ -507,6 +507,8 @@ class Page:
         for ch in out:
             if any("\ud800" <= u <= "\udfff" for u in ch.c):
                 ch.c = join_surrogates(ch.c)
+            if ch.font != "Type3" and not all(is_text(u) for u in ch.c):
+                ch.c = unread_text(ch.c, ch.font)  # (a ToUnicode's unassigned code point)
         # PDFium's text page puts the objects of a line in reading order; keep content order
         # (a big operator's limits, accents), as the span rules expect. Ids are content order.
         return [ch for _, ch in sorted(enumerate(out), key=lambda e: (e[1].obj, e[0]))]

@@ -234,6 +234,18 @@ Each of these was a diff against PDFium until it was ported:
     /Differences there, which a font re-encoded by a map's .enc (lualatex, T1, lmodern) has; the
     table holds no AGL name, so such a code is wrong only where both name a TeX-only glyph
     (`test_a_tex_glyph_name_without_tounicode_reads_as_pdftex_maps_it`).
+  - A ToUnicode's code point where Unicode assigns nothing for good is no text (`api.is_text`:
+    past CJK Extension J, plane 3's last block in Unicode 17.0, through plane 13, and the
+    noncharacters; fixed ranges, never unicodedata, whose Unicode 13 on Python 3.10 calls CJK
+    Extension H, Kawi and every newer emoji Cn; `api.unread_text`): the character the font's cmap
+    also maps that glyph from where `pdf/font_aliases.py` (written by `tools/font_aliases.py`)
+    knows the font, else U+FFFD.
+    WenQuanYi Zen Hei Mono maps its 379 monospaced glyphs from plane-3 code points as well, and
+    xdvipdfmx's ToUnicode, the cmap reversed, kept those: xeCJK's ： read U+3AE7E, ， U+3AE70,
+    tofu in Slides; the subset keeps no cmap or glyph names to say otherwise. Both backends read
+    it after joining surrogates; a Type 3 font's codes are its text and stay
+    (`test_a_code_point_unicode_has_not_assigned_is_no_text`,
+    `test_what_is_no_text_does_not_hang_on_this_pythons_unicode_tables`).
   - A stroked text object (Tr 1, 2, 5, 6) has its box inflated by half the line width, in floats
     (CFX_FloatRect::Inflate). A Type 3 text object keeps the real Tr for that: only its glyphs are
     forced to fill. A Tr outside 0..7 is ignored (`SetTextRenderingModeFromInt`). Found by reading
