@@ -906,6 +906,22 @@ class PdfFile:
                 members.append((number, offset))
         return ObjectStream(members=members, data=data, first=first)
 
+    def object_stream_data(self) -> list[bytes]:
+        """The decoded data of every stream the table knows as an object stream, read where
+        `_object_stream` reads it but before its /Type, /N and /First are checked, its members
+        unparsed: every compressed object comes from one of these (`pdf.printed`'s look for a
+        name). Their indirect /Length and filter parameters are read (and kept) as any read
+        keeps them, so a caller wanting the file as PDFium reads it opens it again."""
+        out: list[bytes] = []
+        for num, info in list(self.offsets.items()):
+            if not info.is_objstm or info.pos <= 0:
+                continue
+            with _deep_recursion():
+                obj = self._parse_at(info.pos, num)
+            if isinstance(obj, Stream):
+                out.append(self.stream_data(obj))
+        return out
+
     @staticmethod
     def _direct_num(scan: _Words) -> int:
         """GetDirectNum: the next word as a number, 0 when it is none."""

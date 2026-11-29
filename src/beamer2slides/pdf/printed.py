@@ -15,10 +15,20 @@ other (a figure picture) and the buttons, never printed, stay out. Each is drawn
 `/Widget <</b2sFrames n>> BDC` mark (`MARK`, `FRAMES`), n the hidden widgets with an appearance at
 its /Rect (an animation's other frames), so extract can say what was kept (`extract.printed_widgets`).
 Rewritten before any backend opens it, every backend reads the same file; the page's own objects
-keep their ids (the original content is wrapped in q/Q and the widgets' come after it)."""
+keep their ids (the original content is wrapped in q/Q and the widgets' come after it).
+
+Most files have no widget, and reading every page dictionary to say so cost 0.57 s an open on a
+400-page pdflatex deck (0.37 s on 3,689-page all-twemojis.pdf), and a run opens its PDF many
+times. A widget is an annotation whose /Subtype the reader parsed as the name Widget, which it
+reads from the file's own bytes or from an object stream's decoded data and nowhere else: a file
+where neither spells it (`_WIDGET`, #xx escapes too) has none and is not read further
+(`may_show`: 25 ms and 5 ms on those two), and the answer for the same bytes is kept
+(`_DECIDED`: 3 ms on 7 MB)."""
 
 from __future__ import annotations
 
+import hashlib
+import re
 from dataclasses import dataclass
 
 from .pure.document import PdfFile, PdfFileError, read, write_changed
@@ -27,6 +37,12 @@ from .pure.syntax import Name, PdfArray, PdfDict, PdfObject, PdfSyntaxError, Ref
 MARK = "Widget"          # the marked-content tag around a widget drawn into its page
 FRAMES = "b2sFrames"     # its parameter: how many hidden frames share its place
 _PREFIX = "b2sWidget"    # the XObject resource names of the appearances drawn
+
+# the name /Widget as a file may spell it, each letter itself or its #xx escape (`syntax._name`),
+# and /ObjStm likewise: no other object stream is read (`PdfFile._object_stream_from`)
+_WIDGET = re.compile(rb"/(?:W|#57)(?:i|#69)(?:d|#64)(?:g|#67)(?:e|#65)(?:t|#74)")
+_OBJSTM = re.compile(rb"/(?:O|#4[fF])(?:b|#62)(?:j|#6[aA])(?:S|#53)(?:t|#74)(?:m|#6[dD])")
+_KEPT = 8    # files whose answer `_DECIDED` keeps (a run reopens one or two)
 
 # annotation flags (ISO 32000-1, table 165)
 _HIDDEN, _PRINT, _NO_VIEW = 2, 4, 32
@@ -143,9 +159,42 @@ def _real(v: float) -> bytes:
     return (text if text not in ("", "-", "-0") else "0").encode()
 
 
+def may_show(source: bytes) -> bool:
+    """Can the pure reader find a widget annotation in `source`? False only when the name Widget
+    is spelled neither in its bytes nor in any object stream's decoded data (where pdfTeX writes
+    every annotation: 25 ms on a 400-page deck, its 116 object streams decoded; 3 ms over the
+    7 MB of all-twemojis.pdf, which has none); True when unsure, a file the reader refuses
+    included (`as_printed` reads it again and says None)."""
+    if _WIDGET.search(source):
+        return True
+    if not _OBJSTM.search(source):
+        return False
+    try:
+        return any(_WIDGET.search(data) for data in read(source).object_stream_data())
+    except (PdfFileError, PdfSyntaxError, RecursionError):
+        return True
+
+
+_DECIDED: dict[bytes, bytes | None] = {}   # sha-256 of a file -> `as_printed` of it
+
+
 def as_printed(source: bytes) -> bytes | None:
     """The PDF `source` with the widgets a printed page shows drawn into their pages, or None
-    where no page has one (or the pure reader cannot read the file: the backend says why)."""
+    where no page has one (or the pure reader cannot read the file: the backend says why). The
+    answer for the last few files is kept by their SHA-256 (3 ms on 7 MB): a run opens its PDF
+    again and again (render twice, the converge loop's page count, notes, fidelity)."""
+    key = hashlib.sha256(source).digest()
+    if key in _DECIDED:
+        return _DECIDED[key]
+    out = _printed(source) if may_show(source) else None
+    while len(_DECIDED) >= _KEPT:
+        del _DECIDED[next(iter(_DECIDED))]
+    _DECIDED[key] = out
+    return out
+
+
+def _printed(source: bytes) -> bytes | None:
+    """`as_printed`, read in full (a fresh read: `may_show`'s keeps what it looked at)."""
     try:
         pdf = read(source)
         changed: dict[int, PdfDict] = {}

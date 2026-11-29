@@ -100,9 +100,15 @@ keeping its number) with each such widget's normal appearance drawn after the pa
 ids, the appearance's come after them, and every backend reads the same file. extract records
 them (raw `widgets`), classify keeps them a picture (diagram refusal `form_field`), and the run
 warns that an animation converted as its poster frame only. A file without such a widget (every
-test deck) is opened as given; the check reads its page tree and /Annots with the pure reader
-(about 3-8 ms a file), in the calling process also under the sandbox: pure Python, a hostile file
-can cost it time but run no code, and a file it cannot read is handed to the backend as it is.
+test deck) is opened as given. The check runs in the calling process, also under the sandbox:
+pure Python, a hostile file can cost it time but run no code, and a file it cannot read is handed
+to the backend as it is. It reads pages only where a widget can be (`printed.may_show`): the
+reader takes the name Widget from the file's bytes or an object stream's decoded data alone, so
+a file spelling it in neither (#xx escapes counted) is answered from a regular expression, after
+decoding its object streams where it has any (pdfTeX's annotations are in them). Reading every
+page dictionary cost 0.57 s on a 400-page pdflatex deck, the check 25 ms; 0.37 s and 5 ms on the
+3,689 pages of all-twemojis.pdf, which has no object stream. The answer is kept for the last
+eight files by their SHA-256 (`printed._DECIDED`): a run reopens its PDF many times.
 
 ## The sandbox
 
