@@ -3,7 +3,7 @@
 import functools
 import math
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Literal, TypedDict, Union
 
@@ -152,7 +152,7 @@ def cluster_apart(rects: list[Rect], gap: float, apart: Sequence[bool], touch: f
             i = parent[i]
         return i
 
-    for i, j in _pairs_within(rects, gap):
+    for i, j in _pairs_within(rects, gap, parent, find):
         if apart[i] and apart[j] and not rects[i].expand(touch).intersects(rects[j]):
             continue
         parent[find(i)] = find(j)
@@ -165,12 +165,16 @@ def cluster_apart(rects: list[Rect], gap: float, apart: Sequence[bool], touch: f
 SWEEP_SLACK = 1e-3  # pt past a right edge that a left edge is still compared at (float rounding)
 
 
-def _pairs_within(rects: list[Rect], gap: float) -> Iterator[tuple[int, int]]:
+def _pairs_within(rects: list[Rect], gap: float, parent: list[int], find: Callable[[int], int]) -> Iterator[tuple[int, int]]:
     """The pairs (i < j) of rectangles where the i-th grown by `gap` meets the j-th, as
     cluster_rects asks it. Met in order of their left edges: a rectangle starting further right
     than another's right edge plus the gap meets neither it nor any after it (a plot of thousands
     of marks took 10 s a page pair by pair). Each pair that can meet is asked exactly as before,
-    so the groups are the same; boxes off the number line are asked pair by pair."""
+    so the groups are the same; boxes off the number line are asked pair by pair. Nor is a pair
+    asked whose two are already of one group by `parent` (the caller's union-find, its `find`,
+    which joins each pair given before asking for the next): 10,000 overlapping scatter marks
+    asked 4.9 M pairs, 0.76 s, nearly all of one group long before; 0.17 s so. (The second's
+    group is found inline, its parent first: a call per pair cost more than the overlap test.)"""
     grown = [r.expand(gap) for r in rects]
     if not all(math.isfinite(v) for r in rects for v in (r.x0, r.x1)):
         yield from ((i, j) for i in range(len(rects)) for j in range(i + 1, len(rects)) if grown[i].intersects(rects[j]))
@@ -178,13 +182,23 @@ def _pairs_within(rects: list[Rect], gap: float) -> Iterator[tuple[int, int]]:
     order = sorted(range(len(rects)), key=lambda k: rects[k].x0)
     for a, i in enumerate(order):
         reach = grown[i].x1 + SWEEP_SLACK
+        root = find(i)
         for b in range(a + 1, len(order)):
             j = order[b]
             if rects[j].x0 > reach:
                 break
+            if parent[j] == root:
+                continue
+            k = j
+            while parent[k] != k:
+                parent[k] = parent[parent[k]]
+                k = parent[k]
+            if k == root:
+                continue
             lo, hi = (i, j) if i < j else (j, i)
             if grown[lo].intersects(rects[hi]):
                 yield lo, hi
+                root = find(i)  # (the caller may have joined them)
 
 
 def overlapping_rows(rects: Sequence[Rect]) -> list[list[int]]:

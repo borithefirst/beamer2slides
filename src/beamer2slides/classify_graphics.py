@@ -1227,9 +1227,11 @@ class GraphicsMixin(TablesMixin):
             # (Only boxes, `fills_its_box`: a slope is no edge between texts. trigon's grey triangle
             # took a list's ▶ above it apart from the item's words beyond its box, as two lines,
             # and its '0' from '.01' at its box's edge: 'λ = 0' and '.01.')
+            # (Whether it fills its box is asked last: it flattens the path, and a scatter plot's
+            # 10,000 marks, none of them artwork, took 3.3 s there.)
             artwork = [(Rect.of(d["bbox"]), tuple(Rect.of(d["bbox"]).as_list()) not in decor)
-                       for d in self.raw["drawings"] if "f" in d["type"] and d.get("fill") and fills_its_box(d)
-                       and (tuple(Rect.of(d["bbox"]).as_list()) in decor or ornament(d))]
+                       for d in self.raw["drawings"] if "f" in d["type"] and d.get("fill")
+                       and (tuple(Rect.of(d["bbox"]).as_list()) in decor or ornament(d)) and fills_its_box(d)]
             self._artwork = artwork
         on = [d for d, whole in artwork if (d.contains_rect(r, tol=0.5) if whole else d.contains(r.cx, r.cy))]
         return tuple(min(on, key=lambda d: d.w * d.h).as_list()) if on else None

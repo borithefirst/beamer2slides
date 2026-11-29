@@ -1,17 +1,17 @@
 """The sweeps that stand in for pair-by-pair loops answer as those loops did: which words of a
 page share a row (`overlapping_rows`, which `build_lines` pairs words through), which native
-line's band a glyph meets (`render.BandGrid`). Each is checked against the loop it replaced on
-random pages, and each is checked to ask far fewer pairs than that loop on the page that made it
-slow."""
+line's band a glyph meets (`render.BandGrid`), and which rectangles cluster (`cluster_apart`).
+Each is checked against the loop it replaced on random pages, and each is checked to ask far
+fewer pairs than that loop on the page that made it slow."""
 
 import math
 import random
 
 import pytest
 
-from beamer2slides import classify_lines
+from beamer2slides import classify_lines, classify_model
 from beamer2slides.classify import Line, PageClassifier, Rect, Span, new_span
-from beamer2slides.classify_model import overlapping_rows
+from beamer2slides.classify_model import cluster_apart, overlapping_rows
 from beamer2slides.fonts import font_info
 from beamer2slides.raw_types import RawPage, RawSpan
 from beamer2slides.render import BAND_CELL, BandGrid, _intersects, _same_dir
@@ -155,3 +155,56 @@ def test_a_band_grid_finds_what_asking_every_band_found(seed: int) -> None:
     for _ in range(300):
         box, direction = random_box(rng), rng.choice(directions)
         assert grid.hits(box, direction) == bands_by_pairs(bands, box, direction), (box, direction)
+
+
+def clusters_by_pairs(rects: list[Rect], gap: float, apart: list[bool], touch: float) -> list[list[float]]:
+    parent = list(range(len(rects)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            i = parent[i]
+        return i
+    for i in range(len(rects)):
+        for j in range(i + 1, len(rects)):
+            if rects[i].expand(gap).intersects(rects[j]) \
+                    and not (apart[i] and apart[j] and not rects[i].expand(touch).intersects(rects[j])):
+                parent[find(i)] = find(j)
+    groups: dict[int, list[Rect]] = {}
+    for i, r in enumerate(rects):
+        groups.setdefault(find(i), []).append(r)
+    return [classify_model.union_all(g).as_list() for g in groups.values()]
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_cluster_apart_groups_what_asking_every_pair_grouped(seed: int) -> None:
+    rng = random.Random(seed)
+    rects = []
+    for _ in range(rng.randint(1, 150)):
+        x, y = rng.uniform(0, 300), rng.uniform(0, 200)
+        rects.append(Rect(x, y, x + rng.uniform(0, 25), y + rng.uniform(0, 25)))
+    apart = [rng.random() < 0.3 for _ in rects]
+    gap, touch = rng.choice([0.5, 3.0, 8.8]), rng.choice([0.0, 1.0])
+    assert [r.as_list() for r in cluster_apart(rects, gap, apart, touch)] == clusters_by_pairs(rects, gap, apart, touch)
+
+
+def test_marks_of_one_group_are_not_asked_again() -> None:
+    """3000 overlapping scatter marks (hunt perf-5's plot, 10,000 of them): 162,463 pairs meet,
+    and the sweep hands its caller only the 2999 that join two groups."""
+    rng = random.Random(7)
+    rects = []
+    for _ in range(3000):
+        x, y = rng.uniform(0, 60), rng.uniform(0, 60)
+        rects.append(Rect(x, y, x + 3, y + 3))
+    parent = list(range(len(rects)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    given = 0
+    for i, j in classify_model._pairs_within(rects, 3.0, parent, find):
+        given += 1
+        assert find(i) != find(j)
+        parent[find(i)] = find(j)
+    assert given == len(rects) - 1  # (one group: each pair given joined two)
