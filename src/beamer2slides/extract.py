@@ -114,35 +114,6 @@ def _label(label: str | None, index: int) -> str:
     return label
 
 
-SMALL_CAPS_WIDTH = 0.03  # relative advance difference that marks an alternate glyph
-SCALED_SPREAD = 0.01  # letters whose advances all differ from the font's by one factor, within this
-
-
-def _small_caps(page: Page, chars: list[Char]) -> bool:
-    """OpenType small caps (fontspec \\textsc): lowercase letters drawn with an alternate glyph.
-    The text layer only says 'metropolis', the page shows METROPOLIS in small capitals. An
-    alternate glyph has another advance than the font's default glyph for the letter. Only
-    letters set level are judged: a turned glyph's advance is read off the upright box around it
-    (`pdf.Char.advance`), longer than the glyph - TikZ's rotate=20 'Tilted' read as small caps."""
-    lower = [ch for ch in chars if not ch.synthetic and len(ch.c) == 1 and ch.c.islower() and ch.exact_advance
-             and ch.dir[0] > 0.999]
-    if len(lower) < 2:
-        return False
-    alternate = 0
-    ratios: dict[str, float] = {}
-    for ch, default in zip(lower, page.glyph_widths([(ch.font_id, ch.c, ch.size) for ch in lower])):
-        if default and abs(ch.advance - default) > SMALL_CAPS_WIDTH * max(default, 0.01):
-            alternate += 1
-        if default:
-            ratios[ch.c] = ch.advance / max(default, 0.01)
-    # Every letter off its default advance by one factor is text scaled across (an included
-    # figure stretched wider than tall: 'Likelihood' at 0.95, a legend at 1.162), its glyphs the
-    # font's own. An alternate glyph's advance differs letter by letter.
-    if len(ratios) >= 2 and max(ratios.values()) <= (1 + SCALED_SPREAD) * min(ratios.values()):
-        return False
-    return alternate >= 2 and alternate >= 0.7 * len(lower)
-
-
 # Gaps between glyphs on a line, in ems of the following glyph. TeX output has no space
 # characters: word spaces are pen moves. A small move (thin math spaces) becomes a space inside
 # the span; a word space ends the span (classify groups words by geometry).
@@ -285,10 +256,10 @@ def _cjk_glue(prev: Char, ch: Char) -> Char | None:
     size = max(latin.size, 0.01)
     if abs((ch.origin[0] - px) * uy - (ch.origin[1] - py) * ux) / size >= SAME_BASELINE or not in_glue(width / size):
         return None
+    box = char_box(px, py, ux, uy, width, latin.size, latin.ascent, latin.descent)
     return Char(c=CJK_GLUE, font=latin.font, size=latin.size, color=latin.color, alpha=latin.alpha, origin=(px, py),
-                box=char_box(px, py, ux, uy, width, latin.size, latin.ascent, latin.descent),
-                dir=ch.dir, obj=NO_OBJECT, font_id=latin.font_id, advance=width, synthetic=True,
-                ascent=latin.ascent, descent=latin.descent, exact_advance=True)
+                box=box, dir=ch.dir, obj=NO_OBJECT, font_id=latin.font_id, advance=width, synthetic=True,
+                ascent=latin.ascent, descent=latin.descent, exact_advance=True, ink=box)
 
 
 def narrow_spaces(chars: list[Char]) -> set[int]:
@@ -1189,6 +1160,14 @@ def shown_spans(page: Page) -> list[PageSpan]:
     return spans(page, Visibility(page), False, page.chars(), {})
 
 
+def _space(ch: Char, at: tuple[float, float], width: float) -> Char:
+    """A word space `width` pt wide from `at` to the glyph `ch`, in its style (synthetic)."""
+    box = char_box(at[0], at[1], ch.dir[0], ch.dir[1], width, ch.size, ch.ascent, ch.descent)
+    return Char(c=" ", font=ch.font, size=ch.size, color=ch.color, alpha=ch.alpha, origin=at, box=box, dir=ch.dir,
+                obj=NO_OBJECT, font_id=ch.font_id, advance=width, synthetic=True, ascent=ch.ascent,
+                descent=ch.descent, exact_advance=True, ink=box)
+
+
 def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
           marks: dict[int, Marks]) -> list[PageSpan]:
     """Runs of glyphs on one line with the same font, size and colour, split at word gaps. Only
@@ -1256,10 +1235,10 @@ def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
         """A no-break space `width` pt wide after the glyph `at` (TRACK_SPACED)."""
         ux, uy = at.dir
         px, py = at.origin[0] + ux * at.advance, at.origin[1] + uy * at.advance
+        box = char_box(px, py, ux, uy, width, at.size, at.ascent, at.descent)
         return Char(c=LETTER_SPACE, font=at.font, size=at.size, color=at.color, alpha=at.alpha, origin=(px, py),
-                    box=char_box(px, py, ux, uy, width, at.size, at.ascent, at.descent),
-                    dir=at.dir, obj=NO_OBJECT, font_id=at.font_id, advance=width, synthetic=True, ascent=at.ascent,
-                    descent=at.descent, exact_advance=True)
+                    box=box, dir=at.dir, obj=NO_OBJECT, font_id=at.font_id, advance=width, synthetic=True,
+                    ascent=at.ascent, descent=at.descent, exact_advance=True, ink=box)
 
     prev: Char | None = None
     last_mark: Marks = ()
@@ -1325,10 +1304,7 @@ def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
             ux, uy = ch.dir
             px, py = prev.origin[0] + ux * prev.advance, prev.origin[1] + uy * prev.advance
             width = ((ch.origin[0] - px) * ux + (ch.origin[1] - py) * uy)
-            run.append(Char(c=" ", font=ch.font, size=ch.size, color=ch.color, alpha=ch.alpha, origin=(px, py),
-                            box=char_box(px, py, ux, uy, width, ch.size, ch.ascent, ch.descent),
-                            dir=ch.dir, obj=NO_OBJECT, font_id=ch.font_id, advance=width, synthetic=True,
-                            ascent=ch.ascent, descent=ch.descent, exact_advance=True))
+            run.append(_space(ch, (px, py), width))
             run.append(ch)
             prev = ch
             continue
@@ -1365,10 +1341,7 @@ def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
                     if style:
                         flush()
                     width = gap * size
-                    space = Char(c=" ", font=ch.font, size=ch.size, color=ch.color, alpha=ch.alpha, origin=(px, py),
-                                 box=char_box(px, py, ux, uy, width, ch.size, ch.ascent, ch.descent),
-                                 dir=ch.dir, obj=NO_OBJECT, font_id=ch.font_id, advance=width, synthetic=True,
-                                 ascent=ch.ascent, descent=ch.descent, exact_advance=True)
+                    space = _space(ch, (px, py), width)
             elif style:
                 flush()
             if kerned:
@@ -1385,6 +1358,214 @@ def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
         # its own. Counted, it eats the word space that follows ("x̄and").
         prev = prev if prev is not None and combining_mark(ch.c) else ch
     flush()
+    return out
+
+
+# Small caps (\textsc) in a face that draws them as alternate glyphs of the font itself (fontspec's
+# OpenType smcp, newtx's and Roboto's pdfTeX encodings) rather than in a font of their own
+# (CMCSC10, LMRomanCaps: `fonts.font_info`). The text layer gives the letter: lowercase where the
+# glyph is mapped back to it ('LoRA' in TeX Gyre Pagella under lualatex), its capital where it is
+# mapped to that (xelatex's TeX Gyre Termes, Roboto's .sc glyphs under pdflatex): the text read
+# 'LORA', 'SMALL CAPS HEADING', and a pull would have written those capitals into the .tex.
+SMALL_CAPS_WIDTH = 0.03  # relative advance difference that marks an alternate glyph
+SAME_WIDTH = 0.001  # a lowercase letter within this of its default glyph's advance is that glyph
+SCALED_SPREAD = 0.01  # letters whose advances all differ from the font's by one factor, within this
+# A capital or an ascender (b d h k l) inked lower than this share of the tallest of them in its
+# font is a small capital: over 16 text faces (TeX Gyre, newtx/px, Roboto, Fira, Source Sans,
+# Libertine, Charter, XCharter, Latin Modern; pdflatex, xelatex, lualatex) small capitals end at
+# 0.62-0.77 of the tallest, capitals at 0.91-1 (Charter's and Fira's ascenders rise past them).
+SMALL_CAP_TOP = 0.84
+TALL_LETTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZbdhkl")
+ASCENDERS = frozenset("bdhkl")
+
+
+@dataclass(frozen=True, kw_only=True)
+class CapHeights:
+    """How tall a page's fonts draw their capitals and ascenders (`TALL_LETTERS`), in ems of each
+    glyph's size: per font name and text object (a figure stretched taller than wide draws all of
+    its letters lower), and per font name over the page for a text object with none. `regular`:
+    per font name, the font objects that drew an ascender at full height. pdfTeX embeds a font's
+    small-caps encoding as a second font object of the same name (newtx's TeXGyreTermesX-Regular
+    as fonts 0 and 1), whose default glyph for 'o' is the small capital itself (6.01 pt, the
+    lowercase 5.46): a letter of it is judged against a regular object's default."""
+    in_object: dict[tuple[str, int], float]
+    in_font: dict[str, float]
+    regular: dict[str, list[int]]
+
+
+def _upright(ch: Char) -> bool:
+    """One letter drawn upright on a level baseline, in a font whose glyph boxes are its
+    outlines' (not Type 3, whose boxes are what its procedures declare): its ink says how tall
+    it stands."""
+    return not ch.synthetic and len(ch.c) == 1 and ch.dir[0] > 0.999 and ch.size > 0 and ch.font != "Type3"
+
+
+def _ink_top(ch: Char) -> float:
+    """How far the glyph's ink rises above its baseline, in ems of its size."""
+    return (ch.origin[1] - ch.ink[1]) / ch.size
+
+
+def cap_heights(chars: Sequence[Char]) -> CapHeights:
+    """The page's `CapHeights`, from all of its characters."""
+    in_object: dict[tuple[str, int], float] = {}
+    in_font: dict[str, float] = {}
+    for ch in chars:
+        if _upright(ch) and ch.c in TALL_LETTERS:
+            top = _ink_top(ch)
+            in_object[(ch.font, ch.obj)] = max(in_object.get((ch.font, ch.obj), 0.0), top)
+            in_font[ch.font] = max(in_font.get(ch.font, 0.0), top)
+    tops = CapHeights(in_object=in_object, in_font=in_font, regular={})
+    regular: dict[str, list[int]] = {}
+    for ch in chars:
+        if ch.c in ASCENDERS and _small_cap(tops, ch) is False and ch.font_id not in regular.get(ch.font, []):
+            regular.setdefault(ch.font, []).append(ch.font_id)
+    return CapHeights(in_object=in_object, in_font=in_font, regular=regular)
+
+
+def _small_cap(heights: CapHeights, ch: Char) -> bool | None:
+    """Whether a capital or an ascender is drawn as a small capital (`SMALL_CAP_TOP`); None for
+    another letter, or one with nothing to measure it against."""
+    if not _upright(ch) or ch.c not in TALL_LETTERS:
+        return None
+    tallest = heights.in_object.get((ch.font, ch.obj)) or heights.in_font.get(ch.font)
+    if not tallest:
+        return None
+    return _ink_top(ch) < SMALL_CAP_TOP * tallest
+
+
+def _measured(ch: Char) -> bool:
+    """A lowercase letter whose advance is its glyph's (`Char.exact_advance`): not a ligature
+    (one glyph for 'ﬀ', its default another's), and no ink left of its origin, which PDFium's
+    loose box takes in: lualatex's j after f in TeX Gyre Pagella came out 2.98 pt for 2.55."""
+    return _upright(ch) and ch.c.islower() and ch.exact_advance and unicodedata.normalize("NFKC", ch.c) == ch.c \
+        and ch.ink[0] >= ch.origin[0] - 0.01
+
+
+def _default_font(heights: CapHeights, ch: Char) -> int:
+    """The font object whose default glyph a letter is judged against: its own, unless only
+    other objects of its font name are known to draw the regular glyphs (`CapHeights.regular`)."""
+    regular = heights.regular.get(ch.font, [])
+    return ch.font_id if ch.font_id in regular or not regular else regular[0]
+
+
+def _words(s: PageSpan) -> list[tuple[int, int]]:
+    """The span's words as (start, end) indices into its characters: the runs between spaces."""
+    out: list[tuple[int, int]] = []
+    start = 0
+    for k, ch in enumerate(s.chars):
+        if ch.c.isspace():
+            if k > start:
+                out.append((start, k))
+            start = k + 1
+    if len(s.chars) > start:
+        out.append((start, len(s.chars)))
+    return out
+
+
+def _cut(s: PageSpan, chars: Sequence[Char]) -> PageSpan:
+    """The span of some of `s`'s characters (a run of its words), as `spans` makes one."""
+    boxed = [ch for ch in chars if not combining_mark(ch.c)] or list(chars)
+    first = chars[0]
+    return PageSpan(text="".join(ch.c for ch in chars), font=first.font, size=first.size, color=first.color,
+                    alpha=first.alpha, origin=first.origin,
+                    bbox=(min(ch.box[0] for ch in boxed), min(ch.box[1] for ch in boxed),
+                          max(ch.box[2] for ch in boxed), max(ch.box[3] for ch in boxed)),
+                    dir=first.dir, chars=tuple(chars), marks=s.marks, columns=s.columns)
+
+
+def small_caps_spans(page: Page, runs: Sequence[PageSpan], heights: CapHeights,
+                     decoded: set[int]) -> list[tuple[PageSpan, bool]]:
+    """The spans, each with whether it is set in small caps: a span cut where that changes, and
+    a small capital the text layer gives as its capital written as its lowercase letter (Slides'
+    small caps draw that one). Judged word by word, as \\textsc sets them: a span is a whole line
+    where word spaces are under WORD_GAP (Heros, Termes, Pagella: 0.25-0.28 em), and one vote
+    over it flagged 'Real small caps and TeXsc Small Caps here.' whole, or missed Heros' line.
+
+    A letter votes for small caps when it is a small capital by its ink (`_small_cap`), or a
+    lowercase letter off its default glyph's advance by SMALL_CAPS_WIDTH or more; for the letter
+    as it is when it is an ascender at full height, or a lowercase letter at its default advance
+    (within SAME_WIDTH); a capital at full height has no say (\\textsc{LoRA}). A word with no say
+    or as many votes either way (Heros' small 'a' and 'p' are its lowercase widths within 1.6%)
+    follows the nearest words on its line in its font that have one, when they all are small
+    caps ('Caps' in \\textsc{Small Caps Heading}). Every letter off its default advance by one
+    factor is text scaled across (an included figure stretched wider than tall: 'Likelihood' at
+    0.95, a legend at 1.162), its glyphs the font's own: no small caps. Only letters set level
+    are judged: a turned glyph's advance is read off the upright box around it (`pdf.Char.
+    advance`), longer than the glyph - TikZ's rotate=20 'Tilted' read as small caps. A TeX bitmap
+    font's small caps are a font of their own (ECCC1095): its letters (`decoded`) have no say."""
+    judged = [ch for s in runs for ch in s.chars if _measured(ch) and ch.font_id not in decoded]
+    widths = dict(zip((id(ch) for ch in judged),
+                      page.glyph_widths([(_default_font(heights, ch), ch.c, ch.size) for ch in judged])))
+
+    def vote(ch: Char) -> int:
+        """+1 for small caps, -1 for the letter as it is, 0 for no say."""
+        if ch.font_id in decoded:
+            return 0
+        small = _small_cap(heights, ch)
+        if small is not None:
+            return 1 if small else -1 if ch.c in ASCENDERS else 0
+        default = widths.get(id(ch))
+        if not default:
+            return 0
+        off = abs(ch.advance - default) / max(default, 0.01)
+        return 1 if off > SMALL_CAPS_WIDTH else -1 if off <= SAME_WIDTH else 0
+
+    def scaled(s: PageSpan) -> bool:
+        ratios = [ch.advance / max(default, 0.01) for ch in s.chars if (default := widths.get(id(ch)))]
+        return len(ratios) >= 2 and max(ratios) <= (1 + SCALED_SPREAD) * min(ratios) \
+            and abs(ratios[0] - 1) > SAME_WIDTH
+
+    # the page's words in span order: (span index, start, end, votes)
+    words: list[tuple[int, int, int, int]] = []
+    for i, s in enumerate(runs):
+        flat = scaled(s)
+        words += [(i, a, b, 0 if flat or sum(ch.c.isalpha() for ch in s.chars[a:b]) < 2 else
+                   sum(vote(ch) for ch in s.chars[a:b])) for a, b in _words(s)]
+
+    def same_line(j: int, k: int) -> bool:
+        p, q = runs[words[j][0]], runs[words[k][0]]
+        return p.font == q.font and p.dir == q.dir and \
+            abs(p.origin[1] - q.origin[1]) <= SAME_BASELINE * max(p.size, q.size, 0.01)
+
+    def nearest(k: int, step: int) -> int:
+        """The votes of the nearest word on k's line in its font that has any, 0 for none."""
+        j = k + step
+        while 0 <= j < len(words) and same_line(j, k):
+            if words[j][3]:
+                return words[j][3]
+            j += step
+        return 0
+
+    flags: list[bool] = []
+    for k, (_, _, _, votes) in enumerate(words):
+        around = [v for v in (nearest(k, -1), nearest(k, 1)) if v] if not votes else [votes]
+        flags.append(bool(around) and all(v > 0 for v in around))
+
+    out: list[tuple[PageSpan, bool]] = []
+    at = 0
+    for i, s in enumerate(runs):
+        mine: list[tuple[int, int, bool]] = []
+        while at < len(words) and words[at][0] == i:
+            mine.append((words[at][1], words[at][2], flags[at]))
+            at += 1
+        chars = list(s.chars)
+        for a, b, flag in mine:
+            for k in range(a, b) if flag else ():
+                if chars[k].c.isupper() and _small_cap(heights, chars[k]):
+                    chars[k] = dataclasses.replace(chars[k], c=chars[k].c.lower())
+        if not mine or s.columns is not None or all(flag == mine[0][2] for _, _, flag in mine):
+            # (a line on a column grid stays one span: its columns count from its first glyph)
+            whole = s if chars == list(s.chars) else _cut(s, chars)
+            out.append((whole, sum(1 if flag else -1 for _, _, flag in mine) > 0))
+            continue
+        start = 0
+        for n, (_, b, flag) in enumerate(mine):
+            if n + 1 == len(mine):
+                out.append((_cut(s, chars[start:]), flag))
+            elif mine[n + 1][2] != flag:
+                # (the space between the two is read from the gap, as between any spans)
+                out.append((_cut(s, chars[start:b]), flag))
+                start = mine[n + 1][0]
     return out
 
 
@@ -1708,15 +1889,14 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
             return clipped_box(s.bbox, clip) or s.bbox
         return s.bbox
 
-    def span_json(s: PageSpan, sid: str) -> RawSpan:
+    def span_json(s: PageSpan, sid: str, smallcaps: bool) -> RawSpan:
         span: RawSpan = {
             # Ligature code points (xelatex/lualatex text layers) as plain letters, so the
             # text stays searchable and spell-checkable in Slides.
             "id": sid, "text": readable(s.text, s.font), "font": s.font,
             "size": round(s.size, 3), "color": f"#{s.color:06x}", "alpha": s.alpha,
             "origin": _r(s.origin, 2), "bbox": _r(shown_box(s), 2), "dir": _r(s.dir, 3),
-            # (a TeX bitmap font's small caps are a font of their own: ECCC1095)
-            "smallcaps": s.chars[0].font_id not in decoded and _small_caps(page, list(s.chars)),
+            "smallcaps": smallcaps,
         }
         if s.marks:
             span["marks"] = _marks_json(s.marks)
@@ -1724,9 +1904,10 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
             span["columns"] = _r(s.columns, 3)
         return span
 
-    for s in spans(page, visibility, False, chars, marks):
+    heights = cap_heights(chars)
+    for s, smallcaps in small_caps_spans(page, spans(page, visibility, False, chars, marks), heights, decoded):
         if s.text.strip():
-            out_spans.append(span_json(s, f"p{n}s{len(out_spans)}"))
+            out_spans.append(span_json(s, f"p{n}s{len(out_spans)}", smallcaps))
 
     page_drawings = page.drawings()
     images = [_image(f"p{n}i{i}", info["bbox"], [info["width"], info["height"]], marks.get(info["object"]))
@@ -1761,8 +1942,10 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
     hidden = [t for s in hidden_runs if (t := readable(s.text, s.font).strip())]
     # On a page whose elements say what they are (adopt's marks), a marked element's words the page
     # hides (under a picture drawn after them) are still that element's, hidden in the deck as here.
-    hidden_spans = [span_json(s, f"p{n}h{i}") for i, s in enumerate(r for r in hidden_runs if r.marks
-                                                                   and r.text.strip() and inside(r.bbox))]
+    marked = [r for r in hidden_runs if r.marks]
+    hidden_spans = [span_json(s, f"p{n}h{i}", smallcaps) for i, (s, smallcaps) in enumerate(
+        (r, smallcaps) for r, smallcaps in small_caps_spans(page, marked, heights, decoded)
+        if r.text.strip() and inside(r.bbox))]
 
     out: RawPage = {
         "index": n, "label": label,

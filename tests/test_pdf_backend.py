@@ -793,7 +793,7 @@ def test_the_wire_carries_data_and_refuses_the_rest() -> None:
     array = np.arange(6, dtype=np.uint8).reshape(2, 3)
     char = api.Char(c="ﬁ", font="LMRoman10", size=10.0, color=0xFF0000, alpha=255, origin=(1.0, 2.0), box=(1, 2, 3, 4),
                     dir=(1.0, 0.0), obj=4, font_id=2, advance=0.0, synthetic=False, ascent=0.8, descent=-0.2,
-                    exact_advance=True)
+                    exact_advance=True, ink=(1, 2, 3, 4))
     value = {"a": (1, 2.5, None, True), 3: [b"\x00\xff", array], "char": char, "nan": float("inf"),
              "np": np.float32(0.5)}
     buf = io.BytesIO()

@@ -210,7 +210,8 @@ def test_line_starts_that_do_not_fit_their_lines_measure_nothing() -> None:
 # above the formula's baseline, inside the span's box.
 def char(c: str, font: str, origin: tuple[float, float], box: tuple[float, float, float, float]) -> Char:
     return Char(c=c, font=font, size=10.909, color=0, alpha=255, origin=origin, box=box, dir=(1.0, 0.0), obj=0,
-                font_id=0, advance=box[2] - box[0], synthetic=False, ascent=0.8, descent=-0.2, exact_advance=True)
+                font_id=0, advance=box[2] - box[0], synthetic=False, ascent=0.8, descent=-0.2, exact_advance=True,
+                ink=box)
 
 
 def test_a_radical_raised_off_its_baseline_is_its_formulas() -> None:

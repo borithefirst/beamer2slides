@@ -255,7 +255,8 @@ def char(c: str, x: float, *, y: float, size: float, font: str) -> Char:
     advance = 0.5 * size
     return Char(c=c, font=font, size=size, color=0, alpha=255, origin=(x, y),
                 box=char_box(x, y, 1.0, 0.0, advance, size, 0.75, -0.25), dir=(1.0, 0.0), obj=1, font_id=1,
-                advance=advance, synthetic=False, ascent=0.75, descent=-0.25, exact_advance=True)
+                advance=advance, synthetic=False, ascent=0.75, descent=-0.25, exact_advance=True,
+                ink=char_box(x, y, 1.0, 0.0, advance, size, 0.75, -0.25))
 
 
 def word(text: str, x: float, *, y: float, size: float, font: str) -> list[Char]:

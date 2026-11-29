@@ -19,7 +19,8 @@ GLYPH = CMTT_ADVANCE_EM * SIZE  # LMMono10's every advance
 def mono_char(c: str, x: float, y: float) -> Char:
     return Char(c=c, font="LMMono10-Regular", size=SIZE, color=0, alpha=255, origin=(x, y),
                 box=char_box(x, y, 1.0, 0.0, GLYPH, SIZE, 0.8, -0.2), dir=(1.0, 0.0), obj=0,
-                font_id=0, advance=GLYPH, synthetic=False, ascent=0.8, descent=-0.2, exact_advance=True)
+                font_id=0, advance=GLYPH, synthetic=False, ascent=0.8, descent=-0.2, exact_advance=True,
+                ink=char_box(x, y, 1.0, 0.0, GLYPH, SIZE, 0.8, -0.2))
 
 
 def fixed_mono(lines: list[str]) -> list[Char]:

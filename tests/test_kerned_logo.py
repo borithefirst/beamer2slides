@@ -35,7 +35,8 @@ LINE: list[Glyph] = [
 def chars(glyphs: list[Glyph]) -> list[Char]:
     return [Char(c=c, font=FONT, size=size, color=0, alpha=255, origin=(x, y),
                  box=char_box(x, y, 1.0, 0.0, adv, size, ASCENT, DESCENT), dir=(1.0, 0.0), obj=k, font_id=0,
-                 advance=adv, synthetic=False, ascent=ASCENT, descent=DESCENT, exact_advance=True)
+                 advance=adv, synthetic=False, ascent=ASCENT, descent=DESCENT, exact_advance=True,
+                 ink=char_box(x, y, 1.0, 0.0, adv, size, ASCENT, DESCENT))
             for k, (c, x, y, size, adv) in enumerate(glyphs)]
 
 

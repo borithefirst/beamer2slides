@@ -34,7 +34,8 @@ def listing_char(c: str, x: float, y: float, font: str) -> Char:
     adv = advance(c)
     return Char(c=c, font=font, size=SIZE, color=0, alpha=255, origin=(x, y),
                 box=char_box(x, y, 1.0, 0.0, adv, SIZE, 0.8, -0.2), dir=(1.0, 0.0), obj=0,
-                font_id=0, advance=adv, synthetic=False, ascent=0.8, descent=-0.2, exact_advance=True)
+                font_id=0, advance=adv, synthetic=False, ascent=0.8, descent=-0.2, exact_advance=True,
+                ink=char_box(x, y, 1.0, 0.0, adv, SIZE, 0.8, -0.2))
 
 
 def tokens(text: str) -> list[tuple[int, str]]:

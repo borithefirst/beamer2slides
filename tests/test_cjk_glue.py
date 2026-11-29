@@ -32,7 +32,8 @@ def chars(pieces: list[tuple[str, str, float, float]]) -> list[Char]:
             adv = size * (1.0 if boundary(c, "a") else 0.5)
             out.append(Char(c=c, font=font, size=size, color=0, alpha=255, origin=(x, BASELINE),
                             box=char_box(x, BASELINE, 1.0, 0.0, adv, size, 0.88, -0.12), dir=(1.0, 0.0), obj=len(out),
-                            font_id=0, advance=adv, synthetic=False, ascent=0.88, descent=-0.12, exact_advance=True))
+                            font_id=0, advance=adv, synthetic=False, ascent=0.88, descent=-0.12, exact_advance=True,
+                            ink=char_box(x, BASELINE, 1.0, 0.0, adv, size, 0.88, -0.12)))
             x += adv
     return out
 

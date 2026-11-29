@@ -98,7 +98,7 @@ def set_at(words: list[str], font: str, size: float, font_id: int, *, y: float, 
             out.append(Char(c=c, font="Type3", size=size, color=0, alpha=255, origin=(x, y),
                             box=char_box(x, y, ux, uy, box_w, size, 0.8, -0.2), dir=direction, obj=1,
                             font_id=font_id, advance=box_w, synthetic=False, ascent=0.8, descent=-0.2,
-                            exact_advance=True))
+                            exact_advance=True, ink=char_box(x, y, ux, uy, box_w, size, 0.8, -0.2)))
             x, y = x + w * ux, y + w * uy
         x, y = x + WORD_SPACE * ux, y + WORD_SPACE * uy
     return out

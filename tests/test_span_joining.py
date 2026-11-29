@@ -36,7 +36,8 @@ def glyphs(pieces: list[tuple[str, float]], *, font: str, size: float) -> list[C
             adv = WIDTH * size
             out.append(Char(c=c, font=font, size=size, color=0, alpha=255, origin=(x, BASELINE),
                             box=char_box(x, BASELINE, 1.0, 0.0, adv, size, 0.8, -0.2), dir=(1.0, 0.0), obj=len(out),
-                            font_id=0, advance=adv, synthetic=False, ascent=0.8, descent=-0.2, exact_advance=True))
+                            font_id=0, advance=adv, synthetic=False, ascent=0.8, descent=-0.2, exact_advance=True,
+                            ink=char_box(x, BASELINE, 1.0, 0.0, adv, size, 0.8, -0.2)))
             x += adv
     return out
 
@@ -175,7 +176,8 @@ def line_of(pieces: list[tuple[str, str, float, float]], *, size: float) -> list
         adv = advance * size
         out.append(Char(c=c, font=font, size=size, color=0, alpha=255, origin=(x, BASELINE),
                         box=char_box(x, BASELINE, 1.0, 0.0, adv, size, 0.8, -0.2), dir=(1.0, 0.0), obj=len(out),
-                        font_id=0, advance=adv, synthetic=False, ascent=0.8, descent=-0.2, exact_advance=False))
+                        font_id=0, advance=adv, synthetic=False, ascent=0.8, descent=-0.2, exact_advance=False,
+                        ink=char_box(x, BASELINE, 1.0, 0.0, adv, size, 0.8, -0.2)))
         x += adv
     return out
 
@@ -283,17 +285,6 @@ def test_a_word_stacked_under_the_last_starts_a_line() -> None:
                                             ch.advance, SIZE, 0.8, -0.2))
            for i, ch in enumerate(end)]
     assert texts(the + end, {}) == ["THE", "END"]  # (before: ["THEEND"])
-
-
-def test_text_scaled_across_is_no_small_caps() -> None:
-    # third-year-talk p5/p10/p14: words of an included figure stretched 0.95x/1.162x/1.285x: every
-    # letter off the font's advance by one factor, and Slides wrote LIKELIHOOD
-    word = glyphs([("likelihood", 0)], font="Helvetica", size=SIZE)
-    widths = {c: 0.5 * SIZE / 0.95 for c in "likelihood"}
-    assert not extract._small_caps(Page(word, widths), word)
-    # true small caps: each letter's own advance, not one factor
-    sc = {c: 0.5 * SIZE * f for c, f in zip("likehod", (1.4, 1.5, 1.3, 1.2, 1.25, 1.12, 1.33))}
-    assert extract._small_caps(Page(word, sc), word)
 
 
 def stretched_pdf(path: Path, across: float) -> None:

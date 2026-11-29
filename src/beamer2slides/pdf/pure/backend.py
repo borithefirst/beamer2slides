@@ -21,7 +21,7 @@ import numpy as np
 
 from ...arrays import Pixels, RGBA
 from ..api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Box, Char,
-                   EmbeddedImage, Link, PageLink, PageObject, PdfError, UriLink, char_box, font_metrics,
+                   EmbeddedImage, Link, PageLink, PageObject, PdfError, UriLink, box_union, char_box, font_metrics,
                    glyph_texts, join_surrogates, joins, mul, pixel_bounds, render_matrix, stretch_across, trace,
                    transform_box)
 from ..api import Drawing, ImageInfo, Matrix, Metadata, Rgb, Segment, add_stroke, fill_drawing, line_cap
@@ -269,6 +269,8 @@ class Page:
             ux, uy = m[0] / norm, -m[1] / norm
             ox, oy = self.point(*ci.origin)
             ll, lb, lr, lt = ci.loose
+            gl, gb, gr, gt = ci.box  # (FPDFText_GetCharBox)
+            ink = (*self.point(gl, gt), *self.point(gr, gb))
             advance = loose_advance = abs((lr - ll) * ux) + abs((lt - lb) * uy)
             exact = True
             # (FPDFFont_GetGlyphWidth looks a Unicode value up: a character without one keeps its box,
@@ -290,10 +292,11 @@ class Page:
                 prev.advance = max(prev.advance, loose_advance)
                 prev.exact_advance = True
                 prev.box = char_box(ox, oy, ux, uy, prev.advance, size, ascent, descent)
+                prev.ink = box_union(prev.ink, ink)
                 continue
             out.append(Char(c=text, font=name, size=size, color=color, alpha=alpha, origin=(ox, oy), box=box,
                             dir=(ux, uy), obj=oid, font_id=font_id, advance=advance, synthetic=False,
-                            ascent=ascent, descent=descent, exact_advance=exact))
+                            ascent=ascent, descent=descent, exact_advance=exact, ink=ink))
         for ch in out:
             if any("\ud800" <= u <= "\udfff" for u in ch.c):
                 ch.c = join_surrogates(ch.c)

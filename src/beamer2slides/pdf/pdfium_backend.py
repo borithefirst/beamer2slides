@@ -21,9 +21,9 @@ import pypdfium2.raw as R
 from ..arrays import Pixels
 from .api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Box, Char,
                   Drawing, DrawingItem, EmbeddedImage, ImageInfo, Link, Mark, MarkParams, Matrix, Metadata, PageLink,
-                  PageObject, PdfError, Point, Segment, UriLink, add_stroke, char_box, fill_drawing, font_metrics,
-                  glyph_texts, join_surrogates, joins, line_cap, mul, pixel_bounds, render_matrix, stretch_across, trace,
-                  transform_box)
+                  PageObject, PdfError, Point, Segment, UriLink, add_stroke, box_union, char_box, fill_drawing,
+                  font_metrics, glyph_texts, join_surrogates, joins, line_cap, mul, pixel_bounds, render_matrix,
+                  stretch_across, trace, transform_box)
 
 if TYPE_CHECKING:
     from ctypes import _Pointer
@@ -378,6 +378,8 @@ class Page:
             R.FPDFText_GetCharOrigin(tp, i, x, y)
             R.FPDFText_GetLooseCharBox(tp, i, loose)
             R.FPDFText_GetMatrix(tp, i, m)
+            R.FPDFText_GetCharBox(tp, i, tl, tr, tb, tt)
+            ink = (*self.point(tl.value, tt.value), *self.point(tr.value, tb.value))
             size: float = R.FPDFText_GetFontSize(tp, i) * math.sqrt(abs(m.a * m.d - m.b * m.c))  # as drawn
             norm: float = math.hypot(m.a, m.b) or 1.0
             ux: float = m.a / norm
@@ -396,7 +398,6 @@ class Page:
             advance = loose_advance
             exact = True
             if ux > 0.999 and not map_error and not joins(u):
-                R.FPDFText_GetCharBox(tp, i, tl, tr, tb, tt)
                 if tr.value >= loose.right - 0.01:
                     width = ctypes.c_float()
                     if font and R.FPDFFont_GetGlyphWidth(font, u, ctypes.c_float(size), width) and width.value > 0:
@@ -419,10 +420,11 @@ class Page:
                 prev.advance = max(prev.advance, loose_advance)
                 prev.exact_advance = True
                 prev.box = char_box(ox, oy, ux, uy, prev.advance, size, ascent, descent)
+                prev.ink = box_union(prev.ink, ink)
                 continue
             out.append(Char(c=text, font=name, size=size, color=color, alpha=a.value, origin=(ox, oy), box=box,
                             dir=(ux, uy), obj=oid, font_id=info.font_id, advance=advance, synthetic=False,
-                            ascent=ascent, descent=descent, exact_advance=exact))
+                            ascent=ascent, descent=descent, exact_advance=exact, ink=ink))
         for ch in out:
             if any("\ud800" <= u <= "\udfff" for u in ch.c):
                 ch.c = join_surrogates(ch.c)

@@ -302,7 +302,8 @@ from .test_span_joining import Page, Shown  # noqa: E402
 def char(c: str, x: float, advance: float = 5.0, obj: int = 1, font: str = "Frank") -> Char:
     return Char(c=c, font=font, size=10.0, color=0, alpha=255, origin=(x, 50.0),
                 box=char_box(x, 50.0, 1.0, 0.0, advance, 10.0, 0.8, -0.2), dir=(1.0, 0.0), obj=obj, font_id=1,
-                advance=advance, synthetic=False, ascent=0.8, descent=-0.2, exact_advance=True)
+                advance=advance, synthetic=False, ascent=0.8, descent=-0.2, exact_advance=True,
+                ink=char_box(x, 50.0, 1.0, 0.0, advance, 10.0, 0.8, -0.2))
 
 
 def test_a_word_whose_letters_come_back_at_falling_x_is_put_left_to_right():
@@ -353,7 +354,8 @@ BODY = 10.909
 def glyph(c: str, x: float, y: float, advance: float, obj: int) -> Char:
     return Char(c=c, font="NotoSans", size=BODY, color=0, alpha=255, origin=(x, y),
                 box=char_box(x, y, 1.0, 0.0, advance, BODY, 1.07, -0.3), dir=(1.0, 0.0), obj=obj, font_id=1,
-                advance=advance, synthetic=False, ascent=1.07, descent=-0.3, exact_advance=True)
+                advance=advance, synthetic=False, ascent=1.07, descent=-0.3, exact_advance=True,
+                ink=char_box(x, y, 1.0, 0.0, advance, BODY, 1.07, -0.3))
 
 
 def line_of(pieces: list[tuple[str, float, float]], y: float, obj: int) -> list[Char]:

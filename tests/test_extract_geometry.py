@@ -13,7 +13,7 @@ def char(c: str, *, x: float, y: float, size: float, advance: float, font_id: in
     return Char(c=c, font="Type3", size=size, color=0, alpha=255, origin=(x, y),
                 box=char_box(x, y, 1.0, 0.0, advance, size, ascent, descent), dir=(1.0, 0.0), obj=0,
                 font_id=font_id, advance=advance, synthetic=False, ascent=ascent, descent=descent,
-                exact_advance=True)
+                exact_advance=True, ink=char_box(x, y, 1.0, 0.0, advance, size, ascent, descent))
 
 
 def test_a_type3_font_at_a_pixel_size_takes_the_em_of_its_line() -> None:

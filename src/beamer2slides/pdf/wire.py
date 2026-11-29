@@ -180,7 +180,8 @@ def _char(field: Callable[[str], Wire]) -> Char:
                 advance=as_float(field("advance"), "Char.advance"),
                 synthetic=as_bool(field("synthetic"), "Char.synthetic"),
                 ascent=as_float(field("ascent"), "Char.ascent"), descent=as_float(field("descent"), "Char.descent"),
-                exact_advance=as_bool(field("exact_advance"), "Char.exact_advance"))
+                exact_advance=as_bool(field("exact_advance"), "Char.exact_advance"),
+                ink=as_box(field("ink"), "Char.ink"))
 
 
 def _page_object(field: Callable[[str], Wire]) -> PageObject:

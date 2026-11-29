@@ -25,7 +25,8 @@ def cjk(text: str, x: float, advances: list[float]) -> list[Char]:
     for c, adv in zip(text, advances):
         out.append(Char(c=c, font="UMingCN", size=SIZE, color=0, alpha=255, origin=(x, BASE),
                         box=char_box(x, BASE, 1.0, 0.0, adv, SIZE, 0.88, -0.12), dir=(1.0, 0.0), obj=0, font_id=0,
-                        advance=adv, synthetic=False, ascent=0.88, descent=-0.12, exact_advance=True))
+                        advance=adv, synthetic=False, ascent=0.88, descent=-0.12, exact_advance=True,
+                        ink=char_box(x, BASE, 1.0, 0.0, adv, SIZE, 0.88, -0.12)))
         x += adv
     return out
 

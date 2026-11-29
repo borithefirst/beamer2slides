@@ -95,6 +95,11 @@ class Char:
     ascent: float       # em, positive
     descent: float      # em, negative
     exact_advance: bool  # the advance of the glyph actually drawn (not the font's default glyph's)
+    # The glyph's own box as its font gives it (FPDFText_GetCharBox: the outline's bounds, page
+    # space; a ligature's glyphs together), where `box` is the font's ascent and descent: a small
+    # capital ends 0.46 em above its baseline, a capital 0.67 (extract._small_caps). A synthetic
+    # character's is its `box`.
+    ink: Box
 
 
 @dataclass(kw_only=True)
@@ -388,6 +393,11 @@ def char_box(ox: float, oy: float, ux: float, uy: float, advance: float, size: f
             xs.append(ox + ux * along + vx * up)
             ys.append(oy + uy * along + vy * up)
     return min(xs), min(ys), max(xs), max(ys)
+
+
+def box_union(a: Box, b: Box) -> Box:
+    """The box around both (a ligature's `Char.ink`: each of its characters gives its glyph's)."""
+    return min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])
 
 
 def cff_font_bbox(data: bytes) -> Box | None:
