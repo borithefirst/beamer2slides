@@ -125,6 +125,37 @@ def test_tracked_small_caps_take_no_space_at_a_kern() -> None:
     assert texts(chars, {}) == ["Results"]
 
 
+def test_narrow_word_spaces_all_stay_on_a_line_of_many() -> None:
+    # ctanthemes r5, the Arguelles theme's title: AlegreyaSans Black at 14.35 pt, word spaces
+    # 0.133-0.135 em between touching glyphs. Counted as the stretch's loose gaps, three of them
+    # in 18 passed max(2, 10%) and every one was lost: 'Fourquiteshortwords'
+    words = glyphs([("Four", 0), ("quite", 0.135), ("short", 0.135), ("words", 0.133)],
+                   font="AlegreyaSans-Black", size=14.35)
+    assert texts(words, {}) == ["Four quite short words"]
+    longer = glyphs([("Learning", 0), ("sparse", 0.135), ("routing", 0.135), ("policies", 0.135), ("for", 0.135),
+                     ("experts", 0.135)], font="AlegreyaSans-Black", size=14.35)
+    assert texts(longer, {}) == ["Learning sparse routing policies for experts"]
+
+
+def test_a_short_tracked_word_takes_no_space_at_a_kern() -> None:
+    # (the guard the test above narrowed: word spaces no longer count as loose) small caps tracked
+    # by 0.11 em, a kerned pair before the last letter, or two around a gap of the tracking: those
+    # gaps stand between touching ones, but their stretch is loose all along
+    caps = "LMRomanCaps10-Regular"
+    assert texts(glyphs([("T", 0), ("e", 0.11), ("s", 0.11), ("t", 0.044), ("s", 0.111)], font=caps, size=SIZE),
+                 {}) == ["Tests"]
+    assert texts(glyphs([("R", 0), ("e", 0.11), ("s", 0.11), ("u", 0.0), ("l", 0.12), ("t", 0.0), ("s", 0.11)],
+                        font=caps, size=SIZE), {}) == ["Results"]
+
+
+def test_a_narrow_gap_beside_wider_word_spaces_is_no_word_space() -> None:
+    # ctanthemes r1: LuaTeX's LibertinusSans small-caps r reports its lowercase width, so 0.131 em
+    # opens after it inside words whose word spaces are 0.25 em: no space ('Lear ning, shar ing')
+    line = glyphs([("Lear", 0), ("ning,", 0.131), ("shar", 0.25), ("ing,", 0.131), ("for", 0.25), ("ty", 0.131)],
+                  font="LibertinusSans-Regular", size=10.91)
+    assert " ".join(texts(line, {})) == "Learning, sharing, forty"
+
+
 def test_letterspaced_words_keep_their_word_gaps() -> None:
     # textfx v3 s5: soul's \so{less is more}, letters 0.25 em apart (a kern 0.222), words 0.65:
     # Slides has no letter spacing, so a no-break space (Lato 0.192 em) stands between letters

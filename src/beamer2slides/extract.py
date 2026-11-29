@@ -265,27 +265,48 @@ def _cjk_glue(prev: Char, ch: Char) -> Char | None:
 
 def narrow_spaces(chars: list[Char]) -> set[int]:
     """Indices of characters after a narrow space (NARROW_GAP .. JOIN_GAP) between glyphs of one
-    text font whose other neighbours touch them, on a stretch of that font where such loose gaps
-    are rare (tracked small caps are loose all along, a kern among them touches)."""
+    text font whose other neighbours touch them, on a stretch of that font where loose gaps are
+    rare: at most max(2, 10%) of its gaps (tracked small caps are loose all along, a kern among
+    them touches).
+
+    On a stretch with no wider gap, whose word spaces these are, a loose gap between touching ones
+    is a word space, never tracking, and does not count: AlegreyaSans Black's word spaces are
+    0.133-0.135 em, and 'Four quite short words', its 3 spaces counted loose of 18 gaps, lost all
+    three ('Fourquiteshortwords'). There the loose gaps must also be fewer than those that touch
+    (\\textsc{Tests}: the final s after a kerned t is no word). Beside wider word spaces a narrow
+    gap is no word space of that stretch, and counts (LuaTeX's small-caps r reports its lowercase
+    width: 0.131 em gaps among 0.25 em word spaces, 'Lear ning, shar ing, for ty')."""
     gaps = _gaps(chars)
     segment = [0] * len(gaps)  # which stretch of one font on one line each gap belongs to
     for k in range(1, len(gaps)):
         segment[k] = segment[k - 1] + (gaps[k] is None)
+    wide = {segment[k] for k, g in enumerate(gaps) if g is not None and g >= JOIN_GAP}
+
+    def between_touching(k: int) -> bool:
+        before = gaps[k - 1] if k > 0 else None
+        after = gaps[k + 1] if k + 1 < len(gaps) else None
+        return all(g2 is None or g2 < TOUCHING for g2 in (before, after))
+
     loose: dict[int, int] = {}
+    touching: dict[int, int] = {}
     total: dict[int, int] = {}
     for k, g in enumerate(gaps):
         if g is not None:
-            total[segment[k]] = total.get(segment[k], 0) + 1
-            loose[segment[k]] = loose.get(segment[k], 0) + (TRACK_MIN <= g < 0.2)
+            seg = segment[k]
+            total[seg] = total.get(seg, 0) + 1
+            loose[seg] = loose.get(seg, 0) + (TRACK_MIN <= g < 0.2 and (seg in wide or not between_touching(k)))
+            touching[seg] = touching.get(seg, 0) + (g < TOUCHING)
+
+    def rarely_loose(seg: int) -> bool:
+        return loose[seg] <= max(2, 0.1 * total[seg]) and \
+            (seg in wide or loose[seg] == 0 or loose[seg] < touching[seg])
+
     out = set()
     for k, g in enumerate(gaps):
         if g is None or not NARROW_GAP <= g < JOIN_GAP or chars[k].c == " " or chars[k - 1].c == " " \
                 or font_info(chars[k].font).family in ("math", "mono"):
             continue
-        before = gaps[k - 1] if k > 0 else None
-        after = gaps[k + 1] if k + 1 < len(gaps) else None
-        if all(g2 is None or g2 < TOUCHING for g2 in (before, after)) \
-                and loose[segment[k]] <= max(2, 0.1 * total[segment[k]]):
+        if between_touching(k) and rarely_loose(segment[k]):
             out.add(k)
     return out
 
