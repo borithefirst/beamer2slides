@@ -336,3 +336,46 @@ def test_a_ruled_table_of_one_gap_per_row_stays_a_table():
                                            (["Baseline", "0.85"], 141.1), (["Prior", "0.80"], 154.65))
                          for t, x0 in zip(row, [104.28, 229.49])]
     assert kinds(page(words, BOOKTABS)) == ["table/table"]
+
+
+# codereview10's ps1.pdf: two-column booktabs tables (\centering, no head row) whose second
+# column opens on comment marks or media triangles. Every row's only gap stands before a mark,
+# its comments ragged (225.74, 248.78, 201.85), its keys one word: no pseudocode. As one, the
+# rules were hairlines: the triangles' table a text box over baked rules, the comment table a
+# rule-less table.
+COMMENT_SYNTAX: list[Word] = [
+    ("C++", "CMSS10", 10.909, 113.99, 137.9, 107.52, 118.43, 116.04),
+    ("//", "CMSS10", 10.909, 149.85, 160.76, 107.52, 118.43, 116.04),
+    ("line", "CMSS10", 10.909, 164.4, 180.06, 107.52, 118.43, 116.04),
+    ("comment", "CMSS10", 10.909, 183.71, 225.74, 107.52, 118.43, 116.04),
+    ("C", "CMSS10", 10.909, 113.99, 120.95, 121.07, 131.97, 129.59),
+    ("/*", "CMSS10", 10.909, 149.87, 160.77, 121.07, 131.97, 129.59),
+    ("block", "CMSS10", 10.909, 164.42, 188.57, 121.07, 131.97, 129.59),
+    ("comment", "CMSS10", 10.909, 192.2, 234.24, 121.07, 131.97, 129.59),
+    ("*/", "CMSS10", 10.909, 237.87, 248.78, 121.07, 131.97, 129.59),
+    ("Java", "CMSS10", 10.909, 113.99, 134.64, 134.61, 145.52, 143.14),
+    ("//", "CMSS10", 10.909, 149.87, 160.77, 134.61, 145.52, 143.14),
+    ("also", "CMSS10", 10.909, 164.41, 181.87, 134.61, 145.52, 143.14),
+    ("this", "CMSS10", 10.909, 185.52, 201.85, 134.61, 145.52, 143.14),
+]
+PLAY: list[Word] = [
+    ("Play", "CMSS10", 10.909, 148.44, 167.96, 107.52, 118.43, 116.04),
+    ("▷", "CMMI10", 10.909, 180.03, 185.49, 107.52, 118.43, 116.04),
+    ("start", "CMSS10", 10.909, 189.12, 209.83, 107.52, 118.43, 116.04),
+    ("Fast", "CMSS10", 10.909, 148.44, 167.69, 121.07, 131.97, 129.59),
+    ("▷", "CMMI10", 10.909, 180.03, 185.49, 121.07, 131.97, 129.59),
+    ("faster", "CMSS10", 10.909, 189.12, 214.37, 121.07, 131.97, 129.59),
+    ("Skip", "CMSS10", 10.909, 148.44, 168.04, 134.61, 145.52, 143.14),
+    ("▷", "CMMI10", 10.909, 180.03, 185.49, 134.61, 145.52, 143.14),
+    ("next", "CMSS10", 10.909, 189.12, 208.56, 134.61, 145.52, 143.14),
+]
+
+
+def test_a_ruled_table_whose_cells_open_on_comment_marks_keeps_its_cells_and_rules():
+    for words, x0, x1 in ((COMMENT_SYNTAX, 108.01, 254.83), (PLAY, 142.46, 220.37)):
+        slide = page(words, [rule(1, x0, x1, 102.97, 0.87), rule(2, x0, x1, 149.58, 0.87)])
+        assert kinds(slide) == ["table/table"]
+        table = next(e for e in slide["elements"] if e["kind"] == "table")
+        assert len(table["cells"]) == 3 and len(table["cells"][0]) == 2 and len(table["rules"]) == 2
+    assert cells(page(PLAY, [rule(1, 142.46, 220.37, 102.97, 0.87), rule(2, 142.46, 220.37, 149.58, 0.87)]))[0] == \
+        ["Play", "▷ start"]
