@@ -81,6 +81,10 @@ class RawImage(_RawImageKeys, total=False):
     digest: str
     """Its stream's `pdf.api.image_digest`: what says two pages show the same picture (none for a
     shading or a shadow piece, nor in a raw.json written before 2026-11-29)."""
+    drawing: str
+    """A pattern fill's piece (`extract._pattern_pieces`): the fill's own id, p<page>d<index into the
+    page's drawings>, by which render knows when it is painted (`render.PaintOrder`). Absent for
+    any other image, and in a raw.json written before 2026-11-30."""
 
 
 class _RawDrawingKeys(TypedDict):
@@ -324,6 +328,8 @@ def parse_image(v: Json, where: str) -> RawImage:
         image["marks"] = _list(o["marks"], f"{where}.marks", parse_mark)
     if "digest" in o:
         image["digest"] = as_str(o["digest"], f"{where}.digest")
+    if "drawing" in o:
+        image["drawing"] = as_str(o["drawing"], f"{where}.drawing")
     return image
 
 

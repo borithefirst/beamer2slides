@@ -1104,9 +1104,13 @@ class PaintOrder:
     over the whole box, and the body's black words stood on #404040 (sweep tcb_beamer: lost ink
     201148 px; codereview10 tcb p5). One drawn over it that lets it show through is avoided: a
     photo at opacity 0.15 over Madrid's blocks (a footline watermark) mixes with their fills,
-    which no sample then matches, and every block was dropped (codereview16 wm). So is one whose
-    page object or order is unknown (beamer's soft-masked shadow pieces, pattern tiles: extract's
-    images that are no page object; a shape of no drawing)."""
+    which no sample then matches, and every block was dropped (codereview16 wm). A pattern fill's
+    piece is ordered by its fill (raw `drawing`): a TikZ `pattern=dots` background canvas, or
+    any pgf shading Ghostscript wrote (a pattern fill), had no image object, was avoided, and left
+    every block on the page no sample (codereview18 pattern, shadecanvas_gs: 6 panels, then
+    none). One whose order is still unknown (beamer's soft-masked shadow pieces, which are no page
+    object; a shape of no drawing; a raw.json older than `drawing`) is judged through when it is
+    larger than the shape, a ground, and avoided when smaller, as before pictures were judged."""
     page: Page
     free: list[RawImage]
     images: list[ImageInfo] | None
@@ -1125,12 +1129,14 @@ class PaintOrder:
         drawing = el.get("drawing")
         index = int(drawing.rsplit("d", 1)[1]) if isinstance(drawing, str) else -1
         shape = self.drawings[index] if 0 <= index < len(self.drawings) else None
+        x0, y0, x1, y1 = _json_box(el["bbox"], "bbox")
         veils: list[Box] = []
         for image in over:
             box = _box(image["bbox"])
-            obj = next((i["object"] for i in self.images if all(abs(a - b) <= 0.02 for a, b in zip(i["bbox"], box))), None)
+            obj = self._object(image, box)
             if shape is None or obj is None:
-                veils.append(box)
+                if (box[2] - box[0]) * (box[3] - box[1]) <= (x1 - x0) * (y1 - y0):  # (else a ground)
+                    veils.append(box)
             elif obj > shape:  # (drawn after it)
                 key = (image["id"], probe)  # (what it is over this shape)
                 if key not in self.opaque:
@@ -1139,10 +1145,20 @@ class PaintOrder:
                     veils.append(box)
         return veils
 
+    def _object(self, image: RawImage, box: Box) -> int | None:
+        """The page object that paints `image`: an image's or a shading's own, a pattern piece's
+        fill's; None for one no page object paints (a shadow piece)."""
+        drawing = image.get("drawing")
+        if drawing is not None:
+            index = int(drawing.rsplit("d", 1)[1])
+            return self.drawings[index] if self.drawings is not None and 0 <= index < len(self.drawings) else None
+        found = self.images or []
+        return next((i["object"] for i in found if all(abs(a - b) <= 0.02 for a, b in zip(i["bbox"], box))), None)
+
 
 def _opaque(page: Page, obj: int, box: Box, probe: Box) -> bool:
-    """Whether image or shading `obj` (at `box`) paints `OPAQUE_SHARE` of what it has over `probe`
-    at full alpha: a shading, or an image drawn alone there (every other object off but the
+    """Whether image, shading or pattern fill `obj` (at `box`) paints `OPAQUE_SHARE` of what it has
+    over `probe` at full alpha: a shading, or one drawn alone there (every other object off but the
     forms it is drawn in, whose group opacity it takes) on a transparent ground, at the zoom
     `_fill_fraction` reads it (the page's image cache serves both: 4 ms). A soft mask, a stencil
     mask, a constant alpha or a blend mode leaves it see-through. (`EmbeddedImage.transparent`
@@ -1152,8 +1168,8 @@ def _opaque(page: Page, obj: int, box: Box, probe: Box) -> bool:
     if tree[obj].type == OBJ_SHADING:
         return True
     region = (max(box[0], probe[0]), max(box[1], probe[1]), min(box[2], probe[2]), min(box[3], probe[3]))
-    if region[2] <= region[0] or region[3] <= region[1]:
-        return True
+    if min(region[2] - region[0], region[3] - region[1]) < 1.0:
+        return True  # (a sliver: no sample to speak of, and no render 8 px across it at any zoom)
     drawn = {obj}
     parent = tree[obj].parent
     while parent is not None:

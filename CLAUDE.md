@@ -552,7 +552,7 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   kept over it (`render.keep_visible_shapes`, top down: a titled tcolorbox's frame under its body;
   seen mixed through a translucent one, `Veil`: a jigsaw ring frame is none; none under a dropped shape that shows;
   judged through images no element takes (`_taken_images`) drawn under it or opaque over it, page object order,
-  `PaintOrder`: tcb's beamer skin's body shadings, a background template; one see-through over it, a watermark, is avoided).
+  `PaintOrder`: tcb's beamer skin's body shadings, a background template; one see-through over it, a watermark, is avoided; a pattern piece ordered by its fill, raw image `drawing`; one of unknown order judged through only when larger than the shape).
   A jigsaw frame, one path of its box and a hole per inner part (Quarto's callouts), outlines its box
   (`classify_model.ring_holes`: holes closed, nested, apart; a bar series' are side by side) and stays
   in the background around its holes' panels.

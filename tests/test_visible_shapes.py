@@ -7,9 +7,10 @@ from collections.abc import Mapping
 from beamer2slides import pdf
 from beamer2slides.json_types import Json, JsonObject
 from beamer2slides.raw_types import RawImage, RawPage, RawSpan
+from beamer2slides.extract import extract_page
 from beamer2slides.render import keep_visible_shapes
 
-from .test_hidden_text import image, pdf_page
+from .test_hidden_text import image, patterned_page, pdf_page
 
 Box = tuple[float, float, float, float]
 
@@ -274,3 +275,39 @@ def test_a_panel_of_no_drawing_is_judged_around_the_pictures_on_it() -> None:
     page = fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272) + drawn("Photo", WIDE, 272, False)
     shapes = [panel("p0s0", BEAMER_FRAME, "#404040", 5.67)]
     assert kept_among(page, PHOTO, (363, 272), shapes, BEAMER_WORDS, [WIDE]) == ["p0s0"]
+
+
+def kept_on(data: bytes, shapes: list[JsonObject]) -> tuple[list[str], RawPage]:
+    """The shapes kept on the one-page PDF `data`, judged against what extract reads of it."""
+    doc = pdf.Document(data)
+    try:
+        raw = extract_page(doc[0], "1")
+        slide: JsonObject = {"elements": list(shapes)}
+        keep_visible_shapes(doc[0], slide, raw)
+        elements = slide["elements"]
+        assert isinstance(elements, list)
+        return [str(e["id"]) for e in elements if isinstance(e, dict)], raw
+    finally:
+        doc.close()
+
+
+def test_a_panel_over_a_pattern_ground_is_kept() -> None:
+    """A pattern fill over the page under the blocks (codereview18 pattern: a TikZ `pattern=dots`
+    background canvas; shadecanvas_gs: Ghostscript writes pgf's shadings as pattern fills) is a
+    raw image piece of no image object: avoided, it left every block no sample, and all were
+    dropped (6 panels, then none). The piece names its fill (raw `drawing`), drawn before the
+    panel's: judged through, the panel shows its fill and stays."""
+    content = b"/Pattern cs /P0 scn 0 0 400 200 re f\n0.25 0.25 0.25 rg 100 50 200 100 re f\n"
+    kept, raw = kept_on(patterned_page(content), [filled("p0s0", (100.0, 50.0, 300.0, 150.0), "#404040", 0.0, 1)])
+    assert [(i["bbox"], i.get("drawing")) for i in raw["images"]] == [([0.0, 0.0, 400.0, 200.0], "p0d0")]
+    assert kept == ["p0s0"]
+
+
+def test_a_panel_over_a_ground_of_no_page_object_is_kept() -> None:
+    """A piece no page object paints (a raw.json older than `drawing`) is judged through when it
+    is larger than the shape: a ground under it, as before pictures were judged by their order.
+    A smaller one is avoided (`test_a_panel_of_no_drawing_is_judged_around_the_pictures_on_it`)."""
+    ground: Box = (0.0, 0.0, 363.0, 272.0)
+    page = fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272)
+    shapes = [filled("p0s0", BEAMER_FRAME, "#404040", 5.67, 0)]
+    assert kept_among(page, {}, (363, 272), shapes, BEAMER_WORDS, [ground]) == ["p0s0"]

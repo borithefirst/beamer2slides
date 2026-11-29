@@ -2216,12 +2216,15 @@ def readable(text: str, font: str) -> str:
     return INFERIOR_RUN.sub(figures, text)
 
 
-def _image(image_id: str, bbox: Iterable[float], px: list[float], marks: Marks | None, digest: str) -> RawImage:
+def _image(image_id: str, bbox: Iterable[float], px: list[float], marks: Marks | None, digest: str,
+           drawing: str | None) -> RawImage:
     image: RawImage = {"id": image_id, "bbox": _r(bbox, 2), "px": px}
     if marks is not None:
         image["marks"] = _marks_json(marks)
     if digest:
         image["digest"] = digest
+    if drawing is not None:
+        image["drawing"] = drawing
     return image
 
 
@@ -2343,12 +2346,15 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
     buried = visibility.buried_objects() | visibility.unshown
     shown_images = [info for info in page.images() if info["object"] not in buried]
     images = [_image(f"p{n}i{i}", info["bbox"], [info["width"], info["height"]], marks.get(info["object"]),
-                     info["digest"])
+                     info["digest"], None)
               for i, info in enumerate(shown_images)]
-    images += [_image(f"p{n}i{len(images) + i}", b, [b[2] - b[0], b[3] - b[1]], None, "")
+    images += [_image(f"p{n}i{len(images) + i}", b, [b[2] - b[0], b[3] - b[1]], None, "", None)
                for i, b in enumerate(_shadow_pieces([d for d in page_drawings if d["object"] not in visibility.unshown],
                                                     visibility.clips))]
-    images += [_image(f"p{n}i{len(images) + i}", b, [b[2] - b[0], b[3] - b[1]], marks.get(d["object"]), "")
+    # (a pattern piece names its fill, as a raw drawing's id does: render orders it by it)
+    drawing_ids = {d["object"]: f"p{n}d{i}" for i, d in enumerate(page_drawings)}
+    images += [_image(f"p{n}i{len(images) + i}", b, [b[2] - b[0], b[3] - b[1]], marks.get(d["object"]), "",
+                      drawing_ids[d["object"]])
                for i, (d, b) in enumerate(_pattern_pieces([o for o in page_drawings if o["object"] not in buried],
                                                           visibility.clips))]
 
