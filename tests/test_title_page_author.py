@@ -2,9 +2,9 @@
 author 35.3 pt under it (no institute, \\date{}). `joins_box` allows 2.6 em of the larger size,
 37.3 pt, so the author joined the title's box and `mark_title_page` made the whole box the title:
 'Serif Deck | Tester' in the title placeholder. The box spelling the document's title whole takes
-no more paragraphs (`spells_title`) but the rest of the title as shown, in the title's look
-(`in_titles_look`). The geometry is 08_serif.pdf's and codereview17's tex2pdf.pdf's, as extract
-read them."""
+no more paragraphs (`spells_title`) but the rest of the title as shown, in the title's look or
+at its line pitch (`title_tail`). The geometry is 08_serif.pdf's, codereview17's tex2pdf.pdf's
+and codereview18's default_t2p's, as extract read them."""
 
 from beamer2slides import ir
 from beamer2slides.classify import classify
@@ -78,3 +78,24 @@ def test_a_titles_second_line_the_metadata_leaves_out_stays_in_the_title():
     texts = first_slide("Graph Neural Networks", spans)
     assert [(e["role"], words(e)) for e in texts] == [
         ("title", ["Graph Neural Networks", "Lecture 3 of the course"]), ("body", ["Ada Lovelace"])]
+
+
+def test_a_titles_second_line_in_another_colour_stays_in_the_title():
+    """`\\texorpdfstring{\\\\ {\\small\\color{gray} Lecture 3 of the course}}{}`: the gray line is
+    at the title's own pitch under it (17.9 pt), far nearer it than the author under it (35.4
+    pt), and is the title's whatever its colour (codereview18's default_t2p, on every theme);
+    the author, institute and date stay a body box."""
+    line = [(113.28, 148.51, "Graph"), (153.19, 191.25, "Neural"), (195.94, 249.43, "Networks")]
+    second = [(133.17, 163.96, "Lecture"), (167.28, 172.26, "3"), (175.59, 183.61, "of"), (186.93, 200.09, "the"),
+              (203.4, 229.59, "course")]
+    spans = [span(k, w, (x0, x1), 85.03, 14.346, "CMSS12", TITLE) for k, (x0, x1, w) in enumerate(line)]
+    spans += [span(3 + k, w, (x0, x1), 102.96, 9.963, "CMSS10", "#808080") for k, (x0, x1, w) in enumerate(second)]
+    rest = [(151.13, 169.26, "Ada", 138.38, 10.909, "CMSS10"), (172.89, 211.64, "Lovelace", 138.38, 10.909, "CMSS10"),
+            (137.8, 172.51, "University", 160.85, 7.97, "CMSS8"), (175.34, 182.16, "of", 160.85, 7.97, "CMSS8"),
+            (184.98, 224.95, "Somewhere", 160.85, 7.97, "CMSS8"), (158.93, 178.44, "May", 186.91, 10.909, "CMSS10"),
+            (182.08, 203.9, "2026", 186.91, 10.909, "CMSS10")]
+    spans += [span(8 + k, w, (x0, x1), b, z, f, BLACK) for k, (x0, x1, w, b, z, f) in enumerate(rest)]
+    texts = first_slide("Graph Neural Networks", spans)
+    assert [(e["role"], words(e)) for e in texts] == [
+        ("title", ["Graph Neural Networks", "Lecture 3 of the course"]),
+        ("body", ["Ada Lovelace", "University of Somewhere", "May 2026"])]

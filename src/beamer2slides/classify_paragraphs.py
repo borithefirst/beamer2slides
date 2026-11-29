@@ -58,6 +58,10 @@ LISTING_INDENT_EM = 8.0
 # A title in a bar is a size step above the body (`in_title_bar`): LaTeX's smallest step,
 # the 11pt class's \normalsize 10.95 to \large 12 pt, is 1.096x.
 TITLE_STEP = 1.05
+# A title page's title line set under the title the metadata spells is the title's still within
+# this many em of the title's size under it (`title_tail`): its own pitch 1.25 em, after a
+# \\[2ex] 1.72 em; beamer's author stands 2.46 em under a title alone.
+TITLE_TAIL_EM = 2.0
 # A frame title's bar runs across the page, from one side to within this share of the page's
 # width of the other (`across_top`): a TikZ bar drawn from the text margin, 1 cm of a 12.8 cm page.
 TITLE_BAR_SLACK = 0.1
@@ -1348,7 +1352,7 @@ class ParagraphsMixin(LinesMixin):
         """Whether the box's first paragraphs spell the document's title whole (`doc_title`,
         beamer's "Title - Subtitle", nothing but separators between them): the title page's
         title, which `mark_title_page` makes the slide's title. Past it the box takes only the
-        rest of the title as shown (`in_titles_look`). With no subtitle the author stood 35.3 pt
+        rest of the title as shown (`title_tail`). With no subtitle the author stood 35.3 pt
         under 08_serif's 14.35 pt title, within `joins_box`'s 2.6 em of the larger size (37.3 pt),
         and the title placeholder read 'Serif Deck | Tester' (hunt audit2-3). (Measured in the
         smaller size, author and institute part too: 01_basic's subtitle placeholder lost its
@@ -1368,16 +1372,30 @@ class ParagraphsMixin(LinesMixin):
         return not any(c.isalnum() for c in wanted[at:])
 
     @staticmethod
-    def in_titles_look(box: list[Paragraph], par: Paragraph) -> bool:
-        """Whether `par` is set as the title's box opens (its words' colours, families, weights
-        and slants all among those of the box's first paragraph) and no larger: the rest of a
-        shown title the metadata leaves out (a \\texorpdfstring{\\\\ \\small Lecture 3 of the
-        course}{} line, in the title's #3333b3 under it), where beamer sets the author in its own
-        colour (black under 08_serif's #3333b3 title)."""
+    def title_tail(box: list[Paragraph], par: Paragraph, native: list[Paragraph]) -> bool:
+        """Whether `par`, under a box spelling the title whole, is the rest of the title as shown,
+        a line the metadata leaves out (`\\texorpdfstring{\\\\ \\small Lecture 3 of the course}{}`),
+        no larger than the title. Either set as the box opens (its words' colours, families,
+        weights and slants all among those of the first paragraph's: the title's #3333b3), where
+        beamer sets the author in its own colour (black under 08_serif's #3333b3 title); or, in
+        any look (`{\\small\\color{gray} ...}`, codereview18), at the title's own line pitch, within
+        TITLE_TAIL_EM of the title's size under it (17.9 pt under the 14.35 pt title, at
+        \\\\[2ex] 24.7 pt), nearer it than the next paragraph under it is to it (the author 35.4
+        pt down). An author stands TITLE_TAIL_EM or more under the title (35.3 pt, 2.46 em, in
+        08_serif), or nearer what follows (its institute) than the title."""
+        if par.size > box[0].size + 0.1:
+            return False
+
         def looks(p: Paragraph) -> set[tuple[str, str, bool, bool]]:
             return {(s.color.lower(), s.info.family, s.info.bold, s.info.italic) for s in p.spans if s.text.strip()}
         mine = looks(par)
-        return par.size <= box[0].size + 0.1 and bool(mine) and mine <= looks(box[0])
+        if mine and mine <= looks(box[0]):
+            return True
+        above = par.first.baseline - box[-1].last.baseline
+        under = [p.first.baseline - par.last.baseline for p in native
+                 if p.first.baseline > par.last.baseline + 0.5 * par.size
+                 and p.rect.x0 < par.rect.x1 and par.rect.x0 < p.rect.x1]
+        return 0 < above <= TITLE_TAIL_EM * box[0].size and bool(under) and above < min(under)
 
     def build_boxes(self, paragraphs: list[Paragraph]) -> list[list[Paragraph]]:
         native = [p for p in paragraphs if p.reason is None]
@@ -1385,7 +1403,8 @@ class ParagraphsMixin(LinesMixin):
         boxes: list[list[Paragraph]] = []
         for par in sorted(native, key=lambda p: (p.first.baseline, p.x0)):
             for box in reversed(boxes):
-                if (not self.spells_title(box) or self.in_titles_look(box, par)) and self.joins_box(box, par, blockers):
+                if (not self.spells_title(box) or self.title_tail(box, par, native)) and \
+                        self.joins_box(box, par, blockers):
                     box.append(par)
                     break
             else:
