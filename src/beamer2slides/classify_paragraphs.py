@@ -459,6 +459,22 @@ class ParagraphsMixin(LinesMixin):
             at = l.baseline
         return stack
 
+    def wraps(self, line: Line) -> bool:
+        """Whether `line` is in a paragraph of several lines built so far (`hand_broken` asks the same)."""
+        return any(len(p.lines) > 1 and line in p.lines for p in self.built_paragraphs)
+
+    def run_above(self, par: Paragraph, line: Line, pitch: float) -> list[Line]:
+        """The lines stacked above `line` at the paragraph's left edge (`stacked_above`) each one
+        `pitch` above the next: the run of lines `line` ends, set one after another."""
+        run: list[Line] = []
+        at = line.baseline
+        for l in self.stacked_above(par, line):
+            if abs(at - l.baseline - pitch) > 0.1 * par.size:
+                break
+            run.append(l)
+            at = l.baseline
+        return run
+
     def column_edge(self, par: Paragraph, line: Line) -> float | None:
         """The right edge of the column `line` is in - the widest of the lines stacked above it at
         the paragraph's left edge (a list's items one after another) - when text or a picture
@@ -694,7 +710,17 @@ class ParagraphsMixin(LinesMixin):
             # meeting the next line's is two words of one width ('5.' over '6.', an enumerate's
             # empty items; three stacked '▶' of empty sub-items, real_c-error-handling s3, s27).
             # (Chinese and Japanese lines have no spaces to stretch, and fill their measure.)
-            measure = right and (len(last.text.split()) > 1 or cjk(last.text.strip()[:1]))
+            # Nor is it a measure where a line of their run, one pitch above at this left edge,
+            # ends past it short of where the next word would: TeX set no line of the column
+            # beyond its measure (a verse's 'the noise ... right,' and 'yet still ... night.'
+            # end at 218.14 and 218.01, its first line at 222.04, "yet" would reach 235.4; the
+            # two ran together, r_verse). A line running past the word is another column's
+            # (rows read across an undetected gutter, ending at 334 over a column's justified
+            # lines at 150.7, codereview t2/j2), or the `known` question below; and a wrapped
+            # paragraph's last line ends where its words ran out, short of a measure of its own
+            # (a justified column under a wider one's last line, codereview t1/just).
+            measure = right and (len(last.text.split()) > 1 or cjk(last.text.strip()[:1])) and \
+                not any(last.x1 + 1.5 < l.x1 < reach and not self.wraps(l) for l in self.run_above(par, line, pitch))
             if reach < col_right - 0.5 and (not measure or reach < max(known, default=-math.inf) - 0.5):
                 return None
             if not right and not par.bullet and par.first.tab is None and col_right - last.x1 > 1.5 and \
