@@ -32,7 +32,7 @@ from .classify_model import Paragraph, box_outline, new_span, upright_ellipse  #
 from .classify_graphics import without_faint_art, without_page_frame
 from .classify_paragraphs import FURNITURE_BAND, TITLE_STEP
 from .classify_reasons import ReasonsMixin
-from .classify_text import FRAME_COUNTER_RE, TITLE_BAND, body_size, math_text, own_pitches, with_own_pitches
+from .classify_text import BULLET_GLYPHS, ENUM_RE, FRAME_COUNTER_RE, TITLE_BAND, body_size, math_text, own_pitches, with_own_pitches
 from .classify_text import (  # noqa: F401 (callers take these from here)
     bullet_shape, card_text, compose_accents, first_word_width, gap_between, hyphen_cut, label_of, math_family,
     math_pieces, negate, span_runs, type3_symbol,
@@ -570,6 +570,8 @@ WordRun = tuple[FurnitureKey, float, list[RawSpan]]
 SIDEBAR_HEIGHT = 0.5  # of the page's height: a sidebar runs down more of it
 SIDEBAR_WIDTH = 0.25  # of the page's width: a sidebar is no wider (the themes' are 12-18%)
 UNDERLAY_SIZE = 2.0  # of the body: a watermark in any colour is set larger (frame titles 1.32, \LARGE 1.58)
+MARGIN_SHARE = 0.08  # of the page's width: a side margin (beamer's 1 cm of 12.8 cm is 7.8%; cgauss' icons end at 6.4%)
+PAGE_NUMBER = "#"  # a margin run's words when they are its page's label (`furniture`)
 
 
 def side_artwork(page: RawPage) -> list[tuple[float, float, float, float]]:
@@ -612,6 +614,16 @@ def furniture(raw: RawDoc, body: float) -> dict[int, frozenset[str]]:
     digits). (A \\tableofcontents[currentsection] repeated on section pages lies on no side's
     artwork: it stays the page's.)
 
+    So is a run repeated so wholly in a side margin (`MARGIN_SHARE` of the page's width) out of
+    the bands, and one there whose words are its page's label (`PAGE_NUMBER`): a background
+    template's navigation column, concrete's cgauss (white FontAwesome arrows on dark discs at
+    x 16.8-22.8 of 362.8, the current page number among them). As the page's words, an arrow
+    1.3 em left of an item's ▶ was the item's icon bullet and the ▶ a word ('▶ One'), and the
+    page number '13' 0.66 em left of 'cheaper inference' joined that line. The run is the
+    page's whole run (`word_runs` over the page's words), no list's mark, upright unless an
+    icon (rot90's author turned down the edge stays a turned box, as layout text it was set
+    upright a word at a time), and outside the frames' text (`outside_text`).
+
     So is a run repeated so, twice the body or larger (or larger and `faint`) and anywhere, that
     the frame's words are drawn over (`underlay`): a background template's watermark."""
     def in_band(s: RawSpan, height: float) -> bool:
@@ -627,6 +639,53 @@ def furniture(raw: RawDoc, body: float) -> dict[int, frozenset[str]]:
         return [s for s in page["spans"] if s["size"] <= body + 0.05 and not in_band(s, page["size"][1]) and any(
             x0 <= 0.5 * (s["bbox"][0] + s["bbox"][2]) <= x1 and y0 <= 0.5 * (s["bbox"][1] + s["bbox"][3]) <= y1
             for x0, y0, x1, y1 in sides)]
+
+    def upright(s: RawSpan) -> bool:
+        return abs(s["dir"][1]) < 0.01 and s["dir"][0] > 0
+
+    def in_margin(page: RawPage) -> list[WordRun]:
+        """The page's runs of words no larger than the body, out of its bands and off a side's
+        artwork (`on_side` judges those), lying wholly in a side margin, upright or icons, and no
+        list's mark (beamer raises its ▶ 1.24 pt off its words' baseline, a run of its own: at a
+        narrow text margin a frame's first item's mark stands at one place); one that is the
+        page's label keyed `PAGE_NUMBER`."""
+        width, height = page["size"]
+        sided = {s["id"] for s in on_side(page)}
+        runs = word_runs([s for s in page["spans"] if s["size"] <= body + 0.05 and not in_band(s, height)])
+        label = page["label"].strip()
+        return [((PAGE_NUMBER if label and key[0] == label else key[0], key[1], key[2]), x0, run)
+                for key, x0, run in runs
+                if key[0] not in BULLET_GLYPHS and not ENUM_RE.match(key[0]) and not any(s["id"] in sided for s in run)
+                and all(upright(s) or font_info(s["font"]).family == "icon" for s in run)
+                and (all(s["bbox"][2] <= MARGIN_SHARE * width for s in run)
+                     or all(s["bbox"][0] >= (1 - MARGIN_SHARE) * width for s in run))]
+
+    def outside_text(runs_of: dict[int, list[WordRun]]) -> dict[int, list[WordRun]]:
+        """Of the margin runs `runs_of`, those outside the frames' text: on at least half the
+        pages holding one, left of where the page's other words (no larger than the body, out
+        of the bands, upright) start, or right of where they end. A frame's own words at a
+        narrow text margin are none: Madrid's frames of one 'x' each, at x 10.9 of 362.8, were
+        the deck's 'x'. (Not on every page: cgauss' two columns start at x 20.6, their 'Pros'
+        under the arrows at 16.8-22.8. Larger words are no measure: its background texture of
+        16.9 pt icons starts at x 3.6.) Nor on a baseline of the page's words (`ROW_SLACK`):
+        a listing's numbers=left numbers stand at x 19.2-22.4 of 362.8, 6.7 pt left of their
+        code lines on the same baselines, '1' to '5' at the same tops on every frame - the
+        lines' numbers, not the theme's (as furniture they left the code box and became footer
+        counters and layout text). cgauss' arrows and page number stand centred on their discs,
+        off the items' baselines."""
+        apart: dict[FurnitureKey, list[bool]] = {}
+        for page in raw["pages"]:
+            held = {s["id"] for _, _, run in runs_of[page["index"]] for s in run}
+            words = [s for s in page["spans"] if s["text"].strip() and s["id"] not in held and upright(s)
+                     and s["size"] <= body + 0.05 and not in_band(s, page["size"][1])]
+            baselines = [s["origin"][1] for s in words]
+            for key, _, run in runs_of[page["index"]]:
+                apart.setdefault(key, []).append(bool(words) and (
+                    max(s["bbox"][2] for s in run) <= min(s["bbox"][0] for s in words)
+                    or min(s["bbox"][0] for s in run) >= max(s["bbox"][2] for s in words))
+                    and not any(abs(run[0]["origin"][1] - y) <= ROW_SLACK for y in baselines))
+        kept = {key for key, found in apart.items() if 2 * sum(found) >= len(found)}
+        return {i: [r for r in runs if r[0] in kept] for i, runs in runs_of.items()}
 
     def steady(runs_of: dict[int, list[WordRun]], found: dict[int, frozenset[str]]) -> dict[int, frozenset[str]]:
         """Of the runs `found` repeated, those on every page in one colour: the layout's."""
@@ -662,7 +721,8 @@ def furniture(raw: RawDoc, body: float) -> dict[int, frozenset[str]]:
     band = repeated({page["index"]: word_runs(banded(page)) for page in raw["pages"]})
     side_runs = {page["index"]: word_runs(on_side(page)) for page in raw["pages"]}
     side = steady(side_runs, repeated(side_runs))
-    found = {page["index"]: band[page["index"]] | side[page["index"]] for page in raw["pages"]}
+    margin = repeated(outside_text({page["index"]: in_margin(page) for page in raw["pages"]}))
+    found = {page["index"]: band[page["index"]] | side[page["index"]] | margin[page["index"]] for page in raw["pages"]}
     under = underlay(raw, body, found, repeated({page["index"]: word_runs(page["spans"]) for page in raw["pages"]}))
     return {page["index"]: found[page["index"]] | under[page["index"]] for page in raw["pages"]}
 

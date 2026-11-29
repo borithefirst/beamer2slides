@@ -587,7 +587,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   filling its box, `fills_its_box`: trigon's triangle's slope split ▶ from its words), small words
   on edge artwork theme text where its fill paints (`fill_paints`, raw `even_odd`); footline
   boxes beside band artwork are theme; runs of words repeated whole at one place in the header
-  or footer band, or on artwork running down a side (`side_artwork`: a \small sidebar, under a quarter of the page wide; there only runs on every page in one colour, its changing section list staying words), on half
+  or footer band, or on artwork running down a side (`side_artwork`: a \small sidebar, under a quarter of the page wide; there only runs on every page in one colour, its changing section list staying words), or wholly in a side
+  margin (`MARGIN_SHARE`: cgauss' nav icons, never a list mark, nor on pages whose own words start
+  further out or stand on its baseline (a listing's numbers), `outside_text`; a turned icon of it no turned box, turned furniture words still one; its page number `PAGE_NUMBER` a counter), on half
   the frames are the deck's furniture, theme whatever their size (`classify.furniture`, a \tiny
   body), and so is one twice the body or larger, or larger and `faint` (under 2:1 to its ground), drawn before each frame's words, some over it (`underlay`: a background
   template's watermark, a layout text under them; a faint texture's rows together, a row a page

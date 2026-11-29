@@ -986,7 +986,13 @@ class ReasonsMixin(FiguresMixin):
         icon_lines: list[Line] = []  # (figures by their characters until detect_bullet says: icon_item)
         for line in lines:
             if not all(s.horizontal for s in line.spans):
-                line.reason = "rotated"
+                # (a turned icon of the deck's furniture is no turned text box: two of cgauss'
+                # margin arrows, on every slide, were empty ones. Turned furniture words stay
+                # turned text: rot90's band-furniture 'A.' opens its sidebar's author line, and
+                # x_CustomPanel's turned 'ACME Research Lab' lies in its watermark's picture)
+                furnished = bool(line.text.strip()) and all(s.id in self.furniture and s.info.family == "icon"
+                                                            for s in line.spans if s.text.strip())
+                line.reason = "theme" if furnished else "rotated"
             elif self.graphic_holes(line):
                 pass  # prose with boxed or circled words
             elif self.inside_figure_share(line) >= 0.5 and not self.prose_under_graphic(line):
