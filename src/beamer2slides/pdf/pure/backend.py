@@ -27,7 +27,7 @@ from ..api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_
                    transform_box)
 from ..api import Drawing, ImageInfo, Matrix, Metadata, Point, Rgb, Segment, add_stroke, draws_stroke, dropped_stroke
 from ..api import AXIS, PageSpace, actual_text, fill_drawing, drawn_width, image_digest, line_cap, quarter_turns
-from ..api import MASK_FILL_SAMPLES, mask_fill, paints_its_box, unread_text, width_on_ink, with_origin
+from ..api import MASK_FILL_SAMPLES, encoded_texts, mask_fill, paints_its_box, unread_text, width_on_ink, with_origin
 from .content import FontCache, Parser, PObj
 from .fonts import Font
 from .painted import Painted, grouped_alpha, names_patterns, painted
@@ -48,17 +48,18 @@ _CS_CODES = {name: code for code, name in COLOR_SPACES.items()}
 @dataclass(frozen=True, kw_only=True)
 class FontInfo:
     """What chars reads of a font once per page, as pdfium_backend._FontInfo: its page-local id,
-    base name, api.font_metrics, api.glyph_texts and api.draws_stroke."""
+    base name, api.font_metrics, api.glyph_texts, api.encoded_texts and api.draws_stroke."""
 
     font_id: int
     name: str
     ascent: float
     descent: float
     texts: Mapping[int, str]
+    codes: Mapping[int, str]
     stroke: bool
 
 
-NO_FONT = FontInfo(font_id=-1, name="", ascent=0.9, descent=-0.1, texts={}, stroke=False)
+NO_FONT = FontInfo(font_id=-1, name="", ascent=0.9, descent=-0.1, texts={}, codes={}, stroke=False)
 
 
 def _direction_r2l(pdf: PdfFile) -> bool:
@@ -264,6 +265,7 @@ class Page:
             self._fonts.append(font)
             self._font_info[key] = FontInfo(font_id=font_id, name=name, ascent=ascent, descent=descent,
                                             texts=glyph_texts(font.program_data or b""),
+                                            codes=encoded_texts(font.program_data or b""),
                                             stroke=draws_stroke(font.program_data or b""))
         return self._font_info[key]
 
@@ -274,6 +276,7 @@ class Page:
         color = alpha = 0
         space: tuple[int, Point] | None = None  # the last generated space's text object and origin
         last_loose: Box = (0.0, 0.0, 0.0, 0.0)  # out[-1]'s loose box, PDF user space (pdfium_backend)
+        infos: dict[int, FontInfo] = {}  # font id -> what was read of it (api.unread_text)
         for ci in self.textpage().chars:
             if ci.type == GENERATED:
                 space = (id(ci.obj), self.point(*ci.origin)) if ci.obj is not None else None
@@ -281,6 +284,7 @@ class Page:
             obj = ci.obj
             font = obj.font if obj is not None else None
             info = self._font(font) if font is not None else NO_FONT
+            infos[info.font_id] = info
             font_id, name, ascent, descent = info.font_id, info.name, info.ascent, info.descent
             u = ci.unicode
             text = chr(u) if u < 0x110000 else chr(0xFFFD)
@@ -349,7 +353,8 @@ class Page:
             if any("\ud800" <= u <= "\udfff" for u in ch.c):
                 ch.c = join_surrogates(ch.c)
             if ch.font != "Type3" and not all(is_text(u) for u in ch.c):
-                ch.c = unread_text(ch.c, ch.font)  # (a ToUnicode's unassigned code point)
+                font_info = infos[ch.font_id]  # (pdfium_backend: api.unread_text)
+                ch.c = unread_text(ch.c, font_info.name, font_info.codes)
         return [ch for _, ch in sorted(enumerate(out), key=lambda e: (e[1].obj, e[0]))]
 
     def _drawn_width(self, font: Font, u: int, origin: Point, font_size: float,

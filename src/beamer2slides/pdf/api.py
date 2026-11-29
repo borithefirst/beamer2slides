@@ -656,6 +656,33 @@ def glyph_texts(program: bytes) -> dict[int, str]:
     return {code: TEX_GLYPHS[name] for code, name in type1_encoding(program).items() if name in TEX_GLYPHS}
 
 
+def encoded_texts(program: bytes) -> dict[int, str]:
+    """Text for every code of a Type 1 font program's own encoding by its glyph's name: the Adobe
+    Glyph List as FreeType's psnames reads it (`sfnt.ps_unicode_value`, `ff` U+FB00, `uniFF1A`),
+    else TeX Live's glyphtounicode (`TEX_GLYPHS`), code -> text; codes whose name neither knows
+    stay out (`unread_text`)."""
+    # (here, not at the top: bidi reads this module and must not load the pure reader's tables)
+    from .pure.sfnt import VARIANT_BIT, ps_unicode_value
+    out: dict[int, str] = {}
+    for code, name in type1_encoding(program).items():
+        value = ps_unicode_value(name) & ~VARIANT_BIT
+        text = chr(value) if 0 < value < 0x110000 else TEX_GLYPHS.get(name)
+        if text is not None:
+            out[code] = text
+    return out
+
+
+# What a ToUnicode may say that is a character of text all the same: TeX's tab and line ends.
+KEPT_CONTROLS = "\t\n\r"
+
+
+def is_control(c: str) -> bool:
+    """Whether c is a control character (Unicode's Cc: C0, DEL, C1, a set fixed for good) other
+    than KEPT_CONTROLS."""
+    u = ord(c)
+    return (u < 0x20 or 0x7F <= u <= 0x9F) and c not in KEPT_CONTROLS
+
+
 # Where Unicode assigns nothing, fixed, so the reading does not hang on the running Python's
 # unicodedata (3.10's is Unicode 13: CJK Extension H, Kawi, every emoji since were Cn there): past
 # CJK Extension J, plane 3's last block in Unicode 17.0 (U+323B0-3347F), through plane 13 (planes
@@ -666,25 +693,39 @@ UNASSIGNED_TO = 0xDFFFF
 
 
 def is_text(c: str) -> bool:
-    """Whether a character a font's ToUnicode gives is one of text: not a code point Unicode has
-    assigned nothing at for good (UNASSIGNED_FROM to UNASSIGNED_TO) nor a noncharacter (U+FDD0-FDEF,
-    the last two of every plane). The rest is text whatever this Python's unicodedata says, so a
-    character newer than its tables stays; private use too (icon fonts and STIX 1.x set their
-    glyphs there, `stix_calligraphic`)."""
+    """Whether a character a font's ToUnicode gives is one of text: not a control character
+    (`is_control`), a code point Unicode has assigned nothing at for good (UNASSIGNED_FROM to
+    UNASSIGNED_TO) nor a noncharacter (U+FDD0-FDEF, the last two of every plane). The rest is
+    text whatever this Python's unicodedata says, so a character newer than its tables stays;
+    private use too (icon fonts and STIX 1.x set their glyphs there, `stix_calligraphic`)."""
     u = ord(c)
-    return not (UNASSIGNED_FROM <= u <= UNASSIGNED_TO or 0xFDD0 <= u <= 0xFDEF or u & 0xFFFE == 0xFFFE)
+    return not (is_control(c) or UNASSIGNED_FROM <= u <= UNASSIGNED_TO or 0xFDD0 <= u <= 0xFDEF
+                or u & 0xFFFE == 0xFFFE)
 
 
-def unread_text(c: str, font: str) -> str:
+def unread_text(c: str, font: str, codes: Mapping[int, str]) -> str:
     """The text of a char that a font of base name `font` (subset prefix dropped) gave as no text
-    (`is_text`), its other characters kept. A code point the font's cmap also maps the glyph from
-    (`FONT_ALIASES`) is that character: xdvipdfmx reversed WenQuanYi Zen Hei Mono's cmap into
-    U+3AE7E for xeCJK's ：, U+3AE70 for ，, U+3ADB5 for 。, every slide junk and tofu in Slides
-    (cjk20: 120 junk_text). Anything else is U+FFFD, a char with no Unicode, which classify
-    knows (a hole showing its glyph). A Type 3 font's codes are its text (`type3`): the backends
-    do not ask."""
+    (`is_text`), its other characters kept; `codes` is `encoded_texts` of its program. A code
+    point the font's cmap also maps the glyph from (`FONT_ALIASES`) is that character: xdvipdfmx
+    reversed WenQuanYi Zen Hei Mono's cmap into U+3AE7E for xeCJK's ：, U+3AE70 for ，, every
+    slide junk and tofu in Slides (cjk20: 120 junk_text). A control character is the font's
+    code, written as its Unicode by a tool that lost the glyph names (mutool's re-encoding of
+    pdflatex's Type 1 fonts: ToUnicode <0002> <000E> for CMSS10's ffi, `tra\\x0ec` for traffic,
+    U+0019 for CMSY10's approxequal ≈): the text of that code's glyph in the program's own
+    encoding. Anything else is U+FFFD, a char with no Unicode, which classify knows (a hole
+    showing its glyph). A Type 3 font's codes are its text (`type3`): the backends do not ask."""
     aliases = FONT_ALIASES.get(font, {})
-    return "".join(ch if is_text(ch) else aliases.get(ord(ch), "\ufffd") for ch in c)
+    out: list[str] = []
+    for ch in c:
+        if is_text(ch):
+            out.append(ch)
+        elif ord(ch) in aliases:
+            out.append(aliases[ord(ch)])
+        elif is_control(ch) and ord(ch) in codes:
+            out.append(codes[ord(ch)])
+        else:
+            out.append("\ufffd")
+    return "".join(out)
 
 
 # Computer Modern's slot 32: the stroke OT1 draws over l and L for ł and Ł (\l = \@xxxii l,

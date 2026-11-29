@@ -23,8 +23,9 @@ from ..arrays import Pixels
 from .api import (AXIS, COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Box, Char,
                   Drawing, DrawingItem, EmbeddedImage, ImageInfo, Link, Mark, MarkParams, Matrix, Metadata, PageLink,
                   PageObject, PageSpace, PdfError, Point, Segment, UriLink, add_stroke, box_union, char_box, draws_stroke,
-                  dropped_stroke, fill_drawing, font_metrics, drawn_width, glyph_texts, actual_text, with_origin, width_on_ink,
-                  MASK_FILL_SAMPLES, mask_fill, paints_its_box, is_text, join_surrogates, joins, line_cap, mul,
+                  dropped_stroke, encoded_texts, fill_drawing, font_metrics, drawn_width, glyph_texts, actual_text,
+                  with_origin, width_on_ink, MASK_FILL_SAMPLES, mask_fill, paints_its_box, is_text, join_surrogates, joins,
+                  line_cap, mul,
                   image_digest, pixel_bounds, render_matrix, stretch_across, trace, transform_box, unread_text)
 from .pure.painted import PLAIN, Painted, grouped_alpha
 
@@ -194,13 +195,14 @@ def _intersect(box: Box, clip: Box) -> Box:
 @dataclass(frozen=True, kw_only=True)
 class _FontInfo:
     """What chars reads of a font once per page: its page-local id (-1 for no font), base name,
-    api.font_metrics, api.glyph_texts and api.draws_stroke."""
+    api.font_metrics, api.glyph_texts, api.encoded_texts and api.draws_stroke."""
 
     font_id: int
     name: str
     ascent: float
     descent: float
     texts: Mapping[int, str]
+    codes: Mapping[int, str]
     stroke: bool
 
 
@@ -386,7 +388,8 @@ class Page:
                 font_id = len(self._fonts)
                 self._fonts.append(font)
             fonts[key] = _FontInfo(font_id=font_id, name=name, ascent=ascent, descent=descent,
-                                   texts=glyph_texts(program), stroke=draws_stroke(program))
+                                   texts=glyph_texts(program), codes=encoded_texts(program),
+                                   stroke=draws_stroke(program))
         return fonts[key]
 
     def chars(self) -> list[Char]:
@@ -407,6 +410,7 @@ class Page:
         out: list[Char] = []
         space: tuple[int, Point] | None = None  # the last generated space's text object and origin
         last_loose: Box = (0.0, 0.0, 0.0, 0.0)  # out[-1]'s loose box, PDF user space (with its merged chars')
+        infos: dict[int, _FontInfo] = {}  # font id -> what was read of it (api.unread_text)
         for i in range(n):
             u = R.FPDFText_GetUnicode(tp, i)
             obj = R.FPDFText_GetTextObject(tp, i)
@@ -416,6 +420,7 @@ class Page:
                 continue
             font: FontHandle | None = R.FPDFTextObj_GetFont(obj) if obj else None
             info = self._font(font, tp, i, name_buf, flags)
+            infos[info.font_id] = info
             name, ascent, descent = info.name, info.ascent, info.descent
             text = chr(u)
             # No Unicode for the glyph: the text page reports its character code instead
@@ -508,7 +513,8 @@ class Page:
             if any("\ud800" <= u <= "\udfff" for u in ch.c):
                 ch.c = join_surrogates(ch.c)
             if ch.font != "Type3" and not all(is_text(u) for u in ch.c):
-                ch.c = unread_text(ch.c, ch.font)  # (a ToUnicode's unassigned code point)
+                font_info = infos[ch.font_id]  # (a ToUnicode's control or unassigned code point)
+                ch.c = unread_text(ch.c, font_info.name, font_info.codes)
         # PDFium's text page puts the objects of a line in reading order; keep content order
         # (a big operator's limits, accents), as the span rules expect. Ids are content order.
         return [ch for _, ch in sorted(enumerate(out), key=lambda e: (e[1].obj, e[0]))]
