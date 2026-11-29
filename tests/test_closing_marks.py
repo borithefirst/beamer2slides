@@ -41,7 +41,7 @@ class Inked(Page):
     @override
     def objects(self) -> list[PageObject]:
         return [PageObject(id=0, type=OBJ_PATH, matrix=(1.0, 0.0, 0.0, 1.0, 0.0, 0.0), parent=None, children=[],
-                           clip=None, marks=())]
+                           clip=None, marks=(), shown=True)]
 
     @override
     def set_active(self, objects: Sequence[int], active: bool) -> None:

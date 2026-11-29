@@ -103,7 +103,10 @@ decorations) is a picture, or baked into a per-slide background picture.
   normal appearances drawn after the page's own objects (`pdf/printed.py`, `as_printed`, every
   backend alike; no backend draws a widget): animate's poster frame, its player screen-only left
   out; mark `Widget`/`b2sFrames` -> raw `widgets` -> diagram refusal `form_field` (a picture) and a
-  warning naming the animation.
+  warning naming the animation. An object of a PDF layer off as the document opens (ocgx2,
+  animate `method=ocg`) is `PageObject.shown` False (`pure/optional.py`, CPDF_OCContext's rules,
+  pdfium_backend asking the pure parser where `names_layers`): extract drops it (`Visibility.unshown`:
+  hidden text, no cover, no picture), as a render does.
 - **No public links**: pictures reach Slides inside the imported .pptx, never as shared Drive files.
 - **One page size per deck** (`page_fit.py`): a page of another size (an `\includepdf`'d 4:3 backup,
   a /Rotate page) is fitted whole and centred into the size most pages have. `DeckPlan` moves its

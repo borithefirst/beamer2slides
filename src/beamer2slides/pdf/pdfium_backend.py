@@ -296,7 +296,27 @@ class Page:
                 own = self._clip_box(po)
                 outer = out[po.parent].clip if po.parent is not None else None
                 po.clip = own if outer is None else outer if own is None else _intersect(own, outer)
+            for k in self._left_out(out):
+                out[k].shown = False
         return self._objects
+
+    def _left_out(self, objects: list[PageObject]) -> list[int]:
+        """The ids of the objects an optional content group off as the document opens leaves out
+        of the page (`api.PageObject.shown`). PDFium renders without them but its API names no
+        group's state, so the pure parser says (`pure.optional`, as `_painting` asks it how paths
+        paint): only of a page whose resources can hold optional content (`names_layers`, read
+        without its content), and only where its objects are PDFium's one for one (else every
+        object shows, as before)."""
+        try:
+            pure = self._pure.page(self.index)
+            if pure is None or not pure.names_layers():
+                return []
+            theirs = pure.objects()
+            if [po.type for po in theirs] != [po.type for po in objects]:
+                return []
+            return [po.id for po in theirs if not po.shown]
+        except Exception:  # noqa: BLE001 - the parser's trouble with a file PDFium reads: PDFium's answers
+            return []
 
     def _walk(self, out: list[PageObject], form: ObjHandle | None, parent_matrix: Matrix,
               parent: PageObject | None) -> None:
@@ -308,7 +328,7 @@ class Page:
             kind = R.FPDFPageObj_GetType(obj)
             matrix = mul(_obj_matrix(obj), parent_matrix)
             po = PageObject(id=len(out), type=kind, matrix=matrix, parent=parent.id if parent is not None else None,
-                            children=[], clip=None, marks=_marks(obj))
+                            children=[], clip=None, marks=_marks(obj), shown=True)  # (`_left_out` says)
             out.append(po)
             self._handles.append(obj)
             if parent is not None:

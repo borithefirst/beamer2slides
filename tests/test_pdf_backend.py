@@ -1383,7 +1383,7 @@ def test_the_wire_carries_data_and_refuses_the_rest() -> None:
                               {"C": ["Char", {"c": "x"}]},             # a field missing
                               {"C": ["PageObject", {"id": "0", "type": 2, "matrix": {"T": [1, 0, 0, 1, 0, 0]},
                                                     "parent": None, "children": [], "clip": None,
-                                                    "marks": {"T": []}}]}]  # a field of the wrong type
+                                                    "marks": {"T": []}, "shown": True}]}]  # a field of the wrong type
     for bad in bad_values:
         with pytest.raises(wire.WireError):
             wire.decode(bad, [b"\x00" * 8])

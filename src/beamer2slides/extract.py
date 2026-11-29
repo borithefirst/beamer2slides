@@ -1119,12 +1119,19 @@ class Visibility:
     image painted after them (Boadilla's author box running under the title box, a caption under
     the footline, a legend under a white callout) or at alpha 0 (`opacity=0`). Such a character
     is not text of the slide. It stays in the page's rendering, where it is as hidden as in the
-    PDF: render only switches off what classify made native."""
+    PDF: render only switches off what classify made native.
+
+    Nor is anything of a PDF layer the document opens with off (`PageObject.shown`: ocgx2's
+    hidden answer, animate's `method=ocg` frames but the first), which no render draws: its
+    glyphs are hidden, and its fills and images cover nothing (`unshown`)."""
 
     def __init__(self, page: Page):
         self.page = page
         objects = page.objects()
         self.clips = {po.id: po.clip for po in objects if getattr(po, "clip", None) is not None}
+        # what a layer that is off leaves out: ocgx2's white box over a diagram, read as an opaque
+        # cover, buried it (and its word 'Answer' read as text)
+        self.unshown = frozenset(po.id for po in objects if not po.shown)
         self.rect = page.rect
         # What paints over what came before it: opaque fills and images, in page space. The clip
         # is known only by its box, which may promise more than the clip path lets through (a
@@ -1133,7 +1140,8 @@ class Visibility:
         self.covers: list[_Cover] = []
         for d in page.drawings():
             if d["type"] not in ("f", "fs") or d.get("fill") is None or d.get("soft_mask") \
-                    or d.get("fill_opacity", 1.0) < 1.0 or self._cut(d["object"], d["rect"]):
+                    or d.get("fill_opacity", 1.0) < 1.0 or d["object"] in self.unshown \
+                    or self._cut(d["object"], d["rect"]):
                 continue
             items = d["items"]
             box_only = len(items) == 1 and items[0][0] == "re" or _fills_box(items, d["rect"])
@@ -1141,7 +1149,8 @@ class Visibility:
                                       items=[] if box_only else items, even_odd=d.get("even_odd", False)))
         kinds = {po.id: po.type for po in objects}
         for info in page.images():
-            if kinds.get(info["object"]) == OBJ_IMAGE:  # its box is what its clips let show
+            # its box is what its clips let show
+            if kinds.get(info["object"]) == OBJ_IMAGE and info["object"] not in self.unshown:
                 self.covers.append(_Cover(obj=info["object"], box=info["bbox"], paints="image", items=[],
                                           even_odd=False))
         self._polys: dict[int, list[Polygon]] = {}  # cover index -> its path flattened (`_polygons`)
@@ -1244,7 +1253,7 @@ class Visibility:
     def hidden(self, ch: Char) -> bool:
         if ch.synthetic or ch.obj == NO_OBJECT:
             return False
-        if ch.alpha == 0:
+        if ch.alpha == 0 or ch.obj in self.unshown:
             return True
         x0, y0, x1, y1 = ch.box
         clip = self.clips.get(ch.obj)
@@ -2300,15 +2309,17 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
                 span_objects.append(min((ch.obj for ch in s.chars if not ch.synthetic), default=NO_OBJECT))
 
     # What a later opaque cover hides whole is no picture of the slide (`Visibility.buried`),
-    # as a glyph under one is no text of it; render keeps it switched off.
+    # as a glyph under one is no text of it; render keeps it switched off. Nor is what a layer
+    # that is off leaves out (`Visibility.unshown`), which no render draws.
     page_drawings = page.drawings()
-    buried = visibility.buried_objects()
+    buried = visibility.buried_objects() | visibility.unshown
     shown_images = [info for info in page.images() if info["object"] not in buried]
     images = [_image(f"p{n}i{i}", info["bbox"], [info["width"], info["height"]], marks.get(info["object"]),
                      info["digest"])
               for i, info in enumerate(shown_images)]
     images += [_image(f"p{n}i{len(images) + i}", b, [b[2] - b[0], b[3] - b[1]], None, "")
-               for i, b in enumerate(_shadow_pieces(page_drawings, visibility.clips))]
+               for i, b in enumerate(_shadow_pieces([d for d in page_drawings if d["object"] not in visibility.unshown],
+                                                    visibility.clips))]
     images += [_image(f"p{n}i{len(images) + i}", b, [b[2] - b[0], b[3] - b[1]], marks.get(d["object"]), "")
                for i, (d, b) in enumerate(_pattern_pieces([o for o in page_drawings if o["object"] not in buried],
                                                           visibility.clips))]

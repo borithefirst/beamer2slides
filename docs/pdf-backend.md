@@ -107,6 +107,24 @@ names, arrays, dicts and booleans are left out; a `BDC` naming a missing `/Prope
 nothing; a form's contents start with no marks (the marks around the `Do` are the form's own).
 `extract` reads the `B2S` marks slides.sty writes around each element (adopted pages).
 
+Every `PageObject` says whether it is **`shown`** as the document opens: optional content (a PDF
+layer) the default configuration has off leaves it out - an `/OC /name BDC` sequence around it
+(the name a /Properties entry; a dictionary written in the stream does not count), its own /OC (a
+form's or an image's), or a form's it is drawn in. A render draws the page without such objects,
+but every backend's `chars()`, `drawings()` and `images()` list them like any others, so `extract`
+leaves them out (`Visibility.unshown`: their glyphs are hidden text, their fills and images cover
+nothing, their drawings and images are dropped). ocgx2's hidden answer, a white box and the word
+'Answer' over a diagram, read as an opaque cover burying the diagram (gone from deck and
+background) and as native text; each of animate's `method=ocg` frames buried the ones before it.
+The rules are CPDF_OCContext's in its View usage (`pure/optional.py`), measured against PDFium's
+renders case by case (`tests/test_optional_content.py`): a group's own /Usage /View /ViewState
+first, then the first /Configs entry whose /Intent is View or All, else /D (/BaseState, /ON, /OFF,
+an /AS application for the View event), a group missing from /OCGs on; membership dictionaries by
+/VE, else /OCGs under /P. PDFium's API names no group's state, so `pdfium_backend` asks the pure
+parser, as for patterns: only for a page whose resources (or a form's in them) hold a /Properties
+entry or an XObject with an /OC (`names_layers`), and only where its objects are PDFium's one for
+one. `pure` renders without them as PDFium does (`PObj.left_out`).
+
 A drawing whose fill or stroke paints a **pattern** (a Pattern colour space: a shading or a tiling
 cell) says so (`fill_pattern`, `stroke_pattern`) and has no colour (`fill`/`color` None): PDFium
 answers the colour reference, white for a shading pattern, and Ghostscript writes pgf's shadings

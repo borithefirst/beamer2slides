@@ -30,6 +30,7 @@ from ..api import AXIS, PageSpace, actual_text, fill_drawing, drawn_width, image
 from ..api import MASK_FILL_SAMPLES, encoded_texts, mask_fill, paints_its_box, unread_text, width_on_ink, with_origin
 from .content import FontCache, Parser, PObj
 from .fonts import Font
+from .optional import names_layers, shown
 from .painted import Painted, grouped_alpha, names_patterns, painted
 from .render import render_page
 from . import navigation
@@ -183,6 +184,11 @@ class Page:
             self._painted = painted(self._parse())
         return self._painted
 
+    def names_layers(self) -> bool:
+        """Whether the page's resources can hold optional content (`optional.names_layers`),
+        without parsing its content."""
+        return names_layers(self.doc.pdf, self.dict.get("Resources"))
+
     def names_patterns(self) -> bool:
         """Whether the page's resources can paint a pattern (`painted.names_patterns`), without
         parsing its content."""
@@ -193,11 +199,12 @@ class Page:
             pobjs = self._parse()
             ids = {id(o): k for k, o in enumerate(pobjs)}
             out: list[PageObject] = []
-            for k, o in enumerate(pobjs):
+            for k, (o, on) in enumerate(zip(pobjs, shown(pobjs))):
                 parent = ids[id(o.parent)] if o.parent is not None else None
                 container = out[parent].matrix if parent is not None else self.to_page
                 out.append(PageObject(id=k, type=o.type, matrix=mul(o.matrix, container), parent=parent,
-                                      children=[], clip=None, marks=tuple(item.info() for item in o.marks)))
+                                      children=[], clip=None, marks=tuple(item.info() for item in o.marks),
+                                      shown=on))
                 if parent is not None:
                     out[parent].children.append(k)
             self._ids = ids

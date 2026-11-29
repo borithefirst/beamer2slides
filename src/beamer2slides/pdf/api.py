@@ -126,6 +126,12 @@ class PageObject:
     # truncated) of the property dictionary, the rest left out. A form's contents start afresh:
     # the marks around the form are its own, not its children's (FPDFPageObj_GetMark).
     marks: tuple[Mark, ...]
+    # Whether the page shows it as the document opens: no optional content (a PDF layer) that the
+    # default configuration has off leaves it out - an /OC sequence around it, its own /OC (a
+    # form's or an image's) or a form's it is drawn in - as a render draws the page (CPDF_OCContext,
+    # `pure.optional`). An off layer's glyphs and paths are listed like any others: ocgx2's hidden
+    # answer box read as an opaque cover burying the diagram under it, its word as text.
+    shown: bool
 
 
 @dataclass(kw_only=True)

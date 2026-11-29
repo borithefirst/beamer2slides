@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Callable, Sequence, Union
 from ..api import OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, OBJ_TEXT
 from .colors import DEVICE, PATTERN, ColorSpace, load_colorspace
 from .fonts import CIDFont, Font, Type3Font, load_font
+from .optional import Layers
 from .raster import concat, path_is_rect
 from .syntax import (F32X2, F32X3, F32X4, F32X6, InlineImage, Name, Operand, Operands, PdfDict, PdfObject, Ref,
                      Stream, String, content_operations, float32 as f32)
@@ -210,6 +211,9 @@ class PObj:
     group: bool                    # a form with a transparency group (/Group /S /Transparency)
     active: bool
     marks: tuple[MarkItem, ...]    # CPDF_ContentMarks: the MarkItems open around the object, outermost first
+    # a render leaves it out on its own account, and a form what it holds: an optional content
+    # group off as the document opens (`optional.Layers.leaves_out`)
+    left_out: bool
 
     @property
     def has_transparency(self) -> bool:
@@ -231,7 +235,7 @@ def new_object(kind: int, matrix: Matrix) -> PObj:
                 points=[], fill_type=FILL_NONE, stroked=False, font=None, font_size=0.0, items=[],
                 kernings=[], text_mode=0, char_space=0.0, word_space=0.0, text_ctm=(1.0, 0.0, 0.0, 1.0),
                 original_rect=(0.0, 0.0, 0.0, 0.0), stream=None, name="", resources=None, children=[],
-                group=False, active=True, marks=())
+                group=False, active=True, marks=(), left_out=False)
 
 
 @dataclass(frozen=True, kw_only=True, eq=False)
@@ -409,6 +413,7 @@ class Parser:
         self.fonts = fonts
         self.colorspaces = colorspaces
         self.parsed: list[Stream] = []          # form streams being parsed (the recursion chain)
+        self.layers = Layers(doc)               # which optional content is off (`PObj.left_out`)
 
     # ------------------------------------------------------------------ entry points
 
@@ -531,6 +536,7 @@ class _Run:
         obj.blend, obj.soft_mask = s.blend, s.soft_mask
         obj.smask, obj.smask_matrix, obj.transfer = s.smask, s.smask_matrix, s.transfer
         obj.marks = self.marks[-1]
+        obj.left_out = self.p.layers.leaves_out(obj)
         if color:
             obj.fill = s.fill_ref if s.fill_set else None
             obj.stroke = s.stroke_ref if s.stroke_set else None
