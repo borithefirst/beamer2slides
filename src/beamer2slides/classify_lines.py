@@ -317,6 +317,14 @@ class LinesMixin(GraphicsMixin):
                 b = spans[j]
                 if furniture[i] != furniture[j] or row[i] is not None and row[j] is not None and row[i] != row[j]:
                     continue
+                if a.horizontal != b.horizontal:
+                    # Words of two orientations are no row: a line holding a turned span is read
+                    # as turned and baked whole. A 60 pt 'DRAFT' turned 30° in the background
+                    # template paired its 'A' (51.4 pt, baseline 159.01) with the body's 'We'
+                    # (10.9 pt, 40.06 pt above) as a superscript over a subscript, and the body
+                    # line went into the background with it (hunt templates-1). A lone turned
+                    # glyph between words is joined later, levelled (`join_turned_glyphs`).
+                    continue
                 big = max(a.size, b.size)
                 if big > 2.5 * min(a.size, b.size):
                     # very different sizes (a big statistic beside body copy): only words that
