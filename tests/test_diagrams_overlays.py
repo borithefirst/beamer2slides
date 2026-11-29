@@ -168,6 +168,25 @@ def test_a_frame_whose_title_changes_from_step_to_step_is_one_frame():
     assert kept(*(navigated(p, f, 3) for p, f in zip((intro, question, answer, end), frames))) == [0, 2, 3]
 
 
+def test_a_title_page_before_an_uncounted_outline_is_no_step_of_it():
+    """madnonav (Madrid, navigation symbols off, an AtBeginSection outline [noframenumbering]):
+    the title page's title, author and date, all 7 of its own words, are the outline's footline,
+    and it was dropped as a step of the outline. On a [plain] title page too, with no footline."""
+    for plain in (False, True):
+        title = Page(0, "1")
+        for words, x0, baseline in (("Edge Scheduling", 146.0, 93.0), ("Alice Author", 159.0, 136.0),
+                                    ("(UoX)", 165.0, 150.0), ("March 2027", 154.0, 177.0)):
+            title.words(words, x0, baseline, size=10.91)
+        if not plain:
+            madrid_footline(title, "1 / 9")
+        outline = titled_step(1, "1", "Outline", ("1 Introduction", "2 Results"))
+        assert kept(title.raw(), outline.raw(), step(2, "2", "Results", "Latency drops", "")) == [0, 1, 2], plain
+    # a step whose words recur in the next one's body still is one
+    quiz = titled_step(0, "4", "Quiz", ("Which sort is stable?",)).raw()
+    answer = titled_step(1, "4", "Quiz: answer", ("Which sort is stable? Merge sort.",)).raw()
+    assert kept(quiz, answer) == [1]
+
+
 def test_the_pages_of_an_uncounted_frame_with_breaks_stay_apart():
     """[allowframebreaks,noframenumbering] references under Madrid: both pages share the frame
     number and link to one frame, but beamer's continuation ends the same title ("References I",

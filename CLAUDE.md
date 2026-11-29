@@ -94,7 +94,8 @@ decorations) is a picture, or baked into a per-slide background picture.
   `extract.same_frame`; pages whose navigation symbols link other frames are two,
   `navigation_frame`, one frame whose titles open on other words is one, \frametitle<n>; a
   continued title "References I"/"II" is allowframebreaks' pages, judged by words; with another
-  title the step's title and the shared header/footer words don't count, so a noframenumbering
+  title the step's title and the shared header/footer words don't count, nor the next page's bands
+  (`_body_words`: a title page is not the footline of the outline after it), so a noframenumbering
   outline no longer swallows the frame before it); `--overlays all` keeps every page.
 - **Speaker notes** (`notes.py`, docs/speaker-notes.md): note pages of the default, compressed
   and plain templates and a second screen (the note on any side, `notes.screen`) are read as text (paragraphs, `• `/`1. ` items, math as

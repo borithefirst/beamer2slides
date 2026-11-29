@@ -1744,14 +1744,25 @@ def _step_words(view: StepView) -> list[str]:
     return [w for s in view.spans for w in s.text.split()] + [w for t in view.hidden for w in t.split()]
 
 
+def _in_band(s: ViewSpan, height: float) -> bool:
+    """`s` lies in the header or footer band of a slide `height` tall."""
+    return s.bbox[3] <= FURNITURE_BAND * height or s.bbox[1] >= (1 - FURNITURE_BAND) * height
+
+
 def _repeated_furniture(s: ViewSpan, a: StepView, b: StepView) -> bool:
     """`s`, a span of `a`, lies in the header or footer band and `b` draws its words at the same
     place: a footline's author, title, date and frame counter, a headline's sections."""
-    def in_band(t: ViewSpan, height: float) -> bool:
-        return t.bbox[3] <= FURNITURE_BAND * height or t.bbox[1] >= (1 - FURNITURE_BAND) * height
-    return in_band(s, a.height) and any(
-        t.text.strip() == s.text.strip() and in_band(t, b.height) and abs(t.bbox[0] - s.bbox[0]) <= 0.5 * s.size
+    return _in_band(s, a.height) and any(
+        t.text.strip() == s.text.strip() and _in_band(t, b.height) and abs(t.bbox[0] - s.bbox[0]) <= 0.5 * s.size
         and abs(t.bbox[1] - s.bbox[1]) <= 0.5 * s.size for t in b.spans)
+
+
+def _body_words(view: StepView) -> set[str]:
+    """The words `view` draws outside its title and its header and footer bands, seen or not:
+    where a step's own words must recur. A title page's title, author and date are the footline's
+    words of the outline after it (Madrid, AnnArbor), and no step of it."""
+    return {w for s in view.spans if s not in view.heading and not _in_band(s, view.height) for w in s.text.split()} \
+        | {w for t in view.hidden for w in t.split()}
 
 
 def same_frame(a: StepView, b: StepView) -> bool:
@@ -1761,10 +1772,12 @@ def same_frame(a: StepView, b: StepView) -> bool:
     step shows what the earlier one did). Themes that don't count some frames (title and section
     pages, noframenumbering ones) share numbers too, but neither their title nor their text. With
     another title, only a step that keeps nearly all of its own words ("Quiz" -> "Quiz: answer"),
-    its title and the header and footer it shares with every frame left out: a figure-only frame
-    under Madrid's footline shared 10 of its 11 words with the outline after it, all but its
-    title, and \\frametitle<1>{Question}\\frametitle<2>{Answer} over "Two plus two? \\pause
-    Four." kept 3 of its 4 (0.75), the title being the one lost. With the title the same,
+    its title and the header and footer it shares with every frame left out, and keeps them
+    outside the next one's title and bands (`_body_words`): a figure-only frame under Madrid's
+    footline shared 10 of its 11 words with the outline after it, all but its title, a title
+    page all 7 of its own with that outline's footline, and \\frametitle<1>{Question}
+    \\frametitle<2>{Answer} over "Two plus two? \\pause Four." kept 3 of its 4 (0.75), the title
+    being the one lost. With the title the same,
     \\only<n> may swap most of the words (a block's title and body, an image's caption): a third
     is enough, title and footline included. Where the navigation symbols put both pages in one
     frame and the titles open on other words, that is the frame's \\frametitle<n> changing: one
@@ -1783,7 +1796,8 @@ def same_frame(a: StepView, b: StepView) -> bool:
         return True
     own = [w for s in a.spans if s not in a.heading and not _repeated_furniture(s, a, b) for w in s.text.split()] \
         + [w for t in a.hidden for w in t.split()]
-    return bool(own) and sum(w in wb for w in own) / len(own) >= 0.8
+    body = _body_words(b)
+    return bool(own) and sum(w in body for w in own) / len(own) >= 0.8
 
 
 def select_overlays(raw: RawDoc, mode: str) -> RawDoc:
