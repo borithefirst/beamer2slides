@@ -245,7 +245,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   first subsection; flush right too, `left_stack`); a one-line paragraph's next line set in `HANG_EM` that TeX
   wrapped is its hanging indent (natbib's \bibhang; `may_hang`: prose, not centred, no number
   cell, no side content; and the line after it no wrap of it back at the first line's edge, a
-  \parindent paragraph's, `hang_holds`; ir `text_x0` right of `lines[0].x0`, emit's `hangs`); two
+  \parindent paragraph's, `hang_holds`; once it hangs, a line back at the first line's edge is
+  the next entry, however it ends; ir `text_x0` right of `lines[0].x0`, emit's `hangs`); two
   \parindent first lines starting together are two paragraphs, `indented_pair`; a lettered 'label' set off by a word space is a word, `label_is_word`;
   the gutter veto looks only at its rows' block, `block_of`; on a panel the measure ends where its
   left pad mirrors, `inner_right`; under a figure or table whose right edge its lines end at, there

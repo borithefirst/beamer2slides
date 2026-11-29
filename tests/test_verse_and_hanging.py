@@ -326,3 +326,31 @@ def test_ragged_lines_ending_together_beside_a_lower_column_still_join():
             (114.58, "CMSS10", spaced("Le modèle Transformer marche", 156.72, 318.54))]
     found = [text(p) for p in paragraphs(page(rows))]
     assert "aaaa bbbb cccc dddd eeee ffff gggg hhhh" in found, found
+
+
+# Pandoc's CSLReferences (--citeproc): \hangindent 1.5em (16.36 pt) on every entry, \parindent 0.
+CSL = [
+    (90.27, [("Gelman,", 28.35, 65.6), ("Andrew,", 69.23, 106.79), ("John", 110.44, 132.29), ("B.", 135.93, 146.22),
+             ("Carlin,", 149.85, 179.31), ("Hal", 182.95, 198.51), ("S.", 202.14, 211.22), ("Stern,", 214.85, 242.06),
+             ("David", 245.7, 272.07), ("B.", 275.7, 285.99), ("Dunson,", 289.62, 327.04)]),
+    (103.82, [("Aki", 44.71, 59.9), ("Vehtari,", 63.53, 99.18), ("and", 102.81, 119.31), ("Donald", 122.94, 155.36),
+              ("B.", 159.0, 169.29), ("Rubin.", 172.92, 202.16), ("2013.", 207.02, 231.86), ("Bayesian", 236.91, 276.31),
+              ("Data", 279.96, 302.24)]),
+    (117.37, [("Analysis.", 44.71, 84.49), ("3rd", 89.33, 104.14), ("ed.", 107.78, 121.28), ("Boca", 126.12, 149.22),
+              ("Raton,", 152.86, 183.17), ("FL:", 186.81, 201.94), ("Chapman;", 205.58, 251.58),
+              ("Hall/CRC.", 255.22, 302.8)]),
+    (130.92, [("Wickham,", 28.35, 73.96), ("Hadley.", 77.59, 110.76), ("2014.", 115.61, 140.45), ("“Tidy", 145.3, 171.12),
+              ("Data.”", 174.76, 203.7), ("Journal", 208.7, 242.12), ("of", 245.75, 254.53),
+              ("Statistical", 258.18, 303.33)]),
+    (144.47, [("Software", 44.71, 83.83), ("59", 87.5, 98.41), ("(10):", 102.04, 124.44), ("1–23.", 129.29, 154.13)])]
+
+
+def test_the_next_hanging_entry_ending_with_the_last_line_stays_apart():
+    # (generators hunt, csl.tex and pandoc4 s4: the first entry's last hung line ends at 302.80,
+    # the next entry's first line, back at 28.35, at 303.33 - 0.53 pt apart, a flush-right pair's
+    # mark - and the two entries were one paragraph. Under a hanging indent no wrapped line comes
+    # back to the first line's edge)
+    found = paragraphs(page([(base, "CMSS10", words) for base, words in CSL]))
+    assert [text(p).split()[0] for p in found] == ["Gelman,", "Wickham,"], [text(p) for p in found]
+    for p in found:
+        assert p["text_x0"] == 44.71 and p["lines"][0]["x0"] == 28.35, p

@@ -848,6 +848,13 @@ class ParagraphsMixin(LinesMixin):
             # as wide as the first note, so the second ('2Second footnote.') seemed to wrap from it
             # (layout hunt, footnotes_nav.tex).
             return None
+        if par.indent < 0 and abs(line.x0 - par.x0) <= 1.5:
+            # A paragraph under a hanging indent (`may_hang`) sets every line after its first in by
+            # the hang: a line back at the first line's edge is the next entry, never a wrap of this
+            # one. Pandoc's CSLReferences (\hangindent 1.5em): 'Wickham, Hadley. 2014. ...' at
+            # 28.35 under '... Boca Raton, FL: Chapman; Hall/CRC.' at 44.71, the two ending 0.53 pt
+            # apart, ran on as a flush-right line (generators hunt, csl.tex, pandoc4 s4).
+            return None
         left = abs(line.x0 - (par.x0 - par.indent)) <= 1.5
         right = abs(line.x1 - last.x1) <= 1.5
         if par.first.tab is not None:  # hanging label: wrapped lines start under the text
