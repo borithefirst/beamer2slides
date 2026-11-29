@@ -16,6 +16,7 @@ import pytest
 
 from beamer2slides import notes
 from beamer2slides.devtools import notes_score
+from beamer2slides.devtools.render_torture import pdf_bytes
 from beamer2slides.extract import extract, select_overlays
 from beamer2slides.inverse import Workspace, tex_env
 from beamer2slides.notes import NoteLine, NotesMode, Prepared, SourceNotes
@@ -249,6 +250,54 @@ def test_a_page_carries_its_notes_and_those_of_a_note_after_the_frame_before() -
     linked = text_line("beamer2slides notes", 726.0, 14.0) + text_line("See here.", 726.0, 33.0)
     uris = [((744.0, 24.0, 772.0, 36.0), "https://example.com/a"), ((0.0, 0.0, 360.0, 270.0), "https://x.org/")]
     assert notes.carried_blocks(linked, 362.8, uris).here == "See here. (https://example.com/a)"
+
+
+HELVETICA = b" /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
+SLIDE = text_at(14, 20, 250, "Motivation") + text_at(11, 20, 150, "First point")
+NOTE_PAGE = (b"0.9 g 0 204 363 68 re f 0 g\n" + text_at(4, 300, 232, "Motivation")
+             + text_at(11, 20, 150, "Start slowly."))
+CARRIED_BLOCK = text_at(10, 726, 258, "beamer2slides notes") + text_at(10, 726, 239, "Start slowly.")
+# how each way of showing notes lays its pages out in PDF user space: (media box, the pages' contents)
+TURNED_LAYOUTS: dict[NotesMode, tuple[tuple[float, float, float, float], list[bytes]]] = {
+    "second screen": ((0, 0, 726, 272), [screen_content("right")]),
+    "note pages": ((0, 0, 363, 272), [SLIDE, NOTE_PAGE]),
+    "carried": ((0, 0, 363, 272), [SLIDE + CARRIED_BLOCK]),
+}
+
+
+@pytest.mark.parametrize("rotate", [0, 90, 180, 270])
+@pytest.mark.parametrize("mode", ["second screen", "note pages", "carried"])
+def test_a_pdf_turned_whole_keeps_its_notes(mode: NotesMode, rotate: int, tmp_path: Path) -> None:
+    """A PDF one presents from, turned by /Rotate on every page (a viewer's "rotate pages"): TeX
+    set the note page beside the slide, its header across its top, b2snotes' block two page
+    widths right of it, in user space, before the turn. Read as the page is shown, the block
+    stood below or left of the page and the headers down a side: no notes at all, and the note
+    pages kept as slides (codereview13: six turned decks, every note lost). `notes.Upright`."""
+    media, pages = TURNED_LAYOUTS[mode]
+    pdf = tmp_path / "turned.pdf"
+    pdf.write_bytes(pdf_bytes(pages, (), media, HELVETICA, b"/Rotate %d " % rotate))
+    prepared = notes.prepare(pdf, tmp_path)
+    assert (prepared.mode, prepared.kept, prepared.notes) == (mode, [0], {0: "Start slowly."})
+    page = extract(prepared.pdf, prepared.labels)["pages"][0]
+    assert page["size"] == ([272.0, 363.0] if rotate % 180 else [363.0, 272.0])   # the slide, as shown
+    assert [s["text"] for s in page["spans"]] == ["Motivation", "First point"]
+
+
+def test_the_upright_space_turns_back_to_the_page() -> None:
+    """`Upright.shown_box` undoes `Upright.box` every turn; a page's top-left corner, upright,
+    is where its /Rotate took it (90: top right, 180: bottom right, 270: bottom left)."""
+    corners = {0: (0.0, 0.0), 1: (200.0, 0.0), 2: (200.0, 100.0), 3: (0.0, 100.0)}
+    for turn, corner in corners.items():
+        up = notes.Upright(turn=turn, shown_width=200.0, shown_height=100.0)
+        box = (10.0, 20.0, 30.0, 45.0)
+        assert up.shown_box(up.box(box)) == box
+        assert up.point(*corner) == (0.0, 0.0)
+        assert up.direction(*up_direction(turn)) == (1.0, 0.0)
+
+
+def up_direction(turn: int) -> tuple[float, float]:
+    """A user-space baseline running right, as the page turned `turn` quarter turns shows it."""
+    return [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)][turn]
 
 
 # --- reading rules, on made-up lines ------------------------------------------------------------------

@@ -25,6 +25,7 @@ class CharsPage:
         self.index = 0
         self.width = 400.0
         self.height = 300.0
+        self.turn = 0
         self._chars = chars
 
     @property

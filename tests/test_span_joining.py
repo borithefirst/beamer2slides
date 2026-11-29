@@ -52,6 +52,7 @@ class Page:
     index = 0
     width = 400.0
     height = 300.0
+    turn = 0
 
     def __init__(self, chars: list[Char], widths: Mapping[str, float]) -> None:
         self._chars, self.widths = chars, widths

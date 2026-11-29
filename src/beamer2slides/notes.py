@@ -55,13 +55,120 @@ Side = Literal["right", "left", "bottom", "top"]  # where a second screen shows 
 
 @dataclass(frozen=True, kw_only=True)
 class Screen:
-    """A second-screen page's halves (page space): the slide's, the note page's, and the one
+    """A second-screen page's halves (`Upright` space): the slide's, the note page's, and the one
     pgfpages left both pages' links on, where the PDF's origin is (its left or bottom half): on
     `=left` the slide's navigation links lie over the note, on `=right` the note's over the
     slide."""
     slide: Box
     note: Box
     links: Box
+
+
+@dataclass(frozen=True, kw_only=True)
+class Upright:
+    """A page as TeX laid it out, before its /Rotate turned it (`PdfPage.turn`): points from the
+    top left corner of its crop box in PDF user space, y down. What beamer and b2snotes set
+    around a slide is placed there - a second screen's note page on its right (or left, bottom,
+    top) half, the note page's header band across its top, b2snotes' blocks two page widths
+    right of it - and a PDF turned whole (/Rotate 90 or 180 on every page, a viewer's "rotate
+    pages") keeps it there: page space, the page as shown, had the carried blocks below or left
+    of the page and the headers down a side, and the notes of all six of codereview13's turned
+    decks were lost, the note pages kept as slides. Notes are found and read here; only the
+    boxes written back (`shown_box`) are page space again. On an unturned page everything is
+    the page's own, the very same objects."""
+    turn: int
+    shown_width: float     # the page as shown: page space
+    shown_height: float
+
+    @property
+    def width(self) -> float:
+        return self.shown_height if self.turn % 2 else self.shown_width
+
+    @property
+    def height(self) -> float:
+        return self.shown_width if self.turn % 2 else self.shown_height
+
+    @property
+    def rect(self) -> Box:
+        return 0.0, 0.0, self.width, self.height
+
+    def point(self, x: float, y: float) -> tuple[float, float]:
+        """A point of page space, upright."""
+        w, h = self.shown_width, self.shown_height
+        if self.turn == 1:
+            return y, w - x
+        if self.turn == 2:
+            return w - x, h - y
+        if self.turn == 3:
+            return h - y, x
+        return x, y
+
+    def box(self, box: Box) -> Box:
+        """A page-space box, upright."""
+        x0, y0, x1, y1 = box
+        w, h = self.shown_width, self.shown_height
+        if self.turn == 1:
+            return y0, w - x1, y1, w - x0
+        if self.turn == 2:
+            return w - x1, h - y1, w - x0, h - y0
+        if self.turn == 3:
+            return h - y1, x0, h - y0, x1
+        return box
+
+    def direction(self, dx: float, dy: float) -> tuple[float, float]:
+        """A page-space direction, upright."""
+        if self.turn == 1:
+            return dy, -dx
+        if self.turn == 2:
+            return -dx, -dy
+        if self.turn == 3:
+            return -dy, dx
+        return dx, dy
+
+    def shown_box(self, box: Box) -> Box:
+        """An upright box in page space: `box`'s inverse (what `PdfDocument.save` cuts to)."""
+        u0, v0, u1, v1 = box
+        w, h = self.shown_width, self.shown_height
+        if self.turn == 1:
+            return w - v1, u0, w - v0, u1
+        if self.turn == 2:
+            return w - u1, h - v1, w - u0, h - v0
+        if self.turn == 3:
+            return v0, h - u1, v1, h - u0
+        return box
+
+    def char(self, c: Char) -> Char:
+        return replace(c, origin=self.point(*c.origin), box=self.box(c.box), dir=self.direction(*c.dir),
+                       ink=self.box(c.ink))
+
+    def chars(self, chars: list[Char]) -> list[Char]:
+        return chars if not self.turn else [self.char(c) for c in chars]
+
+    def spans(self, spans: list[PageSpan]) -> list[PageSpan]:
+        """(a column grid, `PageSpan.columns`, is a level line's: none upright, which notes never read)"""
+        return spans if not self.turn else [
+            replace(s, origin=self.point(*s.origin), bbox=self.box(s.bbox), dir=self.direction(*s.dir),
+                    chars=tuple(self.char(c) for c in s.chars), columns=None) for s in spans]
+
+    def links(self, links: list[tuple[Box, str]]) -> list[tuple[Box, str]]:
+        return links if not self.turn else [(self.box(box), uri) for box, uri in links]
+
+
+def upright(page: Page) -> Upright:
+    """`page`'s `Upright` space."""
+    return Upright(turn=page.turn, shown_width=page.width, shown_height=page.height)
+
+
+def upright_spans(page: Page) -> list[PageSpan]:
+    """The page's `shown_spans`, upright."""
+    return upright(page).spans(shown_spans(page))
+
+
+def upright_fills(page: Page, drawings: list[Drawing]) -> list[Box]:
+    """Where `page`'s filled `drawings` lie, upright: all a note page's header band and frame
+    thumbnail are read by."""
+    up = upright(page)
+    return [up.box(d["rect"]) for d in drawings if d.get("fill") is not None]
 
 
 def _contains(outer: Box, inner: Box) -> bool:
@@ -80,26 +187,28 @@ COMPRESSED_BAND = (0.10, 0.15)
 
 
 def _note_header(page: Page, spans: list[PageSpan], area: Box) -> float | None:
-    """Bottom of the note page header band inside `area`, or None if this is no note page."""
-    return _header_in(page.drawings(), lambda: spans, area)
+    """Bottom of the note page header band inside `area` (`spans` and `area` page space, the
+    band `Upright`), or None if this is no note page."""
+    up = upright(page)
+    return _header_in(upright_fills(page, page.drawings()), lambda: up.spans(spans), up.box(area))
 
 
-def _header_in(drawings: list[Drawing], read_spans: Callable[[], list[PageSpan]], area: Box) -> float | None:
-    """`_note_header` over the page's `drawings`. The words (`read_spans`, the page's
-    `shown_spans`) are read only when a band could be the default template's: most pages have
-    none, and reading a page's words was most of what finding its notes cost."""
+def _header_in(fills: list[Box], read_spans: Callable[[], list[PageSpan]], area: Box) -> float | None:
+    """`_note_header` over where the page's filled drawings lie (`upright_fills`). The words
+    (`read_spans`, the page's `upright_spans`) are read only when a band could be the default
+    template's: most pages have none, and reading a page's words was most of what finding its
+    notes cost."""
     x0, y0, x1, y1 = area
     width, height = x1 - x0, y1 - y0
     read: list[list[PageSpan]] = []
-    for d in drawings:
-        r = d["rect"]
-        if d.get("fill") is None or abs(r[0] - x0) > 1 or abs(r[2] - x1) > 1 or r[1] > y0 + 1:
+    for r in fills:
+        if abs(r[0] - x0) > 1 or abs(r[2] - x1) > 1 or r[1] > y0 + 1:
             continue
         band = (r[3] - y0) / height
         if COMPRESSED_BAND[0] < band <= COMPRESSED_BAND[1]:
             # (a narrow band with small words at its right end is also a theme's headline: only
             # the thumbnail's own canvas says it is the compressed note page)
-            if _thumbnail_canvas(drawings, area, r[3], 0.125):
+            if _thumbnail_canvas(fills, area, r[3], 0.125):
                 return r[3]
             continue
         if not HEADER_BAND[0] < band < HEADER_BAND[1]:
@@ -114,12 +223,12 @@ def _header_in(drawings: list[Drawing], read_spans: Callable[[], list[PageSpan]]
         if not sizes:
             return None
         tiny = [s for s in inside if s.size < 0.45 * sizes[len(sizes) // 2] and _contains(header, s.bbox)]
-        if len(tiny) >= 1 or _thumbnail_canvas(drawings, area, r[3], 0.25):  # the frame thumbnail
+        if len(tiny) >= 1 or _thumbnail_canvas(fills, area, r[3], 0.25):  # the frame thumbnail
             return r[3]
     return None
 
 
-def _thumbnail_canvas(drawings: list[Drawing], area: Box, header_bottom: float, scale: float) -> bool:
+def _thumbnail_canvas(fills: list[Box], area: Box, header_bottom: float, scale: float) -> bool:
     """The note template's frame thumbnail painted empty: `\\insertslideintonotes{0.25}` fills a
     quarter-size canvas at the header's right end (`compressed`: an eighth) and draws the frame's
     own box into it - which holds nothing when a frame's content is placed at shipout (textpos'
@@ -127,9 +236,8 @@ def _thumbnail_canvas(drawings: list[Drawing], area: Box, header_bottom: float, 
     canvas says so."""
     x0, y0, x1, y1 = area
     w, h = scale * (x1 - x0), scale * (y1 - y0)
-    for d in drawings:
-        r = d["rect"]
-        if d.get("fill") is not None and abs(r[2] - r[0] - w) <= 1 and abs(r[3] - r[1] - h) <= 1 and \
+    for r in fills:
+        if abs(r[2] - r[0] - w) <= 1 and abs(r[3] - r[1] - h) <= 1 and \
                 r[2] >= x1 - 0.1 * w and r[1] >= y0 - 1 and r[3] <= header_bottom + 1:
             return True
     return False
@@ -315,19 +423,20 @@ def links_in(links: list[tuple[Box, str]], area: Box) -> list[tuple[Box, str]]:
     return [(box, uri) for box, uri in links if box[0] >= area[0] - 1 and box[2] <= area[2] + 1]
 
 
-def web_links(page: Page, area: Box, chars: list[Char], screen: Screen | None) -> list[tuple[Box, str]]:
-    """The page's web links over `area` (`chars`: the page's glyphs). On a second screen
+def web_links(links: list[tuple[Box, str]], height: float, area: Box, chars: list[Char],
+              screen: Screen | None) -> list[tuple[Box, str]]:
+    """Of the page's web `links`, those over `area` (`chars`: the page's glyphs, `height` its;
+    all `Upright`). On a second screen
     (`screen`) pgfpages leaves both pages' links where they were on their own pages, on the half
     at the PDF's origin (`Screen.links`): a link there that lies over the slide's own glyphs once
     moved onto the slide is the slide's, any other the note's, moved onto the note (`=right`:
     the note's links lay over the slide; `=left`, `=bottom`: the slide's over the note)."""
-    links = uri_links(page)
     if screen is None:
         return links_in(links, area)
 
     def within(outer: Box, box: Box) -> bool:  # below the page bottom too, where a long note runs on
         return outer[0] - 1 <= box[0] and box[2] <= outer[2] + 1 and outer[1] - 1 <= box[1] \
-            and (box[3] <= outer[3] + 1 or outer[3] >= page.height - 1)
+            and (box[3] <= outer[3] + 1 or outer[3] >= height - 1)
 
     def moved(box: Box, onto: Box) -> Box:
         dx, dy = onto[0] - screen.links[0], onto[1] - screen.links[1]
@@ -454,8 +563,10 @@ def read_note(page: Page, area: Box, top: float, screen: Screen | None) -> str:
     `screen`: the page's halves when it is a second screen's. pgfpages draws the slide first,
     then its note page, so a second screen's note is what is drawn from the first glyph on the
     note's half on: a long note runs on past its page's foot, below the sheet or, on `=top`,
-    over the slide under it (the slide's words, drawn before, are not the note's)."""
-    chars, _ = page_chars(page)
+    over the slide under it (the slide's words, drawn before, are not the note's). `area`, `top`
+    and `screen` are `Upright`, as the note is read."""
+    up = upright(page)
+    chars = up.chars(page_chars(page)[0])
     drawn = chars
     if screen is not None:
         note = screen.note
@@ -463,7 +574,7 @@ def read_note(page: Page, area: Box, top: float, screen: Screen | None) -> str:
     glyphs = note_glyphs(drawn, area, top)
     if not glyphs:
         return ""
-    links = link_marks(glyphs, web_links(page, area, chars, screen))
+    links = link_marks(glyphs, web_links(up.links(uri_links(page)), up.height, area, chars, screen))
     return note_text([read_line(line, links) for line in split_lines(glyphs) if any(not c.c.isspace() for c in line)])
 
 
@@ -486,8 +597,10 @@ class CarriedNotes:
 
 
 def carried_notes(page: Page) -> CarriedNotes:
-    """The b2snotes blocks beside `page` (`carried_blocks`)."""
-    return carried_blocks(page_chars(page)[0], page.width, uri_links(page))
+    """The b2snotes blocks beside `page` (`carried_blocks`), read `Upright`: they stand right of
+    the page as TeX set it, whichever way /Rotate shows it."""
+    up = upright(page)
+    return carried_blocks(up.chars(page_chars(page)[0]), up.width, up.links(uri_links(page)))
 
 
 def carried_blocks(chars: list[Char], width: float, uris: list[tuple[Box, str]]) -> CarriedNotes:
@@ -562,7 +675,8 @@ def read_with_notes(pdf: Path, out: Path) -> tuple[Prepared, RawDoc]:
 
 def _frame_view(shown: list[PageSpan], page: Page, area: Box, last: int) -> StepView:
     """The slide in `area` of `page` as `extract.same_frame` compares overlay steps (`shown`: the
-    page's `shown_spans`, `last` the document's last page index), in the slide's own space. Its
+    page's `upright_spans`, `area` upright too, `last` the document's last page index), in the
+    slide's own space. Its
     frame is read off every link of the page: on a second screen pgfpages leaves the slide's
     navigation symbols' links where they were on its own page (`Screen.links`), over the note
     when that is on the left or below."""
@@ -575,7 +689,8 @@ def _frame_view(shown: list[PageSpan], page: Page, area: Box, last: int) -> Step
         return box[0] - x0, box[1] - y0, box[2] - x0, box[3] - y0
     spans = [ViewSpan(text=s.text, bbox=moved(s.bbox), baseline=s.origin[1] - y0, size=s.size,
                       level=is_level(s.dir)) for s in shown if inside(s.bbox)]
-    links = [(link["bbox"], target) for link in page.links() if isinstance(target := link.get("page"), int)]
+    up = upright(page)
+    links = [(up.box(link["bbox"]), target) for link in page.links() if isinstance(target := link.get("page"), int)]
     return step_view(spans, [], y1 - y0, navigation_frame(links, page.index, last, y1 - y0), NO_FURNITURE, None)
 
 
@@ -641,12 +756,13 @@ def _second_screen(doc: PdfDocument) -> tuple[Side, dict[int, float]] | None:
     the pages show a note header there (`=left` and `=bottom` used to be read as one slide twice
     as large, with no notes). (The plain template's halves, which have no header, are not told
     apart from a wide slide: docs/speaker-notes.md.)"""
-    first = doc[0]
+    first = upright(doc[0])
     for side in screen_sides(first.width, first.height):
         headers: dict[int, float] = {}
         for page in doc:
-            note = screen(side, page.width, page.height).note
-            header = _header_in(page.drawings(), functools.partial(shown_spans, page), note)
+            up = upright(page)
+            note = screen(side, up.width, up.height).note
+            header = _header_in(upright_fills(page, page.drawings()), functools.partial(upright_spans, page), note)
             if header is not None:
                 headers[page.index] = header
             elif page.index + 1 - len(headers) > 0.5 * len(doc):
@@ -702,8 +818,9 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
     second = _second_screen(doc)
     if second is not None:
         side, found_headers = second
-        screens = {page.index: screen(side, page.width, page.height) for page in doc}
-        views = {page.index: _frame_view(shown_spans(page), page, screens[page.index].slide, len(doc) - 1)
+        ups = {page.index: upright(page) for page in doc}
+        screens = {k: screen(side, up.width, up.height) for k, up in ups.items()}
+        views = {page.index: _frame_view(upright_spans(page), page, screens[page.index].slide, len(doc) - 1)
                  for page in doc}
         for page in doc:
             header = found_headers.get(page.index)
@@ -718,7 +835,7 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
             same = k > 0 and same_frame(views[k - 1], views[k], True)
             labels.append(labels[-1] if same else str(len(set(labels)) + 1))
         # keep the slide's half
-        write_slides(path, doc.save(pages=None, boxes={k: s.slide for k, s in screens.items()}))
+        write_slides(path, doc.save(pages=None, boxes={k: ups[k].shown_box(s.slide) for k, s in screens.items()}))
         return Prepared(pdf=path, notes=notes, mode="second screen", labels=labels,
                         kept=everything)
 
@@ -732,7 +849,7 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
         if not page.index or page_marks(page):
             continue
         drawings = page.drawings()
-        header = _header_in(drawings, functools.partial(shown_spans, page), page.rect)
+        header = _header_in(upright_fills(page, drawings), functools.partial(upright_spans, page), upright(page).rect)
         if header is not None:
             headers[page.index] = header
         elif _bare(page, drawings):
@@ -745,7 +862,7 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
     keep = [k for k in everything if k not in headers]
     for k, header in headers.items():
         page = doc[k]
-        text = read_note(page, page.rect, header, None)
+        text = read_note(page, upright(page).rect, header, None)
         before = [j for j in keep if j < k]
         if before and text:
             notes[before[-1]] = (notes.get(before[-1], "") + "\n" + text).strip()
@@ -762,7 +879,8 @@ def _carried(reading: Reading, pdf: Path) -> Prepared:
     doc = reading.doc
     found: dict[int, str] = {}
     for page in doc:
-        notes = carried_blocks(reading.page_chars(page)[0], page.width, uri_links(page))  # carried_notes
+        up = upright(page)  # (carried_notes, its chars read once)
+        notes = carried_blocks(up.chars(reading.page_chars(page)[0]), up.width, up.links(uri_links(page)))
         if notes.before and page.index:
             # a \note after a frame: beamer's note page would follow that frame's own
             found[page.index - 1] = (found.get(page.index - 1, "") + "\n" + notes.before).strip()

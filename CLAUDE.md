@@ -132,7 +132,8 @@ decorations) is a picture, or baked into a per-slide background picture.
   Unicode, links as `words (uri)`, a `\note<2>` carried to the kept step). Our
   `src/beamer2slides/tex/b2snotes.sty` (`notes-package` writes it) makes the PDF one presents from
   carry its notes two page widths right of each page (`notes.carried_blocks`, mode `carried`; no
-  TeX on our side). A PDF with neither gets notes only when a person names the source
+  TeX on our side). All three are found where TeX set them, before any /Rotate (`notes.Upright`,
+  `PdfPage.turn`): a PDF turned whole keeps its notes. A PDF with neither gets notes only when a person names the source
   (`classify`/`convert --tex`: compiled once with notes shown, pages paired by words); sync from
   such a PDF keeps each slide's base notes (`build_ours`). The notes-free `slides.pdf` is moved into place whole
   (`notes.write_slides`: another run into the folder may have it open). Scoreboard: `tools/notes_score.py`, `tests/decks/30_speaker_notes.tex`.

@@ -94,6 +94,10 @@ borrowing notes from another compile safe.
 
 ## How a note page is read (`read_note`)
 
+- Everything is found and read in the page's `Upright` space, as TeX laid it out before any /Rotate
+  (`PdfPage.turn`): a PDF turned whole (a viewer's "rotate pages") keeps its note pages' headers
+  at their top, its second screen's halves and b2snotes' blocks right of the page. Only the
+  slide halves `slides.pdf` keeps go back into page space (`Upright.shown_box`).
 - Glyphs below the header (`_note_header`), horizontal, inside the note's area. Glyphs that run
   below the page bottom are kept: an overflowing note is never cut.
 - Lines: a new line when the pen drops at least `NEW_LINE_DROP` em or moves back at least

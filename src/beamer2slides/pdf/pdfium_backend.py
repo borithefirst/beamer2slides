@@ -214,6 +214,7 @@ class Page:
                                turn=max(0, R.FPDFPage_GetRotation(self.raw)))
         self.width: float = self.space.width
         self.height: float = self.space.height
+        self.turn: int = self.space.turn
         self.to_page: Matrix = self.space.to_page
         self._objects: list[PageObject] | None = None
         self._handles: list[ObjHandle] = []

@@ -60,7 +60,8 @@ The methods:
 - document: `len`, `[i]`, iteration, `metadata`, `label(i)`, `named_dests()`, `save(pages, boxes)
   -> bytes` (a new file with some pages, some cut to an area: `notes.py` writes slides.pdf with it),
   `close()`;
-- page: `index`, `width`, `height`, `rect`, `objects()`, `object_bounds()`, `set_active(ids, on)`,
+- page: `index`, `width`, `height`, `turn` (the quarter turns of its /Rotate: `notes.Upright` finds
+  what TeX set beside the page where it set it), `rect`, `objects()`, `object_bounds()`, `set_active(ids, on)`,
   `set_hairline(width)`, `chars()`, `glyph_widths(requests)`, `drawings()`, `images()`,
   `embedded_image(id)`, `links()`, `render(zoom, clip, transparent)`.
 

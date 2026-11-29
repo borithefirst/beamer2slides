@@ -130,6 +130,7 @@ class Page:
         # PDF user space (y up) -> page space (y down, the crop box as /Rotate shows it)
         self.space = PageSpace(left=left, bottom=bottom, right=right, top=top, turn=self.rotation)
         self.width, self.height = self.space.width, self.space.height
+        self.turn: int = self.rotation
         self.to_page = self.space.to_page
         self._pobjs: list[PObj] | None = None
         self._objects: list[PageObject] | None = None

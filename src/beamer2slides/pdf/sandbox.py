@@ -171,8 +171,8 @@ class SandboxDocument:
         if not 0 <= index < self._count:
             raise IndexError(index)
         if index not in self._pages:
-            width, height = self._call("page", None, [index], _size)
-            self._pages[index] = SandboxPage(self, index, width, height)
+            width, height, turn = self._call("page", None, [index], _size)
+            self._pages[index] = SandboxPage(self, index, width, height, turn)
         return self._pages[index]
 
     def __iter__(self) -> Iterator[SandboxPage]:
@@ -210,10 +210,11 @@ class SandboxDocument:
 
 
 class SandboxPage:
-    def __init__(self, doc: SandboxDocument, index: int, width: float, height: float) -> None:
+    def __init__(self, doc: SandboxDocument, index: int, width: float, height: float, turn: int) -> None:
         self.doc, self.index = doc, index
         self.width: float = width
         self.height: float = height
+        self.turn: int = turn
         self._objects: list[PageObject] | None = None
         self._bounds: list[Box] | None = None
 
@@ -276,8 +277,12 @@ def _opened(value: Wire) -> tuple[int, int]:
     return as_int(item(d, "doc", "open"), "open's doc"), as_int(item(d, "pages", "open"), "open's pages")
 
 
-def _size(value: Wire) -> tuple[float, float]:
-    return as_point(value, "a page's size")
+def _size(value: Wire) -> tuple[float, float, int]:
+    """A page's width, height and turn (`PdfPage.turn`)."""
+    parts = as_tuple(value, "a page's size")
+    if len(parts) != 3:
+        raise wire.WireError(f"a page's size of {len(parts)} parts")
+    return as_float(parts[0], "a page's width"), as_float(parts[1], "a page's height"), as_int(parts[2], "a page's turn")
 
 
 def _metadata(value: Wire) -> Metadata:
@@ -491,7 +496,7 @@ class Worker:
         match op:
             case "page":
                 p = d[as_int(args[0], "page's index")]
-                return p.width, p.height
+                return p.width, p.height, p.turn
             case "metadata":
                 return d.metadata
             case "close":

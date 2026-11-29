@@ -264,6 +264,10 @@ class PdfPage(Protocol):
     index: int
     width: float
     height: float
+    # Quarter turns clockwise by which the page's /Rotate shows its user space (`PageSpace.turn`):
+    # what TeX laid out beside the page (b2snotes' carried notes, a second screen's halves) is
+    # where it put it before the turn (notes.Upright).
+    turn: int
 
     @property
     def rect(self) -> Box:
