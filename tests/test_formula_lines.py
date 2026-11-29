@@ -207,6 +207,35 @@ def test_list_numbers_set_off_by_labelsep_or_by_hand_are_still_labels():
     assert all(label for label in labels(slide)) and len(labels(slide)) == 4
 
 
+def test_a_lone_large_item_keeps_its_number():
+    # Intro text above the list for context. {\large \begin{enumerate} \item Only one point here ...}:
+    # \labelsep is 5.45 pt whatever the item's size, 0.46 em of \large, under ENUM_SEP_EM of the line
+    large = 11.955
+    words = spans([("Intro", "CMSS10", BODY, 28.35, 50.11, 111.87, 120.4), ("text", "CMSS10", BODY, 53.74, 71.49, 111.87, 120.4),
+                   ("above", "CMSS10", BODY, 75.14, 101.62, 111.87, 120.4), ("the", "CMSS10", BODY, 105.27, 119.68, 111.87, 120.4),
+                   ("list.", "CMSS10", BODY, 123.31, 140.0, 111.87, 120.4)], "#000000") + \
+        spans([("1.", "CMSS12", large, 35.6, 44.7, 127.99, 137.33)], BLUE) + \
+        spans([("Only", "CMSS12", large, 50.15, 72.88, 127.99, 137.33), ("one", "CMSS12", large, 76.79, 93.84, 127.99, 137.33),
+               ("point", "CMSS12", large, 97.74, 122.88, 127.99, 137.33), ("here", "CMSS12", large, 126.79, 147.16, 127.99, 137.33),
+               # the guard: a \large line opening on a number and a word space (frenchspacing, 0.333 em)
+               ("2.", "CMSS12", large, 28.35, 37.65, 160.0, 169.34), ("Auflage", "CMSS12", large, 41.63, 79.0, 160.0, 169.34),
+               ("erscheint", "CMSS12", large, 82.98, 127.0, 160.0, 169.34)], "#000000")
+    slide = classify_page(page(words), BODY)
+    numbered = [p for e in slide["elements"] if e["kind"] == "text" for p in e["paragraphs"] if p["bullet"]]
+    assert ["".join(r["text"] for r in p["runs"]) for p in numbered] == ["Only one point here"]  # was "1. Only ..."
+    assert "2. Auflage erscheint" in [t.replace(" ", "") for t in texts(slide)]
+
+
+def test_a_date_over_a_small_body_is_no_list_number():
+    # the guard too: a Madrid title page alone, \today with babel's ngerman (frenchspacing): the
+    # deck's body is its 6 pt footline, and the 10.9 pt date's word space (3.61 pt) is 0.6 em of it
+    words = spans([("28.", "SFSS1095", BODY, 137.15, 150.98, 174.68, 183.2),
+                   ("November", "SFSS1095", BODY, 154.59, 200.33, 174.68, 183.2),
+                   ("2026", "SFSS1095", BODY, 203.94, 225.58, 174.68, 183.2)], "#000000")
+    slide = classify_page(page(words), 5.978)
+    assert labels(slide) == [""] and texts(slide) == ["28. November 2026"]
+
+
 def test_an_item_formula_with_a_mark_stacked_on_a_glyph_keeps_that_glyph_in_a_hole():
     # \item $a \overset{!}{=} b$ \item $c \doteq d$ \item $\hat{a} = \tilde{b}$ \item $\bar{x} = \vec{v}$:
     # the item exemption let them through as runs, "a =! b", "c =. d" and a lone combining arrow

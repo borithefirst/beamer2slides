@@ -38,6 +38,11 @@ TICK_NUMBER_RE = re.compile(r"[-−+]?\d[\d.,−%]*")
 # TeX's space after a sentence's stop 0.445 em ("12. Juni 2027"). A German date opening a line,
 # \date{3.~März 2027} or babel's \today "28. November 2026", became a numbered item.
 ENUM_SEP_EM = 0.47
+# \labelsep is a length of the body's size, not the item's (5.45 pt: 0.46 em of a \large item,
+# 0.38 em of a \Large one), so above the body ENUM_SEP_EM counts in body ems; but always more
+# than a word space of the line itself (CM's 0.333 em, a date's 0.331 measured): a title page's
+# \today at 10.9 pt, in a deck whose body came out as its 6 pt footline, became "28.<TAB>November".
+ENUM_OVER_SPACE_EM = 0.36
 # The longest foot (in ems of the body size) a vertical rule may end on and stay a bare rule:
 # algorithm2e's vlined block line ends on a 5.5 pt foot (0.5 em at 10.91 pt).
 RULE_FOOT_EM = 0.6
@@ -154,8 +159,10 @@ class ReasonsMixin(FiguresMixin):
                 return
             # (a number or letter set off by a word space only is a label beside another one
             # whose item text starts where this line's does: "1. Foo" typed over "2. Bar")
+            # (a lone \large or \Large item lost its number: ENUM_OVER_SPACE_EM)
+            sep = max(ENUM_SEP_EM * min(line.size, self.body), ENUM_OVER_SPACE_EM * line.size)
             enumerated = bool(ENUM_RE.match(token)) and gap >= 0.25 * line.size and (
-                gap >= ENUM_SEP_EM * line.size or self.enumerated_beside(line, nxt))
+                gap >= sep or self.enumerated_beside(line, nxt))
             lettered = enumerated and not any(ch.isdigit() for ch in token)  # a) (b) iv.
             # A dash followed by a word space opens an attribution ("--- Richard Thaler") or a
             # line of dialogue; an \item[--] label is set off by \labelsep, wider than a space.
