@@ -18,7 +18,7 @@ went complex, the sentence into a display picture with it, or the sentence into 
 
 from beamer2slides import ir
 from beamer2slides.classify import classify_page
-from beamer2slides.raw_types import RawImage, RawPage, RawSpan
+from beamer2slides.raw_types import RawDrawing, RawImage, RawPage, RawSpan
 
 W, H = 362.83, 272.13
 BODY = 10.909
@@ -124,6 +124,88 @@ def test_the_same_formulas_without_bullets_are_still_display_pictures():
     slide = classify_page(big_operator_items(False), BODY)
     assert paragraphs(slide) == []
     assert {e["role"] for e in slide["elements"] if e["kind"] == "image"} == {"math"}
+
+
+def bar(x0: float, x1: float, y: float, n: int) -> RawDrawing:
+    """A fraction bar as pdflatex strokes it."""
+    return {"id": f"p0d{n}", "type": "s", "items": "l", "bbox": [x0, y, x1, y], "fill": None, "stroke": "#000000",
+            "width": 0.44, "fill_opacity": 1.0, "stroke_opacity": 1.0, "soft_mask": False, "corners": {},
+            "path": [("l", [[x0, y], [x1, y]])]}
+
+
+def integral_among_sums() -> RawPage:
+    # enumerate's \item $\sum_{i=1}^n i = \frac{n(n+1)}{2}$, \item $\int_0^1 x^2\,dx = \frac13$,
+    # \item $\sum_{i=1}^n i^2 = \frac{n(n+1)(2n+1)}{6}$ (review codereview3 c6 s1)
+    raw = page(spans([
+        ("1.", "CMSS10", BODY, 36.22, 44.7, 104.51, 113.04), ("\ufffd", "CMEX10", BODY, 50.16, 61.67, 104.18, 104.86),
+        ("n", "CMSSI8", SCRIPT, 61.68, 66.05, 101.78, 108.01), ("i", "CMSSI8", SCRIPT, 61.68, 63.7, 110.04, 116.27),
+        ("=1", "CMSS8", SCRIPT, 64.49, 75.3, 110.04, 116.27), ("i", "CMSSI10", BODY, 77.62, 80.22, 104.51, 113.04),
+        ("=", "CMSS10", BODY, 84.32, 92.8, 104.51, 113.04), ("n", "CMSSI8", SCRIPT, 97.03, 101.4, 101.44, 107.67),
+        ("(", "CMSS8", SCRIPT, 101.54, 104.83, 101.44, 107.67), ("n", "CMSSI8", SCRIPT, 104.83, 109.2, 101.44, 107.67),
+        ("+1)", "CMSS8", SCRIPT, 109.33, 123.44, 101.44, 107.67), ("2", "CMSS8", SCRIPT, 108.12, 112.36, 110.57, 116.8),
+        ("2.", "CMSS10", BODY, 36.22, 44.7, 123.13, 131.65), ("\ufffd", "CMEX10", BODY, 50.16, 56.81, 122.18, 122.86),
+        ("1", "CMSS8", SCRIPT, 57.44, 61.67, 119.79, 126.02), ("0", "CMSS8", SCRIPT, 55.32, 59.55, 129.25, 135.48),
+        ("x", "CMSSI10", BODY, 63.99, 69.02, 123.13, 131.65), ("2", "CMSS8", SCRIPT, 70.02, 74.25, 121.46, 127.69),
+        ("dx", "CMSSI10", BODY, 76.57, 87.23, 123.13, 131.65), ("=", "CMSS10", BODY, 91.27, 99.74, 123.13, 131.65),
+        ("1", "CMSS8", SCRIPT, 103.98, 108.21, 121.13, 127.36), ("3", "CMSS8", SCRIPT, 103.98, 108.21, 129.18, 135.41),
+        ("3.", "CMSS10", BODY, 36.22, 44.7, 142.29, 150.82), ("\ufffd", "CMEX10", BODY, 50.16, 61.67, 141.96, 142.64),
+        ("n", "CMSSI8", SCRIPT, 61.68, 66.05, 139.56, 145.79), ("i", "CMSSI8", SCRIPT, 61.68, 63.7, 147.82, 154.04),
+        ("=1", "CMSS8", SCRIPT, 64.49, 75.3, 147.82, 154.04), ("i", "CMSSI10", BODY, 77.62, 80.22, 142.29, 150.82),
+        ("2", "CMSS8", SCRIPT, 81.29, 85.52, 140.63, 146.86), ("=", "CMSS10", BODY, 89.05, 97.53, 142.29, 150.82),
+        ("n", "CMSSI8", SCRIPT, 101.76, 106.13, 139.22, 145.44), ("(", "CMSS8", SCRIPT, 106.27, 109.56, 139.22, 145.44),
+        ("n", "CMSSI8", SCRIPT, 109.56, 113.93, 139.22, 145.44), ("+1)(2", "CMSS8", SCRIPT, 114.07, 135.7, 139.22, 145.44),
+        ("n", "CMSSI8", SCRIPT, 135.71, 140.08, 139.22, 145.44), ("+1)", "CMSS8", SCRIPT, 140.21, 154.32, 139.22, 145.44),
+        ("6", "CMSS8", SCRIPT, 125.93, 130.16, 148.35, 154.58)]), [])
+    raw["drawings"] = [bar(97.03, 123.45, 110.31, 0), bar(103.98, 108.21, 128.92, 1), bar(101.76, 154.33, 148.09, 2)]
+    return raw
+
+
+def test_an_item_holding_italic_math_words_is_a_hole_like_its_siblings():
+    # beamer's sans math sets `dx` as the CMSSI10 word "dx": prose_share read the ∫ item as 0.2
+    # prose, so it stayed a display while its ∑ siblings became holes - the list came apart and
+    # the display, blocked by their holes, was left in the background with its "2." in no element
+    slide = classify_page(integral_among_sums(), BODY)
+    items = [p for p in paragraphs(slide) if p["bullet"] is not None]
+    assert [b["text"] for p in items if (b := p["bullet"]) is not None] == ["1.", "2.", "3."]
+    holes = [e for e in slide["elements"] if e["kind"] == "image"]
+    assert [e["role"] for e in holes] == ["math"] * 3
+    assert all(e["bbox"][0] >= 49 for e in holes)  # after the numbers
+    assert slide["left_in_background"] == []
+
+
+def display_sum_under_an_integral() -> RawPage:
+    # enumerate's \item $\sum_{i=1}^n i = \frac{n(n+1)}{2}$, \item $\int_0^1 x^2\,dx = \frac13$,
+    # then itemize's \item $\displaystyle\sum_{i=1}^n \lambda_i$ (review codereview3 c5 s3)
+    raw = page(spans([
+        ("1.", "CMSS10", BODY, 36.22, 44.7, 96.31, 104.83), ("\ufffd", "CMEX10", BODY, 50.16, 61.67, 95.97, 96.65),
+        ("n", "CMSSI8", SCRIPT, 61.68, 66.05, 93.58, 99.81), ("i", "CMSSI8", SCRIPT, 61.68, 63.7, 101.83, 108.06),
+        ("=1", "CMSS8", SCRIPT, 64.49, 75.3, 101.83, 108.06), ("i", "CMSSI10", BODY, 77.62, 80.22, 96.31, 104.83),
+        ("=", "CMSS10", BODY, 84.32, 92.8, 96.31, 104.83), ("n", "CMSSI8", SCRIPT, 97.03, 101.4, 93.23, 99.46),
+        ("(", "CMSS8", SCRIPT, 101.54, 104.83, 93.23, 99.46), ("n", "CMSSI8", SCRIPT, 104.83, 109.2, 93.23, 99.46),
+        ("+1)", "CMSS8", SCRIPT, 109.33, 123.44, 93.23, 99.46), ("2", "CMSS8", SCRIPT, 108.12, 112.36, 102.37, 108.6),
+        ("2.", "CMSS10", BODY, 36.22, 44.7, 114.92, 123.44), ("\ufffd", "CMEX10", BODY, 50.16, 56.81, 113.97, 114.66),
+        ("1", "CMSS8", SCRIPT, 57.44, 61.67, 111.58, 117.81), ("0", "CMSS8", SCRIPT, 55.32, 59.55, 121.05, 127.28),
+        ("x", "CMSSI10", BODY, 63.99, 69.02, 114.92, 123.44), ("2", "CMSS8", SCRIPT, 70.02, 74.25, 113.26, 119.49),
+        ("dx", "CMSSI10", BODY, 76.57, 87.23, 114.92, 123.44), ("=", "CMSS10", BODY, 91.27, 99.74, 114.92, 123.44),
+        ("1", "CMSS8", SCRIPT, 103.98, 108.21, 112.92, 119.15), ("3", "CMSS8", SCRIPT, 103.98, 108.21, 120.98, 127.21),
+        ("▶", "MSAM10", BODY, 36.22, 44.7, 140.36, 151.27), ("n", "CMSSI8", SCRIPT, 55.79, 60.16, 132.65, 138.88),
+        ("\ufffd", "CMEX10", BODY, 50.17, 65.92, 141.47, 142.16), ("i", "CMSSI8", SCRIPT, 51.23, 53.25, 159.57, 165.8),
+        ("=1", "CMSS8", SCRIPT, 54.04, 64.85, 159.57, 165.8), ("λ", "CMMI10", BODY, 67.74, 74.1, 143.99, 152.52),
+        ("i", "CMSSI8", SCRIPT, 74.1, 76.12, 147.99, 154.22)]), [])
+    raw["drawings"] = [bar(97.03, 123.45, 102.11, 0), bar(103.98, 108.21, 120.72, 1)]
+    return raw
+
+
+def test_a_display_sums_upper_limit_is_not_the_integral_items_above():
+    # the display \sum's "n", 0.85 pt over its glyph and 3.6 pt under the \int item's line, went
+    # into that item's hole: its picture reached over the display, which was left in the
+    # background, its ▶ with it
+    slide = classify_page(display_sum_under_an_integral(), BODY)
+    assert slide["left_in_background"] == []
+    pictures = sorted((e["bbox"] for e in slide["elements"] if e["kind"] == "image"), key=lambda b: b[1])
+    assert len(pictures) == 3
+    assert pictures[1][3] < 132.65  # the \int item's hole ends above the "n"
+    assert pictures[2][0] <= 36.22 and pictures[2][1] <= 132.65  # the display, its ▶ and its "n"
 
 
 def matrix_sentence(words: bool) -> RawPage:

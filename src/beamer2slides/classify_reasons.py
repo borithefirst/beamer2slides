@@ -750,10 +750,32 @@ class ReasonsMixin(FiguresMixin):
         picture with its bullet, and two numbered items with their numbers into one (the scripts
         and limits of its ∑ go into the hole's picture: `assign_reasons`' limits). An item with a
         bullet or number: a hanging label may be a display's own sign, "+ √n." a fraction's second
-        term starting with a "+" set apart (`detect_bullet`'s LABEL_GLYPHS)."""
-        if line.bullet and any(s.text.strip() for s in spans) and prose_share(spans) == 0.0:
+        term starting with a "+" set apart (`detect_bullet`'s LABEL_GLYPHS).
+
+        Whatever words the item's formula holds: a line of prose with formulas in it got its holes
+        before (`formula_holes`), so what reaches here is a formula with at most a few words, and
+        an item is never a display. Judged by its words of prose, an item `\\item $\\int_0^1
+        x^2\\,dx = \\frac13$` - beamer's sans math sets `dx` as the CMSSI10 word "dx", 0.2 of it
+        prose - stayed a display between two ∑ items made holes: the list came apart, and its
+        picture, touching their holes, was left in the background with its "2." in no element
+        (math_pictures leaves a display tangled with native content there)."""
+        if line.bullet and any(s.text.strip() for s in spans):
             return self.whole_hole(line, spans)
         return "complex"
+
+    @staticmethod
+    def limit_gap(g: Span, owner: Line, l: Line) -> float | None:
+        """How far `l` stands from the big operator `g` of the line `owner` if it is placed as a
+        limit of it (`assign_reasons`): over or under the glyph, centred within half an em of it,
+        a lower limit under the owner's scripts too (the glyph's box hangs high); None if not."""
+        size = owner.size
+        if not g.rect.x0 - 0.5 * size <= l.rect.cx <= g.rect.x1 + 0.5 * size:
+            return None
+        over = g.rect.y0 - l.rect.y1
+        under = l.rect.y0 - max(g.rect.y1, owner.rect.y1)
+        gaps = [abs(over)] if -size <= over <= 0.5 * size else []
+        gaps += [abs(under)] if -size <= under <= 0.75 * size else []
+        return min(gaps, default=None)
 
     def assign_reasons(self, lines: list[Line]) -> None:
         self.all_lines = lines
@@ -834,6 +856,10 @@ class ReasonsMixin(FiguresMixin):
         # The limits of a big operator in a line's formula hole (an inline \sum\limits, a
         # \displaystyle one) are lines of their own above and below the line: they go into that
         # hole's picture, or the lower one stayed text and the upper one in the background.
+        # (a limit nearer another line's operator is that one's: a display \sum's upper "n" 0.85 pt
+        # over its glyph, 3.6 pt under the \int item above it, went into the item's hole, whose
+        # picture then blocked the display's and left that item in the background, ▶ and all)
+        operators = [(s, o) for o in lines for s in o.spans if extension_font(s.font)]
         for host in lines:
             size = host.size
             for g in (s for h in host.holes for s in h if extension_font(s.font)):
@@ -841,10 +867,10 @@ class ReasonsMixin(FiguresMixin):
                     if l is host or l.bullet or l.reason not in (None, "math") or l.size >= 0.85 * size or \
                             len(l.text.replace(" ", "")) > 24 or any(l in o.limits for o in lines):
                         continue
-                    # (a lower limit under the host line's scripts too: the glyph's box hangs high)
-                    if g.rect.x0 - 0.5 * size <= l.rect.cx <= g.rect.x1 + 0.5 * size and (
-                            -size <= g.rect.y0 - l.rect.y1 <= 0.5 * size or
-                            -size <= l.rect.y0 - max(g.rect.y1, host.rect.y1) <= 0.75 * size):
+                    gap = self.limit_gap(g, host, l)
+                    if gap is not None and not any(
+                            o is not host and o is not l and (other := self.limit_gap(s, o, l)) is not None
+                            and other < gap for s, o in operators):
                         l.reason = "math"
                         host.limits.append(l)
         # An \xrightarrow's or mhchem arrow's labels (120 °C over it, "in vacuo" under it) are

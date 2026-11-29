@@ -150,7 +150,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   is joined to their line (`join_hanging_operators`) and becomes part of its formula hole, as
   an inline matrix's delimiters and rows do with the words of its row (`join_inline_matrices`:
   two words of prose there, else a display); an item that is all formula is one hole after its
-  bullet (`complex_or_item`).
+  bullet, whatever italic words (`dx`) it holds: an item is never a display (`complex_or_item`);
+  a limit line nearer another line's big operator is that one's (`limit_gap`).
   Text the PDF hides (off the page, outside its clip, under a later opaque fill or image, alpha 0:
   5 of 9 samples) is dropped at extract (`extract.Visibility`, `PageObject.clip`, raw `hidden_text`).
   Side-by-side text is split only with evidence (`gutter`: `GUTTER_PROSE_EM` plus an edge aligned
