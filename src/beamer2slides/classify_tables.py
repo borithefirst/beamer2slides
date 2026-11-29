@@ -928,6 +928,11 @@ class TableRows:
                 self.continued.add(j)
 
     def chunks_of(self, row: list[Span], i: int) -> list[list[Span]]:
+        """A row's cells: its words chained by word spaces (`word_space`), cells of a wrapped
+        cell (`wrapped`) taken whole, and a lone item mark chained to its word a \\labelsep
+        away (`item_line`). Only the lone mark: a chunk opening on a mark is an item line
+        whatever follows, and booktabs `\\textbullet~Fast & 10 & 20` read as one cell
+        '• Fast 10 20' with its row's numbers (review 2)."""
         chunks: list[list[Span]] = []
         cells: list[list[Span]] = []
         for x0, x1 in self.wrapped.get(i, []):
@@ -936,7 +941,7 @@ class TableRows:
             cells += [cell] if cell else []
         for s in sorted(row, key=lambda s: s.rect.x0):
             if chunks and (s.rect.x0 - chunks[-1][-1].rect.x1 <= word_space(chunks[-1][-1], s, self.size)
-                           or self.item_line(chunks[-1] + [s])) and not self.ruled(chunks[-1][-1], s):
+                           or len(chunks[-1]) == 1 and self.item_line(chunks[-1] + [s])) and not self.ruled(chunks[-1][-1], s):
                 chunks[-1].append(s)
             else:
                 chunks.append([s])

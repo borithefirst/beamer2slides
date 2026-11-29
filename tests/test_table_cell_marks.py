@@ -7,7 +7,8 @@ r_ptable, trimmed to the table):
   half em that joined a cell's words) and its items rows with an empty first cell; in a ball
   theme the balls, images, made the whole table a picture. It is one cell holding the list now,
   its marks characters (`TableRows.find_items`, `TablesMixin.item_ball`); an `l` column of
-  \\textbullet entries, one a row, keeps its rows, and a column of tick marks stays a column.
+  \\textbullet entries, one a row, keeps its rows, and a column of tick marks stays a column;
+  a booktabs row opening on a \\textbullet entry keeps its other cells (`TableRows.chunks_of`).
 - A cell's \\sqrt{x}: the √ hangs from its origin 7.93 pt above its row, and was a row of its own,
   its bar a partial rule over no cell, dropped. It is √x on its row now (`cell_radicals`), and a
   rule inside a table along no whole cell (an \\overline) keeps the table a picture.
@@ -128,6 +129,22 @@ def test_an_l_column_of_bullet_entries_one_a_row_keeps_its_rows():
     slide = page(words, rules, [])
     assert cells(slide) == [["Topic", "Notes"], ["Setup", "• Install tools"], ["", "• Fetch data"],
                             ["Analysis", "Run the pipeline."]]
+
+
+def test_a_bullet_entry_of_a_booktabs_row_leaves_the_row_its_cells():
+    # review 2's tab.tex frame 3: booktabs `lcc`, `\textbullet~Fast & 10 & 20` a row; the mark
+    # chained to its word a \labelsep away, then every later span to the chunk ('• Fast 10 20')
+    words = [sans("Feature", 34.32, 68.44, 99.84, 108.37), sans("A", 89.01, 96.28, 99.84, 108.37),
+             sans("B", 111.87, 119.13, 99.84, 108.37)]
+    for name, a, b, top in (("Fast", "10", "20", 119.03), ("Cheap", "30", "40", 132.58), ("Robust", "50", "60", 146.13)):
+        words += [("•", "SFSS1095", 10.909, 34.32, 39.73, top - 1.27, top + 12.02, top + 8.52),
+                  sans(name, 43.38, 43.38 + 5.3 * len(name), top, top + 8.52),
+                  sans(a, 87.2, 98.11, top, top + 8.52), sans(b, 110.07, 120.98, top, top + 8.52)]
+    rules = [stroke(0, 28.35, 95.3, 126.98, 95.3, 0.87), stroke(1, 28.35, 114.65, 126.98, 114.65, 0.55),
+             stroke(2, 28.35, 161.09, 126.98, 161.09, 0.87)]
+    slide = page(words, rules, [])
+    assert cells(slide) == [["Feature", "A", "B"], ["• Fast", "10", "20"], ["• Cheap", "30", "40"],
+                            ["• Robust", "50", "60"]]
 
 
 def test_a_column_of_tick_marks_stays_a_column():

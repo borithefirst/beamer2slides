@@ -316,8 +316,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   rule (`cell_fractions`, `fraction_slashes`); LM Sans's square \textbullet is '▪' (`square_bullets`).
   A cell's \sqrt{x} is √x on its row (`cell_radicals`); a rule inside a table along no whole cell
   keeps it a picture. An itemize in a p{} cell is one wrapped cell, its marks characters, a ball
-  theme's balls '•' (`TableRows.find_items`, `item_ball`); a p{} cell's loose justified line
-  between no walls is one line (`loose_line`: spaces alike, ending at the column's edge).
+  theme's balls '•' (`TableRows.find_items`, `item_ball`; a lone mark joins its word, never the
+  row's other cells, `chunks_of`); a p{} cell's loose justified line between no walls is one line
+  (`loose_line`: spaces alike, ending at the column's edge).
   Convert brings tables empty in the .pptx with their own cell margins (`emit.pptx_table`) and
   fills them through the API, so rows keep the PDF pitch. The base records those margins
   (`table_margins`); sync refills such a table in place when its words or place changed, or rows and columns that
