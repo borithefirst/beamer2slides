@@ -841,7 +841,7 @@ def visual_chars(chars: list[Char]) -> list[Char]:
         return chars
     out = list(chars)
     result: list[Char] = []
-    placed = _glyph_spaces(out)
+    placed = _glyph_spaces(out)  # (read by every line below: a line's own list is `letters`)
     gaps = [ch for i, ch in enumerate(out) if not ch.c.strip() and i not in placed]
     for idx in _line_groups(out):
         if not any(has_rtl(out[i].c) for i in idx):
@@ -853,8 +853,8 @@ def visual_chars(chars: list[Char]) -> list[Char]:
         kept = {n: k for k, n in enumerate(n for n, i in enumerate(idx) if i not in placed)}
         order = [kept[n] for n in drawn if n in kept]
         line = [out[i] for i in idx if i not in placed]
-        placed = [ch for ch in line if ch.c.strip() and not _is_mark(ch.c)]
-        turned = any(_along(b) < _along(a) - 0.05 * max(a.size, 0.01) for a, b in zip(placed, placed[1:]))
+        letters = [ch for ch in line if ch.c.strip() and not _is_mark(ch.c)]
+        turned = any(_along(b) < _along(a) - 0.05 * max(a.size, 0.01) for a, b in zip(letters, letters[1:]))
         line = [_with_text(ch, _as_shown(ch.c, turned)) for ch in line]
         clusters = _clustered(line, _mark_bases(line, order))
         if turned:

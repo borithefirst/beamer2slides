@@ -9,6 +9,7 @@ The deck the defect was measured on is `hebrew-lesson` in the adopt corpus, whos
 came out 'רופיסב' with the geometry perfectly right and no check in this project able to see it.
 """
 
+import dataclasses
 import unicodedata
 
 from beamer2slides import bidi, classify, extract
@@ -417,6 +418,18 @@ def test_hebrew_points_stay_on_their_letters_under_both_engines():
 def test_the_text_pages_spaces_at_a_glyphs_origin_are_no_characters():
     assert [ch.c for ch in bidi.visual_chars(LUA_SHALOM) if not ch.c.strip()] == []
     assert [ch.c for ch in bidi.visual_chars(XE_SHALOM) if not ch.c.strip()] == []
+
+
+def test_the_text_pages_spaces_go_on_every_right_to_left_line_not_only_the_first():
+    # shin, qamats, the text page's space at the shin dot's origin, shin dot: one letter, not
+    # turned, on a line under another right-to-left line. The set of those spaces was reused for
+    # the first line's letters, and the second line read 'שָׁ ' (20e0e98)
+    lone = [dataclasses.replace(ch, origin=(ch.origin[0], 141.4), obj=99,
+                                box=char_box(ch.origin[0], 141.4, 1.0, 0.0, ch.advance, BODY, 1.07, -0.3))
+            for ch in LUA_SHALOM[:4]]
+    out = bidi.visual_chars(LUA_SHALOM + lone)
+    assert [ch.c for ch in out if ch.obj == 99 and not ch.c.strip()] == []
+    assert [ch.c for ch in out if not ch.c.strip()] == []
 
 
 def test_a_tanween_drawn_after_its_word_goes_on_the_letter_it_stands_on():
