@@ -504,9 +504,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   the page label, up to the body size, `frame_counter`; a footline badge is no figure for it).
   Words on different theme artwork or logo boxes are different lines (`artwork_of`); footline
   boxes beside band artwork are theme; runs of words repeated whole at one place in the header
-  or footer band, or on artwork running down a side (`side_artwork`: a \small sidebar), on half
+  or footer band, or on artwork running down a side (`side_artwork`: a \small sidebar, under a quarter of the page wide), on half
   the frames are the deck's furniture, theme whatever their size (`classify.furniture`, a \tiny
-  body), and so is one at any size drawn before each frame's words, some over it (`underlay`: a background
+  body), and so is one twice the body or larger drawn before each frame's words, some over it (`underlay`: a background
   template's watermark, a layout text under them), even where a figure holds them, unless every figure
   holding them lies in the band (a logo's words, `logo_words`); one moving at most half an
   em across slides is one layout text (`shifted_theme_texts`). A stroked border framing the page (an outline or four

@@ -172,3 +172,71 @@ def test_a_frame_title_repeated_on_every_frame_is_no_underlay() -> None:
         page.words(f"Step {n + 1} of the proof goes here in words", 30.0, 140.0, BODY, "#000000")
         pages.append(page)
     assert not any(C.furniture(doc(pages), BODY).values())
+
+
+# ---------------------------------------------------------------- guards from codereview11
+
+def pipeline(n: int, note: bool) -> tuple[Page, list[str]]:
+    """A 'Pipeline' frame of a TikZ diagram four frames repeat (three filled boxes, their labels
+    at the body size after the title); with a `note`, a red 9.96 pt 'new' printed over the
+    'Model' label. Returns the page and the label's span ids."""
+    page = Page(n)
+    page.fill((0.0, 0.0, W, H), "#ffffff")
+    for box in [(59.1, 112.0, 121.5, 140.4), (150.2, 112.0, 212.6, 140.4), (241.3, 112.0, 303.7, 140.4)]:
+        page.fill(box, "#d9d9ff")
+    page.words("Pipeline", 8.5, 20.6, 14.35, "#3333b3")
+    page.words("Input data", 66.5, 128.6, BODY, "#000000")
+    model = [s["id"] for s in page.words("Model", 167.2, 129.7, BODY, "#000000")]
+    page.words("Output", 256.1, 128.6, BODY, "#000000")
+    if note:
+        page.words("new", 190.2, 121.0, 9.96, "#ff0000")
+    return page, model
+
+
+def test_a_repeated_diagram_label_a_note_is_printed_over_is_no_underlay() -> None:
+    # (repeated, drawn before every word but the repeated title, overprinted on frame 2: as a
+    # watermark the label was baked and the diagram a picture on all four frames)
+    built = [pipeline(n, n == 1) for n in range(4)]
+    found = C.furniture(doc([p for p, _ in built]), BODY)
+    assert not any(sid in found[n] for n, (_, model) in enumerate(built) for sid in model)
+
+
+def column_frame(n: int, takeaway: str) -> tuple[Page, list[str]]:
+    """A frame over a background template's light fill of the page's left 42%, its left column's
+    bold 'Key takeaway' heading on that fill over the frame's own sentence; returns the page and
+    the heading's span ids."""
+    page = Page(n)
+    page.fill((0.0, 0.0, W, H), "#ffffff")
+    page.fill((0.0, 0.0, 152.4, H), "#e6e6ff")
+    page.words(f"Results {n + 1}", 8.5, 20.6, 14.35, "#3333b3")
+    heading = [s["id"] for s in page.words("Key takeaway", 28.4, 44.4, BODY, "#000000")]
+    page.words(takeaway, 28.4, 58.0, BODY, "#000000")
+    page.words("We measured ten runs.", 187.9, 47.4, BODY, "#000000")
+    return page, heading
+
+
+def test_a_heading_repeated_in_a_coloured_column_is_no_furniture() -> None:
+    # (the fill is 42% of the page wide: a column of the frame's, no sidebar; as furniture the
+    # heading left the body box of every slide)
+    built = [column_frame(n, t) for n, t in enumerate(["Latency drops by half.", "Memory is flat.", "Cost goes up.",
+                                                       "It depends."])]
+    found = C.furniture(doc([p for p, _ in built]), BODY)
+    assert not any(sid in found[n] for n, (_, heading) in enumerate(built) for sid in heading)
+
+
+def test_a_watermark_after_the_templates_own_label_is_layout_text() -> None:
+    # (x_CustomPanel's template prints its lab's name on a side panel before the watermark: both
+    # are repeated words the page opens on, before the frame's own)
+    pages: list[Page] = []
+    stamps: list[list[str]] = []
+    for n in range(3):
+        page = Page(n)
+        page.fill((0.0, 0.0, W, H), "#ffffff")
+        page.words("ACME Research Lab", 4.0, 140.0, 12.0, "#003366")
+        stamps.append([s["id"] for s in page.words("CONFIDENTIAL", 13.5, 149.6, 42.83, "#e6e6e6")])
+        page.words(["Quarterly numbers", "Risks", "Decisions needed"][n], 8.5, 20.5, 14.35, "#3333b3")
+        for k, item in enumerate(ITEMS[n]):
+            page.words(item, 50.2, 111.4 + 16.6 * k, BODY, "#000000")
+        pages.append(page)
+    found = C.furniture(doc(pages), BODY)
+    assert all(set(stamp) <= found[n] for n, stamp in enumerate(stamps))
