@@ -324,6 +324,23 @@ TT_COLUMNS: list[Word] = [
     ('tenant.', 294.34, 326.57, 145.71, 156.62, 154.24, 10.91, 'CMSS10'),
 ]
 
+ICON_LINES: list[Word] = [
+    ('Click', 28.35, 50.67, 98.19, 109.10, 106.72, 10.91, 'CMSS10'),
+    ('the', 54.30, 68.71, 98.19, 109.10, 106.72, 10.91, 'CMSS10'),
+    ('button', 86.95, 117.17, 98.19, 109.10, 106.72, 10.91, 'CMSS10'),
+    ('to', 120.80, 130.19, 98.19, 109.10, 106.72, 10.91, 'CMSS10'),
+    ('open', 133.84, 155.69, 98.19, 109.10, 106.72, 10.91, 'CMSS10'),
+    ('the', 159.33, 173.74, 98.19, 109.10, 106.72, 10.91, 'CMSS10'),
+    ('menu.', 177.38, 205.16, 98.19, 109.10, 106.72, 10.91, 'CMSS10'),
+    ('Click', 28.35, 50.67, 128.54, 139.45, 137.06, 10.91, 'CMSS10'),
+    ('the', 54.30, 68.71, 128.54, 139.45, 137.06, 10.91, 'CMSS10'),
+    ('button', 91.31, 121.53, 128.54, 139.45, 137.06, 10.91, 'CMSS10'),
+    ('to', 125.16, 134.56, 128.54, 139.45, 137.06, 10.91, 'CMSS10'),
+    ('open', 138.20, 160.05, 128.54, 139.45, 137.06, 10.91, 'CMSS10'),
+    ('the', 163.70, 178.11, 128.54, 139.45, 137.06, 10.91, 'CMSS10'),
+    ('menu.', 181.74, 209.53, 128.54, 139.45, 137.06, 10.91, 'CMSS10'),
+]
+
 def test_abutting_prose_columns_are_two_paragraphs() -> None:
     spans = words(HALF_COLUMNS)
     slide = classify_page(page(spans), 10.91)
@@ -412,3 +429,11 @@ def test_a_gap_the_block_covers_has_no_channel() -> None:
     assert LinesMixin.channel(spans, 90.0, 140.0) is None
     assert LinesMixin.channel(spans, 90.0, 160.0) == 155.0
     assert LinesMixin.channel(spans[:1], 90.0, 110.0) == 102.5
+
+
+def test_a_gap_a_bigskip_away_is_no_evidence_of_a_gutter() -> None:
+    """'Click the \\includegraphics[height=1em]{..} button to open the menu.' and, a \\bigskip
+    under it, the same with a 1.4 em icon: the lower line's 2.07 em gap at the same place is
+    another paragraph's, no column beside the upper one's 1.67 em (hunt figures-3)."""
+    found = lines(ICON_LINES)
+    assert ["Click", "the", "button", "to", "open", "the", "menu."] in found, found

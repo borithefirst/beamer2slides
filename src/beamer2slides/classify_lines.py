@@ -734,9 +734,11 @@ class LinesMixin(GraphicsMixin):
         # middle has none, whatever its words either side leave. A prose line a \bigskip above
         # 'Builds marked [icon] are', its 'holds' over the icon's 1.87 em gap, had a 2.8 em 'gap'
         # from 'toolbar' to 'every', the words wholly either side, and the line split at its
-        # picture (hunt figures-3).
+        # picture (hunt figures-3). And only a row of this one's block: a paragraph a \bigskip
+        # away is no column beside this one: of two lines 'Click the [icon] button to open the
+        # menu.', the lower one's 2.07 em gap made the upper one's 1.67 em a gutter (figures-3).
         crossing = [s for s in band if s.rect.x0 < mid < s.rect.x1]
-        others = [s for s in band if not (same_line(s, left) or same_line(s, right))
+        others = [s for s in block if not (same_line(s, left) or same_line(s, right))
                   and not any(same_line(c, s) for c in crossing)]
         if right.rect.x0 - left.rect.x1 > 0.8 * size and len(left.text.strip()) >= 6:
             # Another row's own gap across the middle, as wide: this row's words are no evidence,

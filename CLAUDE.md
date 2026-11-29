@@ -137,7 +137,7 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   Side-by-side text is split only with evidence (`gutter`: `GUTTER_PROSE_EM` plus an edge aligned
   on another line; `column_edge`; asked from `GUTTER_ASK_EM` between prose words, abutting
   [onlytextwidth] columns, and under a shrunk word space, `GUTTER_KERN_EM`-`GUTTER_SHRUNK_EM`;
-  a row with a word across the gap's middle is no evidence; a gap whose middle the block covers
+  a row with a word across the gap's middle, or of another block, is no evidence; a gap whose middle the block covers
   is judged at its free `channel`; two words with a third between join only through it, `build_lines`'
   `between`; a label starts its line past 2 em or a gutter; aligned code comments are no column,
   `comment_column`); rows of words of different sizes printed over each other are
