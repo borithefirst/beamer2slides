@@ -10,10 +10,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
 
+import numpy as np
+
 from . import bidi, type3
 from .cjk_glue import CJK_GLUE, boundary, chinese_or_japanese, in_glue
 from .fonts import font_info
-from .pdf import NO_OBJECT, OBJ_IMAGE, Char, Document, Page, PdfDocument, char_box
+from .pdf import NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Char, Document, Page, PdfDocument, PdfError, char_box
 from .pdf.api import Drawing, Link, fill_drawing, font_metrics, stretch_across
 from .raw_types import (
     DrawingType, PathItem, RawColor, RawDoc, RawDrawing, RawImage, RawLink, RawMark, RawPage, RawSpan,
@@ -714,6 +716,61 @@ def _ligature_overhang(page: Page, chars: list[Char]) -> list[Char]:
     return out
 
 
+# xeCJK and luatexja set a full-width closing or stop mark (）」。，) that ends a box or a line
+# without its blank half - xeCJK at its ink - but PDFium gives it its font's whole em: the head
+# '延迟（毫秒）' of a right-aligned column ended 7.7 pt past the column's ink edge, 4.3 pt short
+# of the next cell, whose words joined it (ML m_tab_cjk.pdf: the table a picture), and a centred
+# line ending in 。 measured 3.5 pt off its middle. Such a mark that no glyph of its line follows
+# within a word gap (WORD_GAP) ends at its ink: its em box drawn with the page's paths, images and
+# shadings switched off (a cell's fill, a column rule), its last inked column. Inside a line the
+# mark keeps its advance: CJK-Latin glue (0.08-0.21 em, `cjk_glue`) is read from it.
+CLOSING_INK_ZOOM = 8.0     # px/pt: the ink's end to 0.125 pt
+CLOSING_INK_ALPHA = 64     # of 255: a pixel this covered is ink (antialiasing's fringe is not)
+
+
+def closing_mark(c: str) -> bool:
+    """A full-width closing or stop mark: ）」』】。，、：；！？ (closing, final or other punctuation
+    of East Asian width F or W)."""
+    return len(c) == 1 and unicodedata.category(c) in ("Pe", "Pf", "Po") and unicodedata.east_asian_width(c) in "FW"
+
+
+def _closing_ink(page: Page, chars: list[Char]) -> list[Char]:
+    """The characters with each full-width closing mark that ends its line or box as wide as its
+    ink (see CLOSING_INK_ZOOM); a page the backend cannot draw keeps its advances."""
+    todo: list[int] = []
+    for k, ch in enumerate(chars):
+        if ch.synthetic or ch.dir != (1.0, 0.0) or not closing_mark(ch.c) or ch.size <= 0:
+            continue
+        reach = ch.advance + WORD_GAP * ch.size
+        if not any(0 < o.origin[0] - ch.origin[0] <= reach and abs(o.origin[1] - ch.origin[1]) < 0.5 * ch.size
+                   for o in chars if o is not ch and not o.synthetic):
+            todo.append(k)
+    if not todo:
+        return chars
+    off = [o.id for o in page.objects() if o.type in (OBJ_PATH, OBJ_IMAGE, OBJ_SHADING)]
+    out = list(chars)
+    if off:
+        page.set_active(off, False)
+    try:
+        for k in todo:
+            ch = chars[k]
+            img = page.render(CLOSING_INK_ZOOM, clip=ch.box, transparent=True)
+            inked = np.flatnonzero((img[..., 3] >= CLOSING_INK_ALPHA).any(axis=0))
+            if not len(inked):
+                continue
+            left = math.floor(ch.box[0] * CLOSING_INK_ZOOM + 0.001) / CLOSING_INK_ZOOM   # (`pixel_bounds`)
+            width = left + (int(inked[-1]) + 1) / CLOSING_INK_ZOOM - ch.origin[0]
+            if 0 < width < ch.advance - 0.05 * ch.size:
+                out[k] = dataclasses.replace(ch, advance=width, exact_advance=False, box=char_box(
+                    ch.origin[0], ch.origin[1], 1.0, 0.0, width, ch.size, ch.ascent, ch.descent))
+    except PdfError:
+        return chars
+    finally:
+        if off:
+            page.set_active(off, True)
+    return out
+
+
 # TeX's italic correction: in math every letter's box is widened by its font's italic correction
 # (TFM), a kern the PDF does not draw, so the pen gap after an italic letter is that correction
 # plus whatever space TeX set (in text, \/ and \emph/\textit's automatic one before ')' or ';').
@@ -1114,6 +1171,8 @@ def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
              if not (ch.box[2] <= x0 or ch.box[0] >= x1 or ch.box[3] <= y0 or ch.box[1] >= y1)
              and visibility.hidden(ch) == hidden]
     shown = _italic_corrections(_ligature_overhang(page, _accent_overhang(page, shown)))
+    if not hidden:
+        shown = _closing_ink(page, shown)
     tracks: dict[int, float] = {}
     tracked, narrow, tight = tracked_gaps(shown, tracks), narrow_spaces(shown), tight_tracking(shown)
     grid = column_grid(shown)

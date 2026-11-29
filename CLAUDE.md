@@ -173,7 +173,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   (`line_starts`: the whole first span, a space only where the page leaves one, a line opening on
   a hole at that hole) so emit measures a paragraph without TeX widths; CJK breaks anywhere and joins with no space (`classify.cjk`), but luatexja's xkanjiskip
   between CJK and Latin (0.08-0.21 em) is a U+2006 in the Latin run (`cjk_glue.py`; inverse drops
-  it, TeX sets it again). Font names
+  it, TeX sets it again); a full-width closing mark ending its line or cell ends at its ink (`extract._closing_ink`:
+  xeCJK drops its blank half). Font names
   map through family tables (`fonts.font_info`: `SANS_FAMILIES`, `TEX_TT_RE`, `LIBERTINE_RE`;
   0.6 em monos -> Roboto Mono; CJK faces -> Noto Sans/Serif JP/SC/TC/KR, `fonts.cjk_font`; a CM sans
   cut of 6 pt or less is written at weight 600 (`FontMapper.optical_weight`), drawn Regular: Lato

@@ -7,13 +7,14 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import NoReturn
 
+import numpy as np
 import pytest
 
 from beamer2slides import extract
 from beamer2slides.arrays import Pixels
 from beamer2slides.extract import readable
 from beamer2slides.pdf import Char, Document, char_box
-from beamer2slides.pdf.api import Box, Drawing, EmbeddedImage, ImageInfo, Link, PageObject
+from beamer2slides.pdf.api import Box, Drawing, EmbeddedImage, ImageInfo, Link, PageObject, pixel_bounds
 from beamer2slides.raw_types import RawSpan
 
 BOLD = "LMSans10-Bold"
@@ -89,8 +90,10 @@ class Page:
         unasked("links")
 
     def render(self, zoom: float, clip: Box | None, transparent: bool) -> Pixels:
-        # (the defaults are `PdfPage.render`'s: the Protocol dictates them)
-        unasked("a render")
+        """Nothing inked: the characters are numbers, no glyphs (extract measures the ink of a
+        full-width closing mark ending its line, `_closing_ink`)."""
+        _, _, w, h = pixel_bounds(zoom, clip or self.rect)
+        return np.zeros((h, w, 4 if transparent else 3), dtype=np.uint8)
 
 
 class Shown:
