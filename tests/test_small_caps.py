@@ -32,7 +32,7 @@ class Fonts(Page):
 
     @override
     def glyph_widths(self, requests: Sequence[tuple[int, str, float]]) -> list[float | None]:
-        return [self.defaults.get((font_id, c)) for font_id, c, _ in requests]
+        return [w * size / SIZE if (w := self.defaults.get((font_id, c))) else None for font_id, c, size in requests]
 
 
 def plain(c: str) -> float:
@@ -184,3 +184,90 @@ def test_a_word_with_no_say_goes_with_the_words_around_it() -> None:
     words = [small_caps("Rise", 0, widths=sc, rise=LOWER), regular("a", 0), regular("rose.", 0)]
     chars = line(words, "TeXGyrePagella-Regular")
     assert read(chars, defaults_of(chars)) == [("Rise", True), ("a rose.", False)]
+
+
+def measured(text: str, tops: Mapping[str, float], font_id: int) -> list[Glyph]:
+    """A word whose letters stand at `tops` (em; any other letter at x-height LOWER)."""
+    return [(c, plain(c), tops.get(c, LOWER), font_id) for c in text]
+
+
+# Gentium Plus under xelatex (review codereview8 t/sc/gx): capitals 0.62-0.65 em, at 0.81-0.85 of
+# its ascenders (0.768), x-height 0.476; its small capitals 0.515-0.54, mapped to capitals
+GENTIUM = {**{c: 0.624 for c in "EHINT"}, **{c: 0.639 for c in "BCOPRS"}, "A": 0.653,
+           **{c: 0.768 for c in "bdhkl"}, **{c: 0.476 for c in "acemnorsuvwxz"}, "i": 0.62, "t": 0.58}
+GENTIUM_SC = {"M": 0.515, "L": 0.515, "A": 0.54, "P": 0.528, "S": 0.528}
+
+
+def gentium_sc(word: str) -> list[Glyph]:
+    return [(word[0], plain(word[0]), GENTIUM[word[0]], 0)] + [(c, plain(c) * 0.8, GENTIUM_SC[c], 0)
+                                                              for c in word[1:]]
+
+
+def test_capitals_short_beside_their_ascenders_stay_capitals() -> None:
+    # every capital on a line with an ascender stood under 0.84 of the tallest letter, b: 'NASA',
+    # 'HTTP' and 'I/O' became small caps and were written 'nAsA', 'http', 'i/o' (the pointed A
+    # cleared the bar)
+    words = [measured(w, GENTIUM, 0) for w in ("The", "rover", "of", "NASA", "drives", "over", "HTTP", "links",
+                                               "and", "the", "I/O", "bus.")]
+    chars = line(words, "GentiumPlus")
+    assert read(chars, defaults_of(chars)) == [("The rover of NASA drives over HTTP links and the I/O bus.", False)]
+    # its own small capitals are still told from them
+    words = [measured("Real", GENTIUM, 0), gentium_sc("SMALL"), gentium_sc("CAPS"), measured("beside", GENTIUM, 0)]
+    chars = line(words, "GentiumPlus")
+    assert read(chars, defaults_of(chars)) == [("Real", False), ("Small Caps", True), ("beside", False)]
+
+
+def test_a_swash_capital_is_no_measure_of_the_others() -> None:
+    # Playfair Display Bold Italic (codereview8 q_playfair): its T stands 0.858 em, the other
+    # capitals 0.71-0.75; measured against the T they were small capitals, 'NaSa hTTp'
+    playfair = {"A": 0.713, "B": 0.708, "H": 0.708, "N": 0.754, "P": 0.708, "S": 0.722, "T": 0.858,
+                **{c: 0.795 for c in "dhkl"}, "o": 0.531, "e": 0.531, "s": 0.531}
+    words = [measured(w, playfair, 0) for w in ("NASA", "HTTP", "Black", "holes")]
+    chars = line(words, "PlyfrDisplay-BoldItalic")
+    assert read(chars, defaults_of(chars)) == [("NASA HTTP Black holes", False)]
+
+
+def test_small_capitals_in_a_text_object_of_their_own_are_measured_by_the_page() -> None:
+    # lualatex, Roboto: {\addfontfeatures{Letters=SmallCaps}Real small} is a text object of its
+    # own holding only its R and small capitals (0.577 em; Roboto's capitals 0.72): measured by
+    # that object's own letters, none was small (lualatex gives them as capitals)
+    words = [measured("REAL", {"R": TALL, "E": SMALL, "A": SMALL, "L": SMALL}, 0),
+             measured("SMALL", {c: SMALL for c in "SMAL"}, 0), regular("and", 0), regular("TeX", 0),
+             regular("here.", 0)]
+    chars = line(words, "Roboto-Regular")
+    for ch in chars[:9]:
+        ch.obj = 2
+    assert read(chars, defaults_of(chars)) == [("Real small", True), ("and TeX here.", False)]
+
+
+def test_capitals_drawn_lower_than_wide_are_no_small_caps() -> None:
+    # \scalebox{1}[0.6]{NASA HTTP}: its capitals stand 0.775 of their height in ems of the size
+    # drawn (0.6 / sqrt 0.6), as low as small capitals, and each advances 1.29 times its width at
+    # that size: text scaled across, its glyphs the font's own
+    squash = 0.6 ** 0.5
+    low = line([regular("NASA", 0), regular("HTTP", 0)], "TeXGyreTermes-Regular")
+    for ch in low:
+        rise = (ch.origin[1] - ch.ink[1]) * 0.6
+        ch.size, ch.origin = SIZE * squash, (ch.origin[0], BASELINE + 30.0)
+        ch.ink = (ch.ink[0], ch.origin[1] - rise, ch.ink[2], ch.origin[1])
+        ch.box = char_box(ch.origin[0], ch.origin[1], 1.0, 0.0, ch.advance, ch.size, 0.9, -0.25)
+    chars = line([regular("Plain", 0), regular("Words", 0), regular("Of", 0), regular("Theirs", 0)],
+                 "TeXGyreTermes-Regular") + low
+    assert read(chars, defaults_of(chars)) == [("Plain Words Of Theirs", False), ("NASA", False), ("HTTP", False)]
+
+
+def test_capitals_are_measured_by_capitals_and_by_the_x_height() -> None:
+    # either measure alone lets capitals through somewhere: a face whose capitals stand near its
+    # x-height (1.2x) and at 0.8 of its ascenders is told by the capitals alone ...
+    near = {**{c: 0.6 for c in "NASHTP"}, **{c: 0.75 for c in "bdhkl"}, **{c: 0.5 for c in "aeos"}}
+    chars = line([measured(w, near, 0) for w in ("NASA", "HTTP", "Black", "holes")], "Near-Regular")
+    assert read(chars, defaults_of(chars)) == [("NASA HTTP Black holes", False)]
+    # ... and one with two swash capitals over the rest (0.86 em, the rest 0.71) by the x-height
+    swash = {**{c: 0.708 for c in "ASHP"}, "N": 0.858, "T": 0.858, **{c: 0.795 for c in "dhkl"},
+             **{c: 0.531 for c in "aeos"}}
+    chars = line([measured(w, swash, 0) for w in ("NASA", "HTTP", "Black", "holes")], "Swash-Italic")
+    assert read(chars, defaults_of(chars)) == [("NASA HTTP Black holes", False)]
+    # one swash capital in a face of a high x-height (1.26x under its capitals): not their measure
+    one = {**{c: 0.708 for c in "NASHP"}, "T": 0.858, **{c: 0.795 for c in "dhkl"}, **{c: 0.56 for c in "aeos"}}
+    chars = line([measured(w, one, 0) for w in ("NASA", "HTTP", "Black", "holes")], "Swash-Italic")
+    assert read(chars, defaults_of(chars)) == [("NASA HTTP Black holes", False)]

@@ -1370,26 +1370,43 @@ def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
 SMALL_CAPS_WIDTH = 0.03  # relative advance difference that marks an alternate glyph
 SAME_WIDTH = 0.001  # a lowercase letter within this of its default glyph's advance is that glyph
 SCALED_SPREAD = 0.01  # letters whose advances all differ from the font's by one factor, within this
-# A capital or an ascender (b d h k l) inked lower than this share of the tallest of them in its
-# font is a small capital: over 16 text faces (TeX Gyre, newtx/px, Roboto, Fira, Source Sans,
-# Libertine, Charter, XCharter, Latin Modern; pdflatex, xelatex, lualatex) small capitals end at
-# 0.62-0.77 of the tallest, capitals at 0.91-1 (Charter's and Fira's ascenders rise past them).
-SMALL_CAP_TOP = 0.84
-TALL_LETTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZbdhkl")
+# A small capital stands low among the capitals and near the x-height: a capital inked lower than
+# SMALL_CAP_TOP of its font's capitals on the page (the second-tallest letter of them: a swash
+# capital stands alone, Playfair Display Bold Italic's T 0.86 em over its 0.71) and under
+# SMALL_CAP_X of its x-height (the median of its x-height letters) is one, and so is an ascender
+# (b d h k l) so low among the ascenders and capitals. Small capitals measured 0.70-0.85 of the
+# capitals (Gentium's pointed A the highest) and 0.96-1.28 of the x-height (Cormorant Garamond's
+# tiny x the highest) over 22 faces (TeX Gyre, newtx/px, Roboto, Fira, Source Sans, Libertine,
+# Charter, Latin Modern, Gentium, Cormorant, Crimson Pro, Playfair; pdflatex, xelatex, lualatex);
+# capitals 0.93-1 of the capitals, 1.31-1.42 of the x-height. A capital is never measured against
+# an ascender: Gentium's capitals stand at 0.81 of its b, and 'NASA', 'HTTP' and 'I/O' became
+# small caps, 'nAsA'. The measures are the font's over the page, not a text object's: lualatex
+# sets \addfontfeatures{Letters=SmallCaps}{Real small caps} as an object of its own, all small
+# capitals but its R. (Text stretched taller than wide is no small caps by its advances: `scaled`.)
+SMALL_CAP_TOP = 0.88
+SMALL_CAP_X = 1.3
+CAPITALS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 ASCENDERS = frozenset("bdhkl")
+TALL_LETTERS = CAPITALS | ASCENDERS
+X_HEIGHT = frozenset("acemnorsuvwxz")
+# A glyph inked further left of its origin than this (em) has a loose box wider than its advance;
+# the backends' glyph boxes differ by up to 1.3 font units (0.014 pt at 10.9 pt, pure's Type 1
+# outline bounds against FreeType's), well under it.
+INK_LEFT = 0.005
 
 
 @dataclass(frozen=True, kw_only=True)
 class CapHeights:
-    """How tall a page's fonts draw their capitals and ascenders (`TALL_LETTERS`), in ems of each
-    glyph's size: per font name and text object (a figure stretched taller than wide draws all of
-    its letters lower), and per font name over the page for a text object with none. `regular`:
-    per font name, the font objects that drew an ascender at full height. pdfTeX embeds a font's
-    small-caps encoding as a second font object of the same name (newtx's TeXGyreTermesX-Regular
-    as fonts 0 and 1), whose default glyph for 'o' is the small capital itself (6.01 pt, the
-    lowercase 5.46): a letter of it is judged against a regular object's default."""
-    in_object: dict[tuple[str, int], float]
-    in_font: dict[str, float]
+    """How tall a page's fonts draw their letters, per font name, in ems of each glyph's size:
+    `capitals` the second-tallest capital letter, `tall` the same over capitals and ascenders,
+    `x_height` the median top of the x-height letters. `regular`: per font name, the font objects
+    that drew an ascender at full height. pdfTeX embeds a font's small-caps encoding as a second
+    font object of the same name (newtx's TeXGyreTermesX-Regular as fonts 0 and 1), whose default
+    glyph for 'o' is the small capital itself (6.01 pt, the lowercase 5.46): a letter of it is
+    judged against a regular object's default."""
+    capitals: dict[str, float]
+    tall: dict[str, float]
+    x_height: dict[str, float]
     regular: dict[str, list[int]]
 
 
@@ -1405,40 +1422,54 @@ def _ink_top(ch: Char) -> float:
     return (ch.origin[1] - ch.ink[1]) / ch.size
 
 
+def _second_tallest(tops: dict[str, dict[str, float]]) -> dict[str, float]:
+    """Per font, the top of its second-tallest letter (a font with one letter left out)."""
+    return {font: sorted(letters.values())[-2] for font, letters in tops.items() if len(letters) >= 2}
+
+
 def cap_heights(chars: Sequence[Char]) -> CapHeights:
     """The page's `CapHeights`, from all of its characters."""
-    in_object: dict[tuple[str, int], float] = {}
-    in_font: dict[str, float] = {}
+    capitals: dict[str, dict[str, float]] = {}
+    tall: dict[str, dict[str, float]] = {}
+    xs: dict[str, list[float]] = {}
     for ch in chars:
-        if _upright(ch) and ch.c in TALL_LETTERS:
-            top = _ink_top(ch)
-            in_object[(ch.font, ch.obj)] = max(in_object.get((ch.font, ch.obj), 0.0), top)
-            in_font[ch.font] = max(in_font.get(ch.font, 0.0), top)
-    tops = CapHeights(in_object=in_object, in_font=in_font, regular={})
+        if not _upright(ch):
+            continue
+        top = _ink_top(ch)
+        for tops, letters in ((capitals, CAPITALS), (tall, TALL_LETTERS)):
+            if ch.c in letters:
+                mine = tops.setdefault(ch.font, {})
+                mine[ch.c] = max(mine.get(ch.c, 0.0), top)
+        if ch.c in X_HEIGHT:
+            xs.setdefault(ch.font, []).append(top)
+    heights = CapHeights(capitals=_second_tallest(capitals), tall=_second_tallest(tall),
+                         x_height={font: statistics.median(tops) for font, tops in xs.items()}, regular={})
     regular: dict[str, list[int]] = {}
     for ch in chars:
-        if ch.c in ASCENDERS and _small_cap(tops, ch) is False and ch.font_id not in regular.get(ch.font, []):
+        if ch.c in ASCENDERS and _small_cap(heights, ch) is False and ch.font_id not in regular.get(ch.font, []):
             regular.setdefault(ch.font, []).append(ch.font_id)
-    return CapHeights(in_object=in_object, in_font=in_font, regular=regular)
+    return dataclasses.replace(heights, regular=regular)
 
 
 def _small_cap(heights: CapHeights, ch: Char) -> bool | None:
-    """Whether a capital or an ascender is drawn as a small capital (`SMALL_CAP_TOP`); None for
-    another letter, or one with nothing to measure it against."""
+    """Whether a capital or an ascender is drawn as a small capital (`SMALL_CAP_TOP`,
+    `SMALL_CAP_X`); None for another letter, or one with nothing to measure it against."""
     if not _upright(ch) or ch.c not in TALL_LETTERS:
         return None
-    tallest = heights.in_object.get((ch.font, ch.obj)) or heights.in_font.get(ch.font)
-    if not tallest:
+    tallest = (heights.capitals if ch.c in CAPITALS else heights.tall).get(ch.font)
+    x_height = heights.x_height.get(ch.font)
+    if not tallest or not x_height:
         return None
-    return _ink_top(ch) < SMALL_CAP_TOP * tallest
+    top = _ink_top(ch)
+    return top < SMALL_CAP_TOP * tallest and top < SMALL_CAP_X * x_height
 
 
 def _measured(ch: Char) -> bool:
-    """A lowercase letter whose advance is its glyph's (`Char.exact_advance`): not a ligature
-    (one glyph for 'ﬀ', its default another's), and no ink left of its origin, which PDFium's
-    loose box takes in: lualatex's j after f in TeX Gyre Pagella came out 2.98 pt for 2.55."""
-    return _upright(ch) and ch.c.islower() and ch.exact_advance and unicodedata.normalize("NFKC", ch.c) == ch.c \
-        and ch.ink[0] >= ch.origin[0] - 0.01
+    """A letter whose advance is its glyph's (`Char.exact_advance`): not a ligature (one glyph
+    for 'ﬀ', its default another's), and no ink left of its origin, which PDFium's loose box
+    takes in: lualatex's j after f in TeX Gyre Pagella came out 2.98 pt for 2.55."""
+    return _upright(ch) and ch.c.isalpha() and ch.exact_advance and unicodedata.normalize("NFKC", ch.c) == ch.c \
+        and ch.ink[0] >= ch.origin[0] - INK_LEFT * ch.size
 
 
 def _default_font(heights: CapHeights, ch: Char) -> int:
@@ -1505,12 +1536,14 @@ def small_caps_spans(page: Page, runs: Sequence[PageSpan], heights: CapHeights,
         if small is not None:
             return 1 if small else -1 if ch.c in ASCENDERS else 0
         default = widths.get(id(ch))
-        if not default:
+        if not default or not ch.c.islower():
             return 0
         off = abs(ch.advance - default) / max(default, 0.01)
         return 1 if off > SMALL_CAPS_WIDTH else -1 if off <= SAME_WIDTH else 0
 
     def scaled(s: PageSpan) -> bool:
+        """Every letter off its default advance by one factor (capitals too: \\scalebox{1}[0.6]
+        draws NASA's capitals as low as small capitals, each 1.29 times its width at the size)."""
         ratios = [ch.advance / max(default, 0.01) for ch in s.chars if (default := widths.get(id(ch)))]
         return len(ratios) >= 2 and max(ratios) <= (1 + SCALED_SPREAD) * min(ratios) \
             and abs(ratios[0] - 1) > SAME_WIDTH

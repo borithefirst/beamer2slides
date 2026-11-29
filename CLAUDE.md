@@ -84,7 +84,8 @@ decorations) is a picture, or baked into a per-slide background picture.
   spaces are far narrower than CM's): Slides advances against Computer Modern's
   (`calibration/cm_advances.json` from `tools/cm_advances.py`, `FontMapper.shape_ratio`; numbers
   too). Small caps are a deliberate compromise at 1.13x (`SMALL_CAPS_WIDTH`); a face's own
-  (smcp, a pdfTeX sc encoding) are found word by word, by ink height (`Char.ink`) and advance
+  (smcp, a pdfTeX sc encoding) are found word by word, by ink height (`Char.ink`: a capital
+  against the font's capitals and x-height, never its ascenders - Gentium's NASA) and advance
   against a regular font object's (`extract.small_caps_spans`), a capital-mapped one lowercased. TeX text faces
   other than CM (Libertine, Bera, DejaVu, Palatino...) are sized by their own TFM advances
   (`calibration/text_advances.json` from `tools/text_font_advances.py`, `fonts.metrics_family`,
