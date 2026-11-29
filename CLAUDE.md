@@ -226,7 +226,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   0.8 em outside a panel is no line of a word on it, whatever their colour, `outside_panel`: an
   Arabic item beside a block); rows of words of different sizes printed over each other are
   separate lines (`overprinted_rows`), words of two orientations never one row (a turned
-  watermark's letter was a body word's script, `build_lines`) but a turned word between a row's
+  watermark's letter was a body word's script, `build_lines`), nor a script and a word the page
+  drew lines apart (`drawn_apart`: a \LARGE watermark's) but a turned word between a row's
   words, levelled into it as a hole (`turned_between`, `level_turned_words`), and smaller words at the page foot well under or printed
   over a box join no box (`joins_box`, `printed_over`); a lone line starting where its neighbours
   (a bulleted one's: its siblings anywhere; a bulleted line by a list's lines, never page-centred,
@@ -532,7 +533,7 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   boxes beside band artwork are theme; runs of words repeated whole at one place in the header
   or footer band, or on artwork running down a side (`side_artwork`: a \small sidebar, under a quarter of the page wide; there only runs on every page in one colour, its changing section list staying words), on half
   the frames are the deck's furniture, theme whatever their size (`classify.furniture`, a \tiny
-  body), and so is one twice the body or larger drawn before each frame's words, some over it (`underlay`: a background
+  body), and so is one twice the body or larger, or larger and `faint` (under 2:1 to its ground), drawn before each frame's words, some over it (`underlay`: a background
   template's watermark, a layout text under them), even where a figure holds them, unless every figure
   holding them lies in the band (a logo's words, `logo_words`); one moving at most half an
   em across slides is one layout text (`shifted_theme_texts`). A stroked border framing the page (an outline or four

@@ -355,6 +355,21 @@ class LinesMixin(GraphicsMixin):
                        and on_row(c, a) and on_row(c, b)
                        and (reaches(c, right) or not reaches(c, left) or code and c.info.family != "mono")
                        for k, c in enumerate(spans))
+        drawn = {s["id"]: k for k, s in enumerate(self.raw["spans"])}  # content order
+
+        def drawn_apart(small: Span, large: Span) -> bool:
+            """Two words, neither math, that the page draws with a word of another line between
+            them (none math either): no script and its nucleus, which TeX ships one after the
+            other. A background template's \\LARGE watermark (17.2 pt, drawn first) touched the
+            last word of a paragraph 5.7 pt above its baseline, and 'production.' was a
+            superscript of 'CONFIDENTIAL DRAFT' (codereview12). A formula's own pieces are left
+            alone: a display's limits are drawn between its operator and its scripts."""
+            if not (overprint_word(small) and overprint_word(large)) or small.id not in drawn or large.id not in drawn:
+                return False
+            lo, hi = sorted((drawn[small.id], drawn[large.id]))
+            return any(lo < drawn.get(c.id, lo) < hi and overprint_word(c)
+                       and min(abs(c.baseline - small.baseline), abs(c.baseline - large.baseline)) > large.size
+                       for c in spans)
         # a pair with a math-extension glyph is held back and joined last (`join_hanging`)
         hanging = [extension_font(s.font) for s in spans]
         level = [s for s in spans if s.horizontal and s.text.strip()]
@@ -400,6 +415,9 @@ class LinesMixin(GraphicsMixin):
                     # from, and a limit under a display operator or a wavy underline is the
                     # formula's or the words' (their own holes and pictures)
                     same_row = False
+                if same_row and small.size <= 0.85 * large.size and abs(small.baseline - large.baseline) > 0.1 * large.size \
+                        and drawn_apart(small, large):
+                    same_row = False  # (no script of a word the page drew lines away)
                 gap = max(0.0, b.rect.x0 - a.rect.x1, a.rect.x0 - b.rect.x1)
                 # (text colour changes with the panel; a dark number on a light box across the
                 # edge still belongs to its line; so does a piece running over its panel's edge

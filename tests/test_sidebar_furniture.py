@@ -184,18 +184,18 @@ def test_a_frame_title_repeated_on_every_frame_is_no_underlay() -> None:
 
 # ---------------------------------------------------------------- guards from codereview11
 
-def pipeline(n: int, note: bool) -> tuple[Page, list[str]]:
+def pipeline(n: int, note: bool, label: str) -> tuple[Page, list[str]]:
     """A 'Pipeline' frame of a TikZ diagram four frames repeat (three filled boxes, their labels
-    at the body size after the title); with a `note`, a red 9.96 pt 'new' printed over the
-    'Model' label. Returns the page and the label's span ids."""
+    at the body size after the title, in colour `label`); with a `note`, a red 9.96 pt 'new'
+    printed over the 'Model' label. Returns the page and the label's span ids."""
     page = Page(n)
     page.fill((0.0, 0.0, W, H), "#ffffff")
     for box in [(59.1, 112.0, 121.5, 140.4), (150.2, 112.0, 212.6, 140.4), (241.3, 112.0, 303.7, 140.4)]:
         page.fill(box, "#d9d9ff")
     page.words("Pipeline", 8.5, 20.6, 14.35, "#3333b3")
-    page.words("Input data", 66.5, 128.6, BODY, "#000000")
-    model = [s["id"] for s in page.words("Model", 167.2, 129.7, BODY, "#000000")]
-    page.words("Output", 256.1, 128.6, BODY, "#000000")
+    page.words("Input data", 66.5, 128.6, BODY, label)
+    model = [s["id"] for s in page.words("Model", 167.2, 129.7, BODY, label)]
+    page.words("Output", 256.1, 128.6, BODY, label)
     if note:
         page.words("new", 190.2, 121.0, 9.96, "#ff0000")
     return page, model
@@ -204,9 +204,11 @@ def pipeline(n: int, note: bool) -> tuple[Page, list[str]]:
 def test_a_repeated_diagram_label_a_note_is_printed_over_is_no_underlay() -> None:
     # (repeated, drawn before every word but the repeated title, overprinted on frame 2: as a
     # watermark the label was baked and the diagram a picture on all four frames)
-    built = [pipeline(n, n == 1) for n in range(4)]
-    found = C.furniture(doc([p for p, _ in built]), BODY)
-    assert not any(sid in found[n] for n, (_, model) in enumerate(built) for sid in model)
+    # (and in a light grey too: a faint run is an underlay only when set larger than the body)
+    for label in ["#000000", "#e0e0e0"]:
+        built = [pipeline(n, n == 1, label) for n in range(4)]
+        found = C.furniture(doc([p for p, _ in built]), BODY)
+        assert not any(sid in found[n] for n, (_, model) in enumerate(built) for sid in model), label
 
 
 def column_frame(n: int, takeaway: str) -> tuple[Page, list[str]]:
@@ -248,3 +250,68 @@ def test_a_watermark_after_the_templates_own_label_is_layout_text() -> None:
         pages.append(page)
     found = C.furniture(doc(pages), BODY)
     assert all(set(stamp) <= found[n] for n, stamp in enumerate(stamps))
+
+
+# ---------------------------------------------------------------- guards from codereview12
+WM_ITEMS = [["Latency matters for all users", "Clouds are far away from them", "Edge nodes are close"],
+            ["We fit a queueing model to the traces from all users of the service."],
+            ["Latency halves on every workload we tried in the lab and in", "production."],
+            ["Place the work near the data, not the data near the work."]]
+WM_SIZE = 17.21  # \LARGE over a 10.91 pt body: 1.58x
+WM_X = 28.35 + len("production.") * CHAR * BODY + 0.1  # where 'production.' ends, on the frame 'Results'
+
+
+def draft_frame(n: int, color: str) -> tuple[Page, list[str]]:
+    """codereview12's wm.tex: a background template draws a \\LARGE bold 'CONFIDENTIAL DRAFT' in
+    `color` at the page's centre (17.21 pt, baseline 142.04), first; then the frame's title and
+    lines. On frame 0 the second item runs across it; on frame 2 the paragraph's last line,
+    'production.', ends where it starts, 5.7 pt over its baseline. Returns the page and the
+    watermark's span ids."""
+    page = Page(n)
+    stamp = [s["id"] for s in page.words("CONFIDENTIAL DRAFT", WM_X, 142.04, WM_SIZE, color)]
+    page.words(["Motivation", "Method", "Results", "Summary"][n], 8.5, 21.6, 14.35, "#3333b3")
+    for k, line in enumerate(WM_ITEMS[n]):
+        page.words(line, 50.16 if n == 0 else 28.35, (115.3 if n == 0 else 122.79) + (16.54 if n == 0 else 13.54) * k,
+                   BODY, "#000000")
+    return page, stamp
+
+
+def test_a_light_watermark_at_large_under_every_frame_is_layout_text() -> None:
+    # (at black!12, 1.32 to the white page: under UNDERLAY_SIZE it was a body box on every slide,
+    # and 'production.' a superscript of it)
+    built = [draft_frame(n, "#e0e0e0") for n in range(4)]
+    found = C.furniture(doc([p for p, _ in built]), BODY)
+    assert all(set(stamp) <= found[n] for n, (_, stamp) in enumerate(built))
+    d = deck_json(C.classify(doc([p for p, _ in built])))
+    assert "CONFIDENTIAL DRAFT" in layout_words(d)
+    assert [words_of(e) for e in texts(d, 2)] == [
+        "Results", "Latency halves on every workload we tried in the lab and in production."]
+
+
+def test_a_dark_run_at_large_a_word_is_printed_over_is_no_underlay() -> None:
+    # (black!50, 3.9 to the page: readable, so only twice the body would make it one)
+    built = [draft_frame(n, "#808080") for n in range(4)]
+    found = C.furniture(doc([p for p, _ in built]), BODY)
+    assert not any(sid in found[n] for n, (_, stamp) in enumerate(built) for sid in stamp)
+
+
+def test_a_watermark_left_on_the_slide_is_no_script_of_the_words_it_touches() -> None:
+    # (drawn before the title, lines away in the page's order from the 'production.' it touches)
+    page, _ = draft_frame(2, "#808080")
+    d = deck_json(C.classify(doc([page])))
+    got = [words_of(e) for e in texts(d, 0)]
+    assert "Latency halves on every workload we tried in the lab and in production." in got, got
+    assert "CONFIDENTIAL DRAFT" in got, got
+    assert all(r["script"] is None for e in texts(d, 0) for p in e["paragraphs"] for r in p["runs"])
+
+
+def test_a_superscript_drawn_after_its_word_is_still_its_script() -> None:
+    # (the guard above asks for a word of another line drawn between the two)
+    page = Page(0)
+    page.words("Results", 8.5, 21.6, 14.35, "#3333b3")
+    page.words("Energy is E = mc", 28.35, 122.79, BODY, "#000000")
+    page.words("2", 28.35 + len("Energy is E = mc") * CHAR * BODY + 0.2, 118.8, 7.97, "#000000")
+    page.words("in every frame of reference.", 28.35, 136.33, BODY, "#000000")
+    d = deck_json(C.classify(doc([page])))
+    runs = [r for e in texts(d, 0) for p in e["paragraphs"] for r in p["runs"]]
+    assert any(r["text"] == "2" and r["script"] == "super" for r in runs), [(r["text"], r["script"]) for r in runs]

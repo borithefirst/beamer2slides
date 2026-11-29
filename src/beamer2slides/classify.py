@@ -550,7 +550,9 @@ WordRun = tuple[FurnitureKey, float, list[RawSpan]]
 
 SIDEBAR_HEIGHT = 0.5  # of the page's height: a sidebar runs down more of it
 SIDEBAR_WIDTH = 0.25  # of the page's width: a sidebar is no wider (the themes' are 12-18%)
-UNDERLAY_SIZE = 2.0  # of the body: a watermark is set larger (frame titles 1.32, \LARGE 1.58)
+UNDERLAY_SIZE = 2.0  # of the body: a watermark in any colour is set larger (frame titles 1.32, \LARGE 1.58)
+FAINT_CONTRAST = 2.0  # WCAG ratio to its ground: a watermark set larger than the body is fainter (black!12 1.32,
+# gray!20 1.52, red!20 1.62; emit's own MIN_CONTRAST for readable text is the same 2.0)
 
 
 def side_artwork(page: RawPage) -> list[tuple[float, float, float, float]]:
@@ -593,8 +595,8 @@ def furniture(raw: RawDoc, body: float) -> dict[int, frozenset[str]]:
     digits). (A \\tableofcontents[currentsection] repeated on section pages lies on no side's
     artwork: it stays the page's.)
 
-    So is a run repeated so, twice the body or larger and anywhere, that the frame's words are
-    drawn over (`underlay`): a background template's watermark."""
+    So is a run repeated so, twice the body or larger (or larger and `faint`) and anywhere, that
+    the frame's words are drawn over (`underlay`): a background template's watermark."""
     def in_band(s: RawSpan, height: float) -> bool:
         return s["bbox"][3] <= FURNITURE_BAND * height or s["bbox"][1] >= (1 - FURNITURE_BAND) * height
 
@@ -685,10 +687,15 @@ def underlay(raw: RawDoc, body: float, found: dict[int, frozenset[str]],
     drawn before it, but no word is drawn over it. Nor is a diagram four frames repeat under one
     title, one of them printing a note over its 'Model' label (codereview11: as furniture the
     label was baked, and the diagram a picture on every frame): the label, drawn after the
-    repeated title and before the note, is set at the body size."""
+    repeated title and before the note, is set at the body size. Below `UNDERLAY_SIZE` a run
+    is one only when `faint` as well: codereview12's \\LARGE 'CONFIDENTIAL DRAFT' at black!12
+    (17.2 pt, 1.58x the body) was a body box over every slide's words, and on one its line's
+    main run, the paragraph's last word a script of it; the 'Model' label is black on its
+    box."""
     runs_of = {page["index"]: [run for run in word_runs([s for s in page["spans"] if s["id"] in repeated[page["index"]]
                                                          and s["id"] not in found[page["index"]]])
-                               if run[0][2] >= UNDERLAY_SIZE * body] for page in raw["pages"]}
+                               if run[0][2] >= UNDERLAY_SIZE * body
+                               or run[0][2] > body + 0.05 and all(faint(page, s) for s in run[2])] for page in raw["pages"]}
     first: dict[FurnitureKey, bool] = {}  # a run -> drawn before the frame's words on every page
     over: set[FurnitureKey] = set()  # runs a frame's word is drawn over somewhere
     for page in raw["pages"]:
@@ -705,6 +712,37 @@ def underlay(raw: RawDoc, body: float, found: dict[int, frozenset[str]],
                 over.add(key)
     return {page["index"]: frozenset(s["id"] for key, _, run in runs_of[page["index"]]
                                      if first[key] and key in over for s in run) for page in raw["pages"]}
+
+
+def faint(page: RawPage, span: RawSpan) -> bool:
+    """The span is set too faint to read on its own against the page's ground under its middle
+    (under `FAINT_CONTRAST`, its colour mixed in by its alpha): a watermark's light grey, meant to
+    be read through. The ground is the last opaque fill under it, white where none is; on a
+    picture nothing says (no span is faint there)."""
+    x, y = 0.5 * (span["bbox"][0] + span["bbox"][2]), 0.5 * (span["bbox"][1] + span["bbox"][3])
+
+    def under(box: list[float]) -> bool:
+        return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+    if any(under(im["bbox"]) for im in page["images"]):
+        return False
+    fills = [d["fill"] for d in page["drawings"] if d["fill"] is not None and d["type"] != "s"
+             and d["fill_opacity"] >= 1 and not d["soft_mask"] and under(d["bbox"])]
+    ground = channels(fills[-1] if fills else "#ffffff")
+    seen = span["alpha"] / 255
+    ink = tuple(seen * c + (1 - seen) * g for c, g in zip(channels(span["color"]), ground))
+    light, dark = sorted((luminance(ink), luminance(ground)), reverse=True)
+    return (light + 0.05) / (dark + 0.05) < FAINT_CONTRAST
+
+
+def channels(color: str) -> tuple[float, float, float]:
+    """A '#rrggbb' colour's red, green and blue, 0 to 1."""
+    return int(color[1:3], 16) / 255, int(color[3:5], 16) / 255, int(color[5:7], 16) / 255
+
+
+def luminance(rgb: tuple[float, ...]) -> float:
+    """WCAG relative luminance of red, green and blue, 0 to 1."""
+    r, g, b = (v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4 for v in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
 def classify_page(page: RawPage, body: float) -> ir.Slide:
