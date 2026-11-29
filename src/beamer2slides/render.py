@@ -1023,7 +1023,7 @@ def keep_visible_shapes(original: Page, slide: JsonObject, raw_page: RawPage) ->
     which shows (a panel wholly under others) is still dropped, as is beamer's block shadow, a
     black rectangle under a soft mask whose visible strips render grey."""
     elements = _elements(slide)
-    avoid: list[Box] = [_box(s["bbox"]) for s in raw_page["spans"]] + [_box(i["bbox"]) for i in raw_page["images"]] + \
+    avoid: list[Box] = [_box(s["bbox"]) for s in raw_page["spans"]] + _taken_images(elements, raw_page) + \
         [_json_box(e["bbox"], "bbox") for e in elements if e["kind"] == "image"]
     keep: list[Json] = []
     above: list[Box] = []  # (the opaque shapes kept over the one judged)
@@ -1064,6 +1064,24 @@ def keep_visible_shapes(original: Page, slide: JsonObject, raw_page: RawPage) ->
         else:
             above.append(_grow(box, 1.5))  # (clear of its anti-aliased edge, as `_probe`)
     slide["elements"] = keep[::-1]
+
+
+def _taken_images(elements: list[JsonObject], raw_page: RawPage) -> list[Box]:
+    """The boxes of the page's images and shadings an element takes off the background: a list's
+    image bullet (a theme's ball, patched out), and what lies in a picture's, a native table's or
+    a diagram's box (`_render_slides` erases those). Those are not the page a native shape would
+    cover; the rest stay in the background, and a shape is judged through them: where one is
+    drawn over it its fill does not show, where one lies under it, it does. Avoided as well, a
+    tcolorbox `beamer` skin's frame (#404040, the whole box) under its body's gradient shadings
+    (two images, 307 x 28 and 307 x 4 pt) was judged on its title strip alone, kept over the
+    whole box, and the body's black words stood on #404040 (sweep tcb_beamer: lost ink 201148 px;
+    codereview10 tcb p5)."""
+    bullets = {as_str(b["image"], "bullet.image") for el in elements if el["kind"] == "text"
+               for p in _paragraphs(el) for b in (p.get("bullet"),)
+               if isinstance(b, dict) and b.get("kind") == "image" and "image" in b}
+    holders = [_grow(_json_box(e["bbox"], "bbox"), 0.5) for e in elements if e["kind"] in ("image", "table", "diagram")]
+    return [_box(i["bbox"]) for i in raw_page["images"]
+            if i["id"] in bullets or any(_inside(i["bbox"], h) for h in holders)]
 
 
 def _uncovered(probe: Box, above: list[Box]) -> Box:

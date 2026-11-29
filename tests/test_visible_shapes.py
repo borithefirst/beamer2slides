@@ -3,8 +3,8 @@ shows, away from text, pictures and the shapes kept over it. Pages written by ha
 geometry extract read from pdflatex PDFs (talks2 hunt r_tcb; 04_theme_blocks' Madrid block)."""
 
 from beamer2slides import pdf
-from beamer2slides.json_types import JsonObject
-from beamer2slides.raw_types import RawPage, RawSpan
+from beamer2slides.json_types import Json, JsonObject
+from beamer2slides.raw_types import RawImage, RawPage, RawSpan
 from beamer2slides.render import keep_visible_shapes
 
 from .test_hidden_text import pdf_page
@@ -22,19 +22,27 @@ def panel(sid: str, box: Box, colour: str, radius: float) -> JsonObject:
     return {"id": sid, "kind": "shape", "role": "panel", "bbox": list(box), "fill": colour, "radius": radius, "spans": []}
 
 
-def raw(size: tuple[int, int], words: list[Box]) -> RawPage:
+def raw(size: tuple[int, int], words: list[Box], images: list[Box]) -> RawPage:
     spans: list[RawSpan] = [{"id": f"p0s{i}", "text": "w", "font": "CMSS10", "size": 10.909, "color": "#000000",
                              "alpha": 255, "origin": [b[0], b[3]], "bbox": list(b), "dir": [1.0, 0.0], "smallcaps": False}
                             for i, b in enumerate(words)]
-    return {"index": 0, "label": "1", "size": [float(size[0]), float(size[1])], "spans": spans, "images": [],
+    shown: list[RawImage] = [{"id": f"p0i{i}", "bbox": list(b), "px": [b[2] - b[0], b[3] - b[1]]}
+                             for i, b in enumerate(images)]
+    return {"index": 0, "label": "1", "size": [float(size[0]), float(size[1])], "spans": spans, "images": shown,
             "drawings": [], "links": [], "frame_label": None}
 
 
 def kept(content: bytes, size: tuple[int, int], shapes: list[JsonObject], words: list[Box]) -> list[str]:
+    return kept_among(content, size, shapes, words, [])
+
+
+def kept_among(content: bytes, size: tuple[int, int], shapes: list[JsonObject], words: list[Box],
+               images: list[Box]) -> list[str]:
+    """`kept`, on a page whose raw images (shadings) are at `images`: what `content` paints there."""
     doc = pdf.Document(pdf_page(content, {}, size[0], size[1]))
     try:
         slide: JsonObject = {"elements": list(shapes)}
-        keep_visible_shapes(doc[0], slide, raw(size, words))
+        keep_visible_shapes(doc[0], slide, raw(size, words, images))
         elements = slide["elements"]
         assert isinstance(elements, list)
         return [str(e["id"]) for e in elements if isinstance(e, dict)]
@@ -154,3 +162,56 @@ def test_a_panel_under_a_ring_frame_left_in_the_background_stays_there_too() -> 
               highlight("p1s2", body, "#ffffff")]
     words: list[Box] = [(43.94, 117.63, 99.22, 128.53), (43.94, 140.08, 217.6, 150.99)]
     assert kept(page, (363, 272), shapes, words) == ["p1s2"]
+
+
+# A tcolorbox `beamer` skin (sweep tcb_beamer, codereview10 tcb p5): the frame (#404040) is one
+# rounded fill over the whole box; the body is two axial shadings painted over it (a light grey
+# gradient and a 4 pt dark one under the title bar), raw images that no element takes: they stay
+# in the background.
+BEAMER_FRAME: Box = (28.35, 106.19, 334.49, 152.52)
+BEAMER_BODY: Box = (28.0, 125.0, 335.0, 153.0)
+BEAMER_EDGE: Box = (28.0, 122.0, 335.0, 126.0)
+BEAMER_WORDS: list[Box] = [(43.94, 109.5, 88.0, 120.4), (43.94, 131.95, 160.0, 142.86)]
+
+
+def test_a_frame_under_the_shadings_of_its_body_stays_in_the_background() -> None:
+    """The shadings were avoided as pictures' boxes are: the frame was judged on its title strip
+    alone (all #404040), kept as a panel over the whole box, and the body's black words stood on
+    #404040 (lost ink 201148 px). Judged through them, the body's rows show their grey."""
+    page = fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272) + fill(BEAMER_BODY, (0.88, 0.88, 0.88), 272) + \
+        fill(BEAMER_EDGE, (0.4, 0.4, 0.4), 272)
+    shapes = [panel("p0s0", BEAMER_FRAME, "#404040", 5.67)]
+    assert kept_among(page, (363, 272), shapes, BEAMER_WORDS, [BEAMER_BODY, BEAMER_EDGE]) == []
+
+
+def test_a_panel_over_a_shading_left_in_the_background_is_kept() -> None:
+    """A shading drawn under the panel (a background template's canvas over the whole page)
+    shows nowhere the panel lies: the panel shows its fill there, and stays."""
+    ground: Box = (0.0, 0.0, 363.0, 272.0)
+    page = fill(ground, (0.9, 0.95, 1), 272) + fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272)
+    shapes = [panel("p0s0", BEAMER_FRAME, "#404040", 5.67)]
+    assert kept_among(page, (363, 272), shapes, BEAMER_WORDS, [ground]) == ["p0s0"]
+
+
+def test_a_panel_is_judged_around_a_picture_on_it() -> None:
+    """An image a picture element takes off the background is still avoided: a photo on the
+    panel covers its middle, and the panel shows its fill around it."""
+    photo: Box = (60.0, 112.0, 300.0, 148.0)
+    page = fill(BEAMER_FRAME, (0.25, 0.25, 0.25), 272) + fill(photo, (0.9, 0.1, 0.1), 272)
+    picture: JsonObject = {"id": "p0f0", "kind": "image", "role": "figure", "bbox": list(photo), "spans": []}
+    shapes = [panel("p0s0", BEAMER_FRAME, "#404040", 5.67), picture]
+    assert kept_among(page, (363, 272), shapes, [], [photo]) == ["p0s0", "p0f0"]
+
+
+def test_a_panel_is_judged_around_its_list_balls() -> None:
+    """A theme's ball bullets are images the list takes (patched out of the background): avoided,
+    a column of them on a small panel does not count against it."""
+    small: Box = (40.0, 100.0, 120.0, 160.0)
+    balls: list[Box] = [(44.0, 100.0 + 6 * k, 64.0, 104.0 + 6 * k) for k in range(10)]
+    page = fill(small, (0.25, 0.25, 0.25), 272) + b"".join(fill(b, (0.2, 0.2, 0.9), 272) for b in balls)
+    paragraphs: list[Json] = [{"bullet": {"kind": "image", "image": f"p0i{k}", "text": "", "bbox": list(b)}}
+                              for k, b in enumerate(balls)]
+    text: JsonObject = {"id": "p0t0", "kind": "text", "role": "body", "bbox": [44.0, 100.0, 118.0, 160.0],
+                        "paragraphs": paragraphs, "spans": []}
+    shapes = [panel("p0s0", small, "#404040", 0.0), text]
+    assert kept_among(page, (363, 272), shapes, [], balls) == ["p0s0", "p0t0"]
