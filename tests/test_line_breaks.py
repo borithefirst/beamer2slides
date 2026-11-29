@@ -89,9 +89,14 @@ def test_thin_spaces_are_no_break_spaces_and_quads_stay_wide():
     assert "\u00a0" not in paragraph_text(para(3, "Used by"))
 
 
-def test_explicit_hyphen_at_a_line_end_is_kept_without_a_space():
-    """imidazolidin-\\\\5-one: a hyphen the author typed stays, the next line joins it directly."""
-    assert "imidazolidin-5-one" in paragraph_text(para(4, "A ring"))
+def test_lines_broken_by_hand_after_a_typed_hyphen_keep_it():
+    """Self-\\\\reported, imidazolidin-\\\\5-one: an item broken by hand after a hyphen the author
+    typed keeps both lines as TeX set them, the hyphen with the first. ('A ring of imidazolidin-'
+    over '5-one in the side chain', ending 1.4 pt apart, ran together as the two lines of a 103 pt
+    measure while 'Self-' over 'reported ...' stayed apart; `scrap_measure`.)"""
+    got = [paragraph_text(p) for p in paras(4)]
+    for line in ("Self-", "A ring of imidazolidin-", "5-one in the side chain"):
+        assert line in got, got
 
 
 def test_verse_lines_after_a_line_number_are_not_centred_together():

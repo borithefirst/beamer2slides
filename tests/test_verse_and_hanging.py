@@ -166,9 +166,10 @@ def test_a_justified_column_under_a_wider_paragraph_keeps_its_lines():
     # paragraph above, where its words ran out - codereview t1/just, 189.22 over lines at 135.4)
     wide = [(39.1 + 13.55 * k, "CMSS10", spaced(f"Consensus protocol {k} of throughput results experimental", 28.35, 334.3))
             for k in range(3)]
+    # (the column's lines are \justifying's, their spaces stretched to end at its measure)
     rows = wide + [(79.75, "CMSS10", spaced("protocol performance learning.", 28.35, 189.22))] + \
-        [(93.3 + 13.55 * k, "CMSS10", spaced(words, 28.35, 135.4))
-         for k, words in enumerate(["distributed protocol", "implementations of the"])]
+        [(93.3 + 13.55 * k, "CMSS10", justified(words, 28.35, 135.4, unit))
+         for k, (words, unit) in enumerate([("distributed protocol", 5.3), ("implementations of the", 4.9)])]
     # ("implementations" would reach 213.1 after the column's first line, past the 189.22 line
     # above it: were that line's end a measure, the column's two lines would not end together)
     found = [text(p) for p in paragraphs(page(rows))]
@@ -195,6 +196,17 @@ def test_a_parindent_paragraph_after_a_one_line_heading_is_no_hanging_indent():
     found = [text(p) for p in paragraphs(page(PARINDENT))]
     assert found == ["Why caching matters for the tail latency of requests",
                      "Consequently, the cache now serves most requests from memory and the disk stays idle."], found
+
+
+def justified(words: str, x0: float, x1: float, unit: float) -> list[Word]:
+    """Words of `unit` pt a letter from x0 to x1, their spaces stretched to fill the measure."""
+    ws = words.split()
+    gap = (x1 - x0 - unit * sum(len(w) for w in ws)) / (len(ws) - 1)
+    out: list[Word] = []
+    for w in ws:
+        out.append((w, x0, x0 + unit * len(w)))
+        x0 += unit * len(w) + gap
+    return out
 
 
 def test_a_set_in_line_alone_under_one_line_needs_a_clear_wrap_to_hang():
@@ -255,3 +267,62 @@ def test_a_parindent_paragraph_followed_by_another_is_no_hanging_indent():
     assert found == ["Why caching matters for the tail latency of requests",
                      "Consequently, the cache now serves most requests from memory and the disk stays idle.",
                      "Moreover, the queue drains in time and nothing waits for the slow disk at all now."], found
+
+
+def coloured(rows: list[tuple[float, str, list[Word]]]) -> RawPage:
+    """`page`'s rows of (baseline, colour, words) in LMSans10 at SIZE."""
+    raw = page([(baseline, "LMSans10-Regular", words) for baseline, _, words in rows])
+    colours = [colour for _, colour, words in rows for _ in words]
+    for s, colour in zip(raw["spans"], colours):
+        s["color"] = colour
+    return raw
+
+
+SECTION, SUBSECTION = "#3333b3", "#000000"
+# (hunt templates r6_toc: \tableofcontents in the default theme, sections at the text margin,
+# subsections 1.5 em in; 'Field trial' ends at 71.94 and its first subsection 'Setup' at 70.80)
+TOC = [(83.04, SECTION, [("Background", 28.35, 82.53)]),
+       (96.59, SUBSECTION, [("Traffic", 44.71, 73.89), ("growth", 77.52, 108.87)]),
+       (136.22, SECTION, [("Field", 28.35, 50.22), ("trial", 53.85, 71.94)]),
+       (149.77, SUBSECTION, [("Setup", 44.71, 70.80)]),
+       (163.32, SUBSECTION, [("Results", 44.71, 77.11)]),
+       (202.94, SECTION, [("Conclusion", 28.35, 77.32)])]
+
+
+def test_a_toc_section_ending_with_its_first_subsection_stays_apart():
+    # (with nothing beside them, 'Field trial' (43.6 pt of a 306 pt text width) is no measure
+    # 'Setup' wrapped at: hung under it in the default theme, flush right with it in Dresden's,
+    # where sections and subsections share one colour)
+    for rows in (TOC, [(base, SUBSECTION, words) for base, _, words in TOC]):
+        found = [text(p) for p in paragraphs(coloured(rows))]
+        assert "Field trial" in found and "Setup" in found and "Field trial Setup" not in found, found
+
+
+def test_lines_ending_together_at_a_narrow_justified_measure_still_join():
+    # (the guard: a justified \parbox 0.3 \textwidth wide stretched its first line's spaces to end
+    # with the second, 92 pt in from the margin, and one 0.45 \textwidth wide ends its lines
+    # together at 166 pt with the font's own spaces: both still one paragraph)
+    narrow = [(100.0, "CMSS10", [("alpha", 28.35, 52.0), ("beta", 59.0, 78.0), ("gamma", 85.0, 120.35)]),
+              (113.55, "CMSS10", spaced("delta epsilon zeta", 28.35, 120.0))]
+    assert [text(p) for p in paragraphs(page(narrow))] == ["alpha beta gamma delta epsilon zeta"]
+    wide = [(100.0, "CMSS10", spaced("the cache serves most requests from", 28.35, 166.0)),
+            (113.55, "CMSS10", spaced("memory and the disk stays idle", 28.35, 165.5))]
+    assert [text(p) for p in paragraphs(page(wide))] == \
+        ["the cache serves most requests from memory and the disk stays idle"]
+    # (european hy t2: a 2.4 cm justified \parbox's 'des paramètres;' over 'c’est peut-être', its
+    # one space stretched to 0.93 em, past what `line_spaces` counts as a word space; the lines end
+    # 0.03 pt apart, 68 pt of a 306 pt text width)
+    parbox = [(179.48, "CMR10", [("des", 28.35, 42.23), ("paramètres;", 45.36, 96.32)]),
+              (191.44, "CMR10", [("c’est", 28.35, 47.75), ("peut-être", 57.95, 96.29)])]
+    assert [text(p).split() for p in paragraphs(page(parbox))] == [["des", "paramètres;", "c’est", "peut-être"]]
+
+
+def test_ragged_lines_ending_together_beside_a_lower_column_still_join():
+    # (the guard: codereview10 fr1, a [c] columns' ragged left column, 'aaaa ... dddd' over 'eeee ...
+    # hhhh' ending 0.9 pt apart, the right column's words starting 26 pt under them: a column's
+    # measure, as before)
+    rows = [(88.55, "CMSS10", spaced("aaaa bbbb cccc dddd", 26.04, 121.41)),
+            (102.09, "CMSS10", spaced("eeee ffff gggg hhhh", 26.04, 120.48)),
+            (114.58, "CMSS10", spaced("Le modèle Transformer marche", 156.72, 318.54))]
+    found = [text(p) for p in paragraphs(page(rows))]
+    assert "aaaa bbbb cccc dddd eeee ffff gggg hhhh" in found, found

@@ -223,7 +223,9 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   pieces' other lines kept as soft breaks, `centred_cuts`; beside other content a column is measured by
   its mates, `column_mates`; two lines ending together are a measure only with several words and
   no longer known line, nor where a hand-broken line of their run ends past them short of the next
-  word (a verse, `run_above`, `wraps`); a one-line paragraph's next line set in `HANG_EM` that TeX
+  word (a verse, `run_above`, `wraps`), nor with nothing right of them for a line under 0.4 of the
+  text width with no TeX hyphen or stretched spaces (`scrap_measure`: a TOC's section over its
+  first subsection; flush right too, `left_stack`); a one-line paragraph's next line set in `HANG_EM` that TeX
   wrapped is its hanging indent (natbib's \bibhang; `may_hang`: prose, not centred, no number
   cell, no side content; and the line after it no wrap of it back at the first line's edge, a
   \parindent paragraph's, `hang_holds`; ir `text_x0` right of `lines[0].x0`, emit's `hangs`); two

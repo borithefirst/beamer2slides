@@ -13,7 +13,7 @@ from .classify_model import (
 )
 from .classify_text import (
     COMPOSED, FRACTION_SLASH, LABEL_SEP_EM, NBSP, THICK_SPACE_EM, TITLE_BAND, WIDE_ROOM_EM, NEGATION, cjk, code_indent, code_pitch, explicit_hyphen,
-    family_of, first_word_width, footnote_mark, formula_groups, french_spaces, gap_between, glued, is_code, is_mono, last_word_width,
+    family_of, first_word_width, footnote_mark, line_end, formula_groups, french_spaces, gap_between, glued, is_code, is_mono, last_word_width,
     line_starts, line_word_width, look, math_family, math_pieces, math_text, negate, on_columns, prime_size,
     prose_spaces, raised_mark, reading_order, script_in_script, script_of, script_size, stretched, thick_spaces,
     line_break_width, tex_size, thin_span, unscripted_mark,
@@ -88,6 +88,14 @@ STATEMENT_WORDS = 7
 # How far right of a paragraph's one line the next may start and continue it as a hanging indent
 # (`continues`): natbib's \bibhang is 1 em, \hangindent's usual 1-2 em.
 HANG_EM = (0.5, 3.0)
+# The least share of the text width (the page's, between its margins) a line ending together with
+# the next must span to be a measure of its own with nothing beside it (`scrap_measure`), unless
+# its spaces were stretched to get there. A TOC's section 'Field trial' (43.6 pt) ends 1.1 pt from its
+# first subsection 'Setup' on a 306 pt text width: the two ran together as a 43.6 pt column's.
+MEASURE_SHARE = 0.4
+# A line's word spaces this wide or wider (em) were stretched, whatever the next line's: no text
+# face's own is (CM's 0.333, a typewriter's 0.525; `loose`).
+LOOSE_SPACE_EM = 0.6
 BOX_PAD = " "   # a padded \colorbox's \fboxsep, highlighted (a no-break space: the box never breaks)
 
 
@@ -559,14 +567,59 @@ class ParagraphsMixin(LinesMixin):
         # lines at 150.7, codereview t2/j2), or the `known` question below; and a wrapped
         # paragraph's last line ends where its words ran out, short of a measure of its own
         # (a justified column under a wider one's last line, codereview t1/just).
+        # Nor, with no line of the paragraph's before them, is it a measure where nothing stands
+        # beside them and `last` is a scrap of the text width (`scrap_measure`).
         measure = right and (len(last.text.split()) > 1 or cjk(last.text.strip()[:1])) and \
-            not any(last.x1 + 1.5 < l.x1 < reach and not self.wraps(l) for l in self.run_above(par, line, pitch))
+            not any(last.x1 + 1.5 < l.x1 < reach and not self.wraps(l) for l in self.run_above(par, line, pitch)) and \
+            (justified or bool(known) or not self.scrap_measure(last, line, side))
         if reach < col_right - 0.5 and (not measure or reach < max(known, default=-math.inf) - 0.5):
             return False
         if not right and not par.bullet and par.first.tab is None and col_right - last.x1 > 1.5 and \
                 self.hand_broken(par, pitch, col_right):
             return False
         return True
+
+    def scrap_measure(self, last: Line, line: Line, side: list[Rect]) -> bool:
+        """Whether `last` and `line` under it, ending together, would make the wider one's width a
+        measure no column has: nothing stands beside them (`side`, their `side_content`), neither
+        spans `MEASURE_SHARE` of the text width, `last` ends on no hyphen TeX broke a word at (it
+        wraps only at the measure: a 4.3 cm \\parbox's 'Justified paragraphs hy-' over 'phenate:
+        extraordinarily in-', 14_misc), and TeX stretched no space of theirs to end them there
+        (`stretched`, nor the spaces of either `loose`). A TOC's section 'Field
+        trial' (28.35-71.94) over its first subsection 'Setup' (44.71-70.80) on a 306 pt text
+        width: taken for a 43.6 pt column's two lines, the two ran together as one paragraph,
+        hanging in the default theme and flush right in Dresden's (hunt templates r6_toc,
+        n_Dresden p2). So did an item's 'A ring of imidazolidin-' over '5-one in the side chain',
+        broken by hand and ending 1.4 pt apart (28_line_breaks s5)."""
+        right = max(last.x1, line.x1) + 5
+        if side or max(last.x1 - last.x0, line.x1 - line.x0) >= MEASURE_SHARE * (self.W - 2 * self.text_margin) \
+                or line_end(last.text, line.text.lstrip()) == "hyphenation":
+            return False
+        # (nor anything right of them at another height: the next column of a [c] columns, its
+        # words lower than these two - codereview10 fr1's ragged 'aaaa ... dddd' over 'eeee ...
+        # hhhh', 0.9 pt apart, beside a column starting 26 pt under them; a picture in the text
+        # area, not the theme's sidebar at the page edge nor the navigation symbols, `band_ornament`)
+        if any(l.reason is None and l.content and l.rect.x0 > right for l in self.all_lines) or any(
+                r.x0 > right and r.x1 <= self.W - self.text_margin + 1 and not self.band_ornament(r) for r in self.regions):
+            return False
+        return not stretched([last, line]) and not any(map(self.loose, (last, line)))
+
+    @staticmethod
+    def loose(line: Line) -> bool:
+        """Whether every word space of `line` (between words of one font, not after a sentence's or
+        a clause's end) is `LOOSE_SPACE_EM` wide or wider: TeX stretched it. A 2.4 cm justified
+        \\parbox's 'c’est peut-être' set its one space 0.9 em (european hy t2), past what
+        `line_spaces` counts as a word space."""
+        words = [s for s in line.content if s.text.strip()]
+        gaps = [(b.rect.x0 - a.rect.x1) / line.size for a, b in zip(words, words[1:])
+                if a.font == b.font and a.text.rstrip()[-1:] not in ".?!:;"]
+        return bool(gaps) and min(gaps) >= LOOSE_SPACE_EM
+
+    def left_stack(self, line: Line, pitch: float) -> bool:
+        """Whether the line one `pitch` under `line` starts where it does and ends elsewhere: the
+        two are left-aligned lines, whatever `line` ends together with (`continues`' "right")."""
+        below = self.line_below(line, pitch)
+        return below is not None and abs(below.x0 - line.x0) <= 0.5 and abs(below.x1 - line.x1) > 1.5
 
     def ends_under_figure(self, par: Paragraph) -> bool:
         """Whether `par`'s lines all end at the right edge of a figure region (a table's rules, a
@@ -871,8 +924,14 @@ class ParagraphsMixin(LinesMixin):
                 self.centred_cuts |= {id(last), id(line)}
                 return None
             return "center"
-        if right and (len(par.lines) > 1 or not par.bullet and line.main.color == last.main.color):
-            return "right"  # (a TOC section and its first subsection may end together by chance)
+        # (a TOC section and its first subsection may end together by chance: in another colour,
+        # or where the line under `line` starts with it and ends elsewhere, a left-aligned stack,
+        # and the two would end at a scrap of the text width, `scrap_measure`: Dresden's 'Field
+        # trial' over 'Setup' over 'Results', in one colour; flush right lines all end together -
+        # Bergen's 'Definition' over '(Native' over 'element)')
+        if right and (len(par.lines) > 1 or not par.bullet and line.main.color == last.main.color
+                      and not (self.left_stack(line, pitch) and self.scrap_measure(last, line, self.side_content(last, line)))):
+            return "right"
         return None
 
     def centred_break(self, par: Paragraph, line: Line) -> bool:
