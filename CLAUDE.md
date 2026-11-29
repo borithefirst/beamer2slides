@@ -316,7 +316,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   `classify_model.stand_in`; one in a diagram label keeps the diagram a picture; emit refuses a run holding
   U+FFFC, `ir.INLINE_PICTURE`, and junk_text reports one), moved where Slides sets the cell (`emit_tables.cell_picture_shifts`; `ReadTable`; any other U+FFFD keeps the
   table a picture); a figure region a table's rules share with icons beside it is only those
-  (`beside_tables`). A plain table's row stands on one baseline
+  (`beside_tables`). Column heads turned to fit (\rotatebox{90}) leave their cells empty under
+  turned text boxes (`rotated_texts`), sloped ones (60°) under icon pictures of their line
+  (`column_head`, `classify_turned.sloped_lines`). A plain table's row stands on one baseline
   (`one_baseline`); a lone line under a blank first cell continues the cell only when it runs on
   (`TableRows.runs_on_below`). A wrapped `p{}` cell is one cell of several
   lines (`row_lines`, `wrapped`), its column wide enough for each PDF line (`emit.wrapped_width`);

@@ -122,6 +122,50 @@ def unturned_spans(spans: Sequence[tuple[Span, SpanFrame]], pivot: Point, rotati
     return out
 
 
+def sloped_lines(spans: Sequence[tuple[Span, SpanFrame]]) -> list[list[tuple[Span, SpanFrame]]]:
+    """Sloped spans by the line they are set on, each in reading order: one turn, origins on one
+    baseline (within 0.3 em across it), each glyph within an em past the end of the one before.
+    A column head turned 60 degrees (\\rotatebox{60}{F1 score}) is read a glyph per span, its
+    loose advances having broken extract's runs: 'F', '1s', 'c', 'o', 'r', 'e'."""
+    def along(f: SpanFrame, p: Point) -> float:
+        a = math.radians(f.rotation)
+        return (p[0] - f.origin[0]) * math.cos(a) + (p[1] - f.origin[1]) * math.sin(a)
+
+    def across(f: SpanFrame, p: Point) -> float:
+        a = math.radians(f.rotation)
+        return (p[1] - f.origin[1]) * math.cos(a) - (p[0] - f.origin[0]) * math.sin(a)
+
+    def reading(sf: tuple[Span, SpanFrame]) -> float:  # (how far along its own direction it stands)
+        a = math.radians(sf[1].rotation)
+        return sf[1].origin[0] * math.cos(a) + sf[1].origin[1] * math.sin(a)
+
+    lines: list[list[tuple[Span, SpanFrame]]] = []
+    for s, f in sorted(spans, key=reading):
+        for line in lines:
+            first, (last_span, last) = line[0][1], line[-1]
+            if same_turn(f.rotation, first.rotation) and abs(across(first, f.origin)) <= 0.3 * s.size and \
+                    0 <= along(last, f.origin) <= last.advance + max(s.size, last_span.size):
+                line.append((s, f))
+                break
+        else:
+            lines.append([(s, f)])
+    return lines
+
+
+def line_text(line: Sequence[tuple[Span, SpanFrame]]) -> str:
+    """A sloped line's words (`sloped_lines`): its glyphs in reading order, a space where one
+    starts more than ABUT em past the end of the one before."""
+    out = ""
+    for k, (s, f) in enumerate(line):
+        if k:
+            _, last = line[k - 1]
+            a = math.radians(last.rotation)
+            reach = (f.origin[0] - last.origin[0]) * math.cos(a) + (f.origin[1] - last.origin[1]) * math.sin(a)
+            out += " " if reach - last.advance > ABUT * s.size else ""
+        out += s.text
+    return " ".join(out.split())
+
+
 def moved(s: Span, dx: float, dy: float) -> Span:
     """A span moved by (dx, dy)."""
     r = s.rect

@@ -10,6 +10,7 @@ from .classify_model import SMALL_IMAGE_PT, Fraction, Line, Rect, Span, stand_in
 from .classify_state import Fill, PageState, Rule
 from .classify_text import (BULLET_GLYPHS, FRACTION_SLASH, cell_runs, family_of, is_mono, justified_cells, line_end,
                             span_runs, with_text)
+from .classify_turned import line_text, sloped_lines, span_frame
 from .fonts import font_info
 from .ir import Align, Border, Column, DiagramElement, ImageElement, Merge, Run, TableElement, element_json
 from .raw_types import RawColor, RawSpan
@@ -161,6 +162,18 @@ class TablesMixin(PageState):
         c, frame, horizontal, vertical, fills = ruling.reach, ruling.frame, ruling.horizontal, ruling.vertical, ruling.fills
         box = c.expand(0.5)
         spans = [s for s in label_spans if box.contains_rect(s.rect, tol=0.5)]
+        # (column heads turned to fit many columns, `column_head`: no cell's words. Turned a
+        # quarter, \rotatebox{90}{Accuracy}, a turned text box over the empty cell,
+        # `rotated_texts`; sloped, \rotatebox{60}, a picture over it, each glyph of its line,
+        # out of the box too - its font box reaches over the top rule)
+        raws = {r["id"]: r for r in self.raw["spans"]}
+        turned = [s for s in spans if not s.horizontal and s.id in raws and abs(raws[s.id]["dir"][0]) < 0.01]
+        framed = [(s, f) for s in label_spans if not s.horizontal and s.id in raws
+                  for f in [span_frame(raws[s.id])] if f is not None]
+        sloped = [line for line in sloped_lines(framed) if any(box.contains_rect(s.rect, tol=0.5) for s, _ in line)]
+        heads = [[s for s, _ in line] for line in sloped]
+        feet = [line[0][1].origin for line in sloped]
+        spans = [s for s in spans if not any(s is t for t in turned + [h for head in heads for h in head])]
         # (a list item's ball: written as its bullet character, the picture left out of the background)
         balls = [b for ball in ruling.balls for b in [ball_bullet(ball, spans)] if b is not None]
         if len(balls) < len(ruling.balls):
@@ -211,6 +224,11 @@ class TablesMixin(PageState):
         cells = placed.join_wrapped({sum(1 for j in range(i) if j not in rows.between) for i in rows.continued})
         n_rows = len(cells.rows)
         baselines = [line_base(row) for row in cells.rows]
+        if not all(column_head((t.rect.cx, t.rect.cx), t.rect, t.rect, t.size, columns, horizontal, baselines, words)
+                   for t in turned) or \
+                not all(column_head((r.x0, r.x1), r, Rect(x, y, x, y), head[0].size, columns, horizontal, baselines, words)
+                        for head, (x, y) in zip(heads, feet) for r in [union_all(s.rect for s in head)]):
+            return None
         ruled = table_borders(horizontal, vertical, frame, bounds, columns, baselines, size)
         if ruled is None:
             return None
@@ -278,7 +296,8 @@ class TablesMixin(PageState):
         from .emit import table_fits  # (emit imports this module)
         pictured = sorted(icons + beside, key=lambda s: (s.baseline, s.rect.x0))
         if not table_fits(element_json(table), self.W) or \
-                any(not bounds[0] <= s.rect.cx <= bounds[-1] for s in pictured):
+                any(not bounds[0] <= r.cx <= bounds[-1] for r in [s.rect for s in pictured] +
+                    [union_all(s.rect for s in head) for head in heads]):
             return None
         # (on top of the table: a picture can join no group a table is in)
         pictures: list[ImageElement] = []
@@ -292,6 +311,15 @@ class TablesMixin(PageState):
                 picture["bbox"] = next(list(im["bbox"]) for im in self.raw["images"] if im["id"] == image)
                 picture["image"] = image  # (its stand-in span, no page object, leaves the spans: `classify`)
             pictures.append(picture)
+        # A sloped head: its line's glyphs, moved with its column as an icon over an empty cell
+        # is, from under the rule above it (its glyphs' font boxes reach over the rule, their ink
+        # does not: cropped from there, the picture held a piece of the rule the table draws).
+        for k, (line, head, (x, y)) in enumerate(zip(sloped, heads, feet)):
+            r = union_all(s.rect for s in head).expand(0.5)
+            over = [h.rect.cy + h.weight / 2 + 0.25 for h in horizontal if h.rect.x0 <= x <= h.rect.x1 and h.rect.cy < y]
+            pictures.append({"id": f"{table['id']}i{len(pictured) + k}", "kind": "image", "role": "icon",
+                             "bbox": Rect(r.x0, max([r.y0, *over]), r.x1, r.y1).as_list(),
+                             "spans": [s.id for s in head], "alt": line_text(line)})
         return ReadTable(table=table, pictures=pictures)
 
     def sides_run_on(self, frame: Rect) -> Rect:
@@ -1454,6 +1482,33 @@ def align_merges(cells: TableCells, col_info: list[Column]) -> None:
             cx0, cx1 = col_info[m["col"]].get("body") or (col_info[m["col"]]["x0"], col_info[m["col"]]["x1"])
             m["align"] = "left" if abs(x0 - cx0) <= 1 else "right" if abs(x1 - cx1) <= 1 else \
                 "center" if abs((x0 + x1) - (cx0 + cx1)) <= 3 else m["align"]
+
+
+def column_head(reach: tuple[float, float], box: Rect, stand: Rect, size: float, columns: list[list[float]],
+                horizontal: list[Rule], baselines: list[float], words: list[Span]) -> bool:
+    """Whether turned words (their `box`) are a column's head, turned to fit many columns
+    (\\rotatebox{90}{Accuracy} over a column of 0.71, 0.84): `reach` (x0, x1) over a column of
+    the table's words, `box` over none of them, and `stand` in a row - crossing no rule along
+    it, the rules around it hold a row's baseline (the head row's 'Method', on which the heads
+    stand). Its cell is left empty and keeps the PDF's height (rows end on the rules,
+    `emit_tables.table_rows`). Refused for them, the whole table was one picture, its body's
+    cells too (the hunt's odd-1, rot1: 59 of 248 characters native).
+
+    A quarter turn's box is its words' (`reach` its middle, `stand` the box). A sloped head's
+    box is the upright box of its turned font boxes, which reaches over the rule above it
+    ('Accuracy' at 60 degrees: 4 pt over the top rule, its ink under it): its `reach` is the box,
+    its `stand` the origin of its first glyph. A label turned beside rows in a column of its
+    own (a \\multirow group's) is over no column's words: that table stays a picture."""
+    lo, hi = reach
+    if not any(lo <= x1 + 0.5 * size and x0 - 0.5 * size <= hi for x0, x1 in columns) or \
+            any(w.rect.x0 < box.x1 and box.x0 < w.rect.x1 and w.rect.y0 < box.y1 and box.y0 < w.rect.y1 for w in words):
+        return False
+    along = [h.rect.cy for h in horizontal if h.rect.x0 <= stand.x1 and stand.x0 <= h.rect.x1]
+    if any(stand.y0 + 0.5 < y < stand.y1 - 0.5 for y in along):
+        return False
+    above = max((y for y in along if y <= stand.y0 + 0.5), default=float("-inf"))
+    below = min((y for y in along if y >= stand.y1 - 0.5), default=float("inf"))
+    return any(above < b < below for b in baselines)
 
 
 def line_base(row: list[Span]) -> float:

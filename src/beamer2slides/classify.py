@@ -248,8 +248,9 @@ class PageClassifier(ReasonsMixin):
         # Pictures describe themselves with the text they show (alt text in Slides).
         by_id = {s.id: s for s in spans}
         for e in elements:
-            if e["kind"] == "image" and e["spans"]:
-                # formulas left to right (scripts follow their base); figure labels by rows
+            if e["kind"] == "image" and e["spans"] and "alt" not in e:
+                # formulas left to right (scripts follow their base); figure labels by rows (a
+                # table's sloped head reads its line, `table_from`)
                 math = e["role"] == "math"
 
                 def order(s: Span) -> tuple[float, float]:
