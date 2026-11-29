@@ -203,6 +203,10 @@ Each of these was a diff against PDFium until it was ported:
     code 0. Both backends keep such a char's loose box as its advance and never ask
     FPDFFont_GetGlyphWidth (CMEX's radicalbig 0x70 came out as parenleftbig's 5.0 pt instead of
     11.1, CMSY's mapstochar as minus's 8.5; `test_a_glyph_without_unicode_keeps_its_own_width`).
+  - A letter of a joining script (Arabic and its presentation forms, Syriac, N'Ko, Mongolian...:
+    `api.joins`) keeps its loose box too: the font's width for its Unicode value is the first code
+    the ToUnicode maps back, the isolated form, while the glyph drawn is the joined one (LuaTeX's
+    medial yeh, 3.5 pt drawn, was given 10.91; `test_a_joined_letter_keeps_its_own_width`).
   - A stroked text object (Tr 1, 2, 5, 6) has its box inflated by half the line width, in floats
     (CFX_FloatRect::Inflate). A Type 3 text object keeps the real Tr for that: only its glyphs are
     forced to fill. A Tr outside 0..7 is ignored (`SetTextRenderingModeFromInt`). Found by reading

@@ -219,6 +219,82 @@ def test_a_glyph_without_unicode_keeps_its_own_width(backend: PdfBackend) -> Non
         doc.close()
 
 
+def joined_letters_pdf() -> bytes:
+    """A page of an Arabic face as LuaTeX embeds it, cut down: code 0x41 the isolated yeh
+    (1000/1000 em), code 0x42 its medial form (320/1000 em, its ink from -20 to 340: joined on
+    both sides), both U+064A in the ToUnicode; code 0x43 a Hebrew alef (600/1000 em, its ink to
+    640, as an italic f's overhang). The page draws the medial yeh and the alef."""
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+    from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
+
+    from beamer2slides.devtools import render_torture_text as T
+
+    def ink(x0: int, y0: int, x1: int, y1: int) -> object:
+        pen = TTGlyphPen(None)
+        pen.moveTo((x0, y0))
+        pen.lineTo((x0, y1))
+        pen.lineTo((x1, y1))
+        pen.lineTo((x1, y0))
+        pen.closePath()
+        return pen.glyph()
+
+    fb = FontBuilder(1000, isTTF=True)
+    fb.setupGlyphOrder([".notdef", "yeh.isol", "yeh.medi", "alef"])
+    fb.setupCharacterMap({})
+    fb.setupGlyf({".notdef": ink(0, 0, 100, 100), "yeh.isol": ink(50, -300, 950, 400),
+                  "yeh.medi": ink(-20, -300, 340, 400), "alef": ink(30, 0, 640, 700)})
+    fb.setupHorizontalMetrics({".notdef": (500, 0), "yeh.isol": (1000, 50), "yeh.medi": (320, -20),
+                               "alef": (600, 30)})
+    fb.setupHorizontalHeader(ascent=800, descent=-400)
+    fb.setupPost()
+    symbolic = CmapSubtable.newSubtable(4)  # (3, 0): a symbolic font's codes at 0xF000 + code
+    symbolic.platformID, symbolic.platEncID, symbolic.language = 3, 0, 0
+    symbolic.cmap = {0xF041: "yeh.isol", 0xF042: "yeh.medi", 0xF043: "alef"}
+    fb.font["cmap"].tables = [symbolic]
+    buf = io.BytesIO()
+    fb.font.save(buf)
+    data = buf.getvalue()
+    font = (b"<< /Type /Font /Subtype /TrueType /BaseFont /ABCDEF+DejaVuSans /FirstChar 65 /LastChar 67"
+            b" /Widths [1000 320 600] /FontDescriptor @1@ /ToUnicode @3@ >>")
+    desc = (b"<< /Type /FontDescriptor /FontName /ABCDEF+DejaVuSans /Flags 4 /FontBBox [-50 -400 1000 800]"
+            b" /ItalicAngle 0 /Ascent 800 /Descent -400 /CapHeight 700 /StemV 80 /FontFile2 @2@ >>")
+    program = b"<< /Length %d /Length1 %d >>\nstream\n" % (len(data), len(data)) + data + b"\nendstream"
+    cmap = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /T def"
+            b" 1 begincodespacerange <00> <FF> endcodespacerange 3 beginbfchar <41> <064A> <42> <064A>"
+            b" <43> <05D0> endbfchar endcmap CMapName currentdict /CMap defineresource pop end end")
+    to_unicode = b"<< /Length %d >>\nstream\n" % len(cmap) + cmap + b"\nendstream"
+    spec = T.FontSpec(name="arabic", kind="truetype", objects=[font, desc, program, to_unicode],
+                      codes=[0x41, 0x42, 0x43], two_byte=False)
+    return T.pdf_bytes(b"BT /F0 10.9091 Tf 20 100 Td <42> Tj ET BT /F0 10.9091 Tf 20 60 Td <43> Tj ET", [spec])
+
+
+def test_a_joined_letter_keeps_its_own_width(backend: PdfBackend) -> None:
+    """Where a glyph's ink reaches its loose box's edge, its advance is the font's width
+    (FPDFFont_GetGlyphWidth) for its Unicode value, which the font maps back to its first code:
+    for an Arabic letter, the isolated form. A joined form's ink reaches both edges, so the swap
+    fired on almost every letter of a LuaTeX Arabic line (a medial yeh drawn 3.5 pt wide was given
+    10.91): its words overlapped into formula holes and gapped into false word breaks. A letter of
+    a joining script keeps its loose box (api.joins); a Hebrew letter still takes the font's width."""
+    doc = backend.open(joined_letters_pdf())
+    try:
+        size = 10.9091
+        yeh, alef = sorted(doc[0].chars(), key=lambda c: c.origin[1])
+        assert (yeh.c, alef.c) == ("ي", "א")
+        # (the loose box: its ink from -20 to 340, not the isolated form's 1000)
+        assert yeh.exact_advance and yeh.advance == pytest.approx(0.36 * size, abs=0.02)
+        assert not alef.exact_advance and alef.advance == pytest.approx(0.6 * size, abs=0.01)
+    finally:
+        doc.close()
+
+
+def test_joining_scripts_are_named_by_their_blocks() -> None:
+    """Arabic (its presentation forms too), Syriac, N'Ko and Mongolian join; Hebrew, Thaana, Latin
+    and the CJK compatibility forms beside Arabic's presentation forms do not."""
+    assert all(api.joins(u) for u in (0x0627, 0x064A, 0x0710, 0x07CA, 0x1820, 0xFB50, 0xFEF5))
+    assert not any(api.joins(u) for u in (0x05D0, 0x0780, 0x0041, 0xFE30, 0xFFFD))
+
+
 # Marked content as adopt's slides.sty writes it (/B2S <<...>> BDC ... EMC around an element), and
 # every way a mark can be opened: a dictionary in the stream, a name in /Properties, BMC, one that
 # names nothing (no mark: its EMC closes the enclosing one), a form inside a mark (its contents

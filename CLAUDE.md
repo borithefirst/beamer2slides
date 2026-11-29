@@ -64,8 +64,10 @@ decorations) is a picture, or baked into a per-slide background picture.
   `compare_refusing` `Compared | Refused` read through `outcome()`; a page's geometry is
   `render_torture.Geometry` (`PLAIN`). `PdfPage.set_hairline` draws every stroke at least one
   pixel of the slide shown 1600 px wide (`render.hairline`, `HAIRLINE_SLIDE_PX`): our 8 px/pt
-  crops drew 0.1 pt lines that Slides' downscale washed out. **PDFium is not thread-safe**: every
-  PDF read stays on the main thread.
+  crops drew 0.1 pt lines that Slides' downscale washed out. A char without Unicode or of a
+  joining script (Arabic...) keeps its loose box as its advance, never the font's width
+  (`api.joins`: that is the isolated form's). **PDFium is not thread-safe**: every PDF read stays
+  on the main thread.
 - **No public links**: pictures reach Slides inside the imported .pptx, never as shared Drive files.
 - **Fidelity is measured on Google's own renderer** (`getThumbnail` vs the PDF page), never a local
   preview. Font substitutes are calibrated (`tools/calibrate.py`, `calibration/fonts.json`,

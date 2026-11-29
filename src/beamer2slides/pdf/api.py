@@ -349,6 +349,23 @@ def stretch_across(a: float, b: float, c: float, d: float) -> float:
     return stretch if abs(stretch - 1.0) > STRETCHED else 1.0
 
 
+# Scripts whose letters join their neighbours, so a glyph drawn is a contextual form (Unicode's
+# ArabicShaping.txt joining types, block by block): Arabic with its supplements, extensions and
+# presentation forms, Syriac, N'Ko, Mandaic, Mongolian, Phags-pa (not Thaana or Samaritan between
+# them, which do not join). Inclusive ranges of the BMP: the text page reports a character beyond
+# it as two UTF-16 halves, which name no script on their own.
+JOINING_SCRIPTS = ((0x0600, 0x077F), (0x07C0, 0x07FF), (0x0840, 0x08FF), (0x1800, 0x18AF), (0xA840, 0xA87F),
+                   (0xFB50, 0xFDFF), (0xFE70, 0xFEFF))
+
+
+def joins(u: int) -> bool:
+    """Whether code point u is a letter (or mark) of a joining script. Its glyph on the page is
+    the form its neighbours ask for (a medial yeh, a lam-alef), which a font's width for u - the
+    isolated form's - does not measure: a medial ي drawn 3.5 pt wide was given 10.91 (DejaVu Sans
+    under LuaTeX), so an Arabic line's letters overlapped and gapped."""
+    return any(lo <= u <= hi for lo, hi in JOINING_SCRIPTS)
+
+
 def char_box(ox: float, oy: float, ux: float, uy: float, advance: float, size: float, ascent: float,
              descent: float) -> Box:
     vx, vy = uy, -ux  # "up" in glyph space
