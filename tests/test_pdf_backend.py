@@ -925,6 +925,30 @@ def test_a_stroke_carries_its_line_cap(backend: PdfBackend) -> None:
         doc.close()
 
 
+SHADING = (b"/Pattern << /P0 << /PatternType 2 /Shading << /ShadingType 2 /ColorSpace /DeviceRGB"
+           b" /Coords [0 0 200 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>"
+           b" /Extend [true true] >> >> >>")
+PATTERNS = (b"/Pattern cs /P0 scn 20 20 10 10 re f 1 g 40 20 10 10 re f /Pattern CS /P0 SCN 2 w 60 20 m 80 20 l S"
+            b" /Pattern cs /P0 scn /X0 Do")
+
+
+def test_a_fill_or_stroke_painting_a_pattern_says_so(backend: PdfBackend) -> None:
+    """Ghostscript writes a pgf shading as `/Pattern cs /R7 scn ... re f` (beamer's ball bullet,
+    a block's title shading): PDFium's colour for it is white, and it read as an opaque white
+    square that hid the words drawn before it. A pattern's fill or stroke has no colour and says
+    it paints a pattern, in a form too (which takes its caller's colour); a plain white fill on
+    the same page stays white."""
+    from beamer2slides.devtools.render_torture import MEDIA, pdf_bytes
+    doc = backend.open(pdf_bytes([PATTERNS], [(b"/BBox [0 0 200 150]", b"100 100 10 10 re f")], MEDIA, SHADING, b""))
+    try:
+        assert [(d["type"], d.get("fill"), d.get("fill_pattern"), d.get("color"), d.get("stroke_pattern"))
+                for d in doc[0].drawings()] == [
+            ("f", None, True, None, None), ("f", (1.0, 1.0, 1.0), False, None, None), ("s", None, None, None, True),
+            ("f", None, True, None, None)]
+    finally:
+        doc.close()
+
+
 def _dark_rows(img: np.ndarray, y: float, zoom: float) -> int:
     """How many pixels of the column at x = 100 pt are dark within 4 pt of page y `y`."""
     column = img[int((y - 4) * zoom):int((y + 4) * zoom), int(100 * zoom), 1]

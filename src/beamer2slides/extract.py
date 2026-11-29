@@ -6,7 +6,7 @@ import math
 import re
 import statistics
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
@@ -1718,8 +1718,9 @@ def _opacity(v: float | None) -> float:
 
 def _visible(d: Drawing) -> tuple[Drawing, DrawingType] | None:
     """What of a drawing shows, and so its type: a fill or stroke at opacity 0 (a tikz node drawn
-    with opacity=0 on an overlay step) is left out, and a drawing with neither is none."""
-    fill = d["type"] in ("f", "fs") and _opacity(d.get("fill_opacity")) > 0
+    with opacity=0 on an overlay step) is left out, and a drawing with neither is none. A fill
+    that paints a pattern is a picture, not a drawing's colour (`_pattern_pieces`)."""
+    fill = d["type"] in ("f", "fs") and not d.get("fill_pattern") and _opacity(d.get("fill_opacity")) > 0
     stroke = d["type"] in ("s", "fs") and _opacity(d.get("stroke_opacity")) > 0
     if fill and stroke:
         return d, "fs"
@@ -1774,8 +1775,30 @@ def _rule_box(d: Drawing) -> Drawing:
     half_x, half_y = (width / 2, reach) if abs(bx - ax) <= 0.01 else (reach, width / 2)
     rect = (min(ax, bx) - half_x, min(ay, by) - half_y, max(ax, bx) + half_x, max(ay, by) + half_y)
     return fill_drawing(items=[("re", rect)], rect=rect, even_odd=False, fill=d.get("color"),
+                        pattern=bool(d.get("stroke_pattern")),
                         fill_opacity=_opacity(d.get("stroke_opacity")), obj=d["object"],
                         soft_mask=bool(d.get("soft_mask")))
+
+
+def _pattern_pieces(drawings: list[Drawing], clips: Mapping[int, Box | None]) -> list[tuple[Drawing, tuple[int, int, int, int]]]:
+    """The fills that paint a pattern (`Drawing.fill_pattern`), each with what its clip lets show
+    of its path on whole points: a shading as `sh` draws it, which is how PDFium reports one
+    (`ImageInfo`). Ghostscript writes pgf's shadings as such fills, where pdfTeX writes `sh` in a
+    form: beamer's ball bullet is `/Pattern cs /R7 scn 22.1 118.8 5.1 5.1 re f`, a block's title
+    shading another 349 x 4 pt `re f`, read as opaque white squares and a white panel. As pieces
+    they read as pdfTeX's ([22, 118, 28, 124] for the ball's [22.1, 118.8, 27.3, 123.9])."""
+    out: list[tuple[Drawing, tuple[int, int, int, int]]] = []
+    for d in drawings:
+        if d["type"] not in ("f", "fs") or not d.get("fill_pattern") or _opacity(d.get("fill_opacity")) <= 0:
+            continue
+        rect: Box | None = d["rect"]
+        clip = clips.get(d["object"])
+        if clip is not None and clip_cuts(d["rect"], clip):
+            rect = clipped_box(d["rect"], clip)
+        if rect is not None:
+            x0, y0, x1, y1 = rect
+            out.append((d, (math.floor(x0), math.floor(y0), math.ceil(x1), math.ceil(y1))))
+    return out
 
 
 def _shadow_pieces(drawings: list[Drawing]) -> list[tuple[int, int, int, int]]:
@@ -2184,6 +2207,8 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
               for i, info in enumerate(page.images())]
     images += [_image(f"p{n}i{len(images) + i}", b, [b[2] - b[0], b[3] - b[1]], None, "")
                for i, b in enumerate(_shadow_pieces(page_drawings))]
+    images += [_image(f"p{n}i{len(images) + i}", b, [b[2] - b[0], b[3] - b[1]], marks.get(d["object"]), "")
+               for i, (d, b) in enumerate(_pattern_pieces(page_drawings, visibility.clips))]
 
     # ids are indices into page.drawings() (render.crop_overlay finds the objects by them), so a
     # drawing that does not show, or that its clip leaves nothing of, leaves a gap

@@ -30,6 +30,7 @@ from ..api import AXIS, PageSpace, actual_text, fill_drawing, drawn_width, image
 from ..api import MASK_FILL_SAMPLES, mask_fill, paints_its_box, width_on_ink, with_origin
 from .content import FontCache, Parser, PObj
 from .fonts import Font
+from .painted import Painted, names_patterns, painted
 from .render import render_page
 from . import navigation
 from .document import PdfFile, read, write_file
@@ -135,6 +136,7 @@ class Page:
         self.turn: int = self.rotation
         self.to_page = self.space.to_page
         self._pobjs: list[PObj] | None = None
+        self._painted: list[Painted] | None = None
         self._objects: list[PageObject] | None = None
         self._ids: dict[int, int] = {}           # id(PObj) -> object id, once objects() ran
         self._bounds: list[Box] | None = None
@@ -172,6 +174,18 @@ class Page:
                 pass  # what was parsed stands, as when PDFium gives up on a stream
             self._pobjs = objs
         return self._pobjs
+
+    def painted(self) -> list[Painted]:
+        """How each object paints beyond its colour state (`painted.painted`), by id: what
+        `pdfium_backend` asks this parser where PDFium's API does not say."""
+        if self._painted is None:
+            self._painted = painted(self._parse())
+        return self._painted
+
+    def names_patterns(self) -> bool:
+        """Whether the page's resources can paint a pattern (`painted.names_patterns`), without
+        parsing its content."""
+        return names_patterns(self.doc.pdf, self.dict.get("Resources"))
 
     def objects(self) -> list[PageObject]:
         if self._objects is None:
@@ -384,6 +398,7 @@ class Page:
         out: list[Drawing] = []
         pobjs = self._parse()
         masks = self._mask_fills()
+        paints = self.painted()
         for po in self.objects():
             o = pobjs[po.id]
             if po.id in masks and o.active:
@@ -393,6 +408,7 @@ class Page:
                 continue
             if po.type != OBJ_PATH or not o.active:
                 continue
+            paint = paints[po.id]
             segments = self._segments(po.id)
             if o.fill_type:
                 path = trace(segments, filled=True)
@@ -400,7 +416,7 @@ class Page:
                     items, rect = path
                     opacity = _alpha255(o.fill_alpha) / 255 if o.fill is not None else 1.0
                     out.append(fill_drawing(items=items, rect=rect, even_odd=o.fill_type == 1, fill=_rgb(o.fill),
-                                            fill_opacity=opacity, obj=po.id,
+                                            pattern=paint.fill_pattern, fill_opacity=opacity, obj=po.id,
                                             soft_mask=opacity == 1.0 and o.has_transparency))
             if o.stroked:
                 a, b, c, d, _, _ = po.matrix
@@ -408,7 +424,7 @@ class Page:
                 if path:
                     items, rect = path
                     scale = math.sqrt(abs(a * d - b * c))
-                    add_stroke(out, items=items, rect=rect, color=_rgb(o.stroke),
+                    add_stroke(out, items=items, rect=rect, color=_rgb(o.stroke), pattern=paint.stroke_pattern,
                                stroke_opacity=_alpha255(o.stroke_alpha) / 255 if o.stroke is not None else 1.0,
                                # (PDFium keeps the dash in floats)
                                width=o.line_width * scale, dash=tuple(float32(v) * scale for v in o.dash),

@@ -398,6 +398,7 @@ def _drawing(value: Wire) -> Drawing:
     obj = as_int(item(d, "object", "a drawing"), "a drawing's object")
     if kind == "s":
         return {"type": "s", "items": items, "rect": rect, "color": _rgb(item(d, "color", "a stroke")),
+                "stroke_pattern": as_bool(item(d, "stroke_pattern", "a stroke"), "stroke_pattern"),
                 "stroke_opacity": as_float(item(d, "stroke_opacity", "a stroke"), "stroke_opacity"),
                 "width": as_float(item(d, "width", "a stroke"), "a stroke's width"),
                 "dash": _dash(item(d, "dash", "a stroke")),
@@ -405,10 +406,12 @@ def _drawing(value: Wire) -> Drawing:
                 "cap": _cap(item(d, "cap", "a stroke")), "object": obj}
     out = fill_drawing(items=items, rect=rect, even_odd=as_bool(item(d, "even_odd", "a fill"), "even_odd"),
                        fill=_rgb(item(d, "fill", "a fill")),
+                       pattern=as_bool(item(d, "fill_pattern", "a fill"), "fill_pattern"),
                        fill_opacity=as_float(item(d, "fill_opacity", "a fill"), "fill_opacity"), obj=obj,
                        soft_mask=as_bool(item(d, "soft_mask", "a fill"), "soft_mask"))
     if kind == "fs":
         out["color"] = _rgb(item(d, "color", "a stroke"))
+        out["stroke_pattern"] = as_bool(item(d, "stroke_pattern", "a stroke"), "stroke_pattern")
         out["stroke_opacity"] = as_float(item(d, "stroke_opacity", "a stroke"), "stroke_opacity")
         out["width"] = as_float(item(d, "width", "a stroke"), "a stroke's width")
         out["dash"] = _dash(item(d, "dash", "a stroke"))

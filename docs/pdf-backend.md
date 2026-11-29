@@ -96,6 +96,17 @@ names, arrays, dicts and booleans are left out; a `BDC` naming a missing `/Prope
 nothing; a form's contents start with no marks (the marks around the `Do` are the form's own).
 `extract` reads the `B2S` marks slides.sty writes around each element (adopted pages).
 
+A drawing whose fill or stroke paints a **pattern** (a Pattern colour space: a shading or a tiling
+cell) says so (`fill_pattern`, `stroke_pattern`) and has no colour (`fill`/`color` None): PDFium
+answers the colour reference, white for a shading pattern, and Ghostscript writes pgf's shadings
+as such fills (`/Pattern cs /R7 scn ... re f`; dvips' ball is a page-size one), which read as
+opaque white covers, bullets and panels. PDFium's API names no colour space, so `pdfium_backend`
+asks the pure parser (`pure.painted`, the same function `pure` answers from): only for a page
+whose resources, or a form's in them, hold a /Pattern dictionary (`names_patterns`, read without
+parsing the content, so other pages are parsed once), and only where the parser's objects are
+PDFium's one for one (else PDFium's answers stand). `extract` reads a pattern fill as a shading on
+whole points of what its clip lets show (`_pattern_pieces`), as PDFium reports pdfTeX's `sh`.
+
 The requests are batched where the pipeline would otherwise make one call per item:
 `object_bounds()` gives every object's box at once (render's eraser looks at all of them) and
 `glyph_widths` takes a list (small-caps detection asks per character).

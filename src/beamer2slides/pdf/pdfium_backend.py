@@ -26,6 +26,7 @@ from .api import (AXIS, COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_FORM, OBJ_IMAGE,
                   dropped_stroke, fill_drawing, font_metrics, drawn_width, glyph_texts, actual_text, with_origin, width_on_ink,
                   MASK_FILL_SAMPLES, mask_fill, paints_its_box, join_surrogates, joins, line_cap, mul,
                   image_digest, pixel_bounds, render_matrix, stretch_across, trace, transform_box)
+from .pure.painted import PLAIN, Painted
 
 if TYPE_CHECKING:
     from ctypes import _Pointer
@@ -37,6 +38,8 @@ if TYPE_CHECKING:
     FontHandle: TypeAlias = _Pointer[R.struct_fpdf_font_t__]
     BitmapHandle: TypeAlias = _Pointer[R.struct_fpdf_bitmap_t__]
     TextPageHandle: TypeAlias = _Pointer[R.struct_fpdf_textpage_t__]
+
+    from .pure.backend import Document as PureDocument, Page as PurePage
 
 # Document._pages and Page.doc are a cycle: a document dropped without close() waits for the
 # garbage collector, which may not have run when pypdfium2's exit hook lists what is still open
@@ -234,6 +237,7 @@ class Page:
         self._traced: dict[tuple[int, bool], tuple[list[DrawingItem], Box] | None] = {}
         self._hairline = 0.0    # pt: the thinnest stroke `render` draws (set_hairline)
         self._strokes: list[tuple[ObjHandle, float, float]] | None = None
+        self._paint: list[Painted] | None = None
 
     @property
     def rect(self) -> Box:
@@ -525,9 +529,29 @@ class Page:
 
     # ------------------------------------------------------------------ paths
 
+    def _painting(self) -> list[Painted]:
+        """How each object paints where PDFium's API does not say (`pure.painted`), by id, from
+        the pure parser's objects: PDFium's one for one, which they are on every test page. Asked
+        only of a page whose resources can paint a pattern (`names_patterns`, read without its
+        content), so most pages are parsed once; PLAIN for each object where the parser does not
+        read the file or names other objects than PDFium (PDFium's answers then stand alone)."""
+        if self._paint is None:
+            objects = self.objects()
+            self._paint = [PLAIN] * len(objects)
+            try:
+                pure = self.doc.pure_page(self.index)
+                if pure is not None and pure.names_patterns():
+                    paint = pure.painted()
+                    if [po.type for po in pure.objects()] == [po.type for po in objects]:
+                        self._paint = paint
+            except Exception:  # noqa: BLE001 - the parser's trouble with a file PDFium reads: PDFium's answers
+                pass
+        return self._paint
+
     def drawings(self) -> list[Drawing]:
         out: list[Drawing] = []
         masks = self._mask_fills()
+        paints = self._painting()
         for po in self.objects():
             handle = self._handles[po.id]
             if po.id in masks and _is_active(handle):
@@ -537,6 +561,7 @@ class Page:
                 continue
             if po.type != OBJ_PATH or not _is_active(handle):
                 continue
+            paint = paints[po.id]
             fillmode, stroke = ctypes.c_int(), ctypes.c_int()
             if not R.FPDFPath_GetDrawMode(handle, fillmode, stroke):
                 continue
@@ -549,7 +574,7 @@ class Page:
                     out.append(fill_drawing(
                         items=items, rect=rect, even_odd=fillmode.value == 1,
                         fill=(fill[0] / 255, fill[1] / 255, fill[2] / 255) if fill is not None else None,
-                        fill_opacity=opacity, obj=po.id,
+                        pattern=paint.fill_pattern, fill_opacity=opacity, obj=po.id,
                         # transparency without alpha: a soft mask (or a blend mode)
                         soft_mask=opacity == 1.0 and bool(R.FPDFPageObj_HasTransparency(handle))))
             if stroke.value:
@@ -564,6 +589,7 @@ class Page:
                     dash, phase = _dash(handle)
                     add_stroke(out, items=items, rect=rect,
                                color=(color[0] / 255, color[1] / 255, color[2] / 255) if color is not None else None,
+                               pattern=paint.stroke_pattern,
                                stroke_opacity=color[3] / 255 if color is not None else 1.0,
                                width=width.value * scale, dash=tuple(v * scale for v in dash),
                                dash_phase=phase * scale, cap=line_cap(R.FPDFPageObj_GetLineCap(handle)), obj=po.id)
@@ -834,6 +860,26 @@ class Document:
         except pdfium.PdfiumError as e:
             raise PdfError(str(e)) from e
         self._pages: dict[int, Page] = {}
+        self._pure: PureDocument | None = None
+        self._pure_read = False
+
+    def pure_page(self, index: int) -> PurePage | None:
+        """Page `index` as the pure parser reads this file (opened the first time it is asked),
+        None where it does not read it: what PDFium's API does not say of a page is asked of it
+        (`Page._painting`)."""
+        if not self._pure_read:
+            self._pure_read = True
+            from .pure.backend import Document as PureDocument
+            try:
+                self._pure = PureDocument(self._source)
+            except PdfError:
+                self._pure = None
+        if self._pure is None:
+            return None
+        try:
+            return self._pure[index]
+        except PdfError:
+            return None
 
     def __len__(self) -> int:
         return len(self.pdf)
@@ -908,6 +954,9 @@ class Document:
 
     def close(self) -> None:
         self._pages.clear()
+        if self._pure is not None:
+            self._pure.close()
+            self._pure = None
         self.pdf.close()
 
 

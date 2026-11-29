@@ -177,11 +177,17 @@ class _DrawingKeys(TypedDict):
 class Drawing(_DrawingKeys, total=False):
     """One painted path. "f" fill, "s" stroke, "fs" both with the same items."""
 
-    fill: Rgb | None            # 0-1 RGB ("f", "fs")
+    fill: Rgb | None            # 0-1 RGB ("f", "fs"); None for a pattern
+    # The fill paints a pattern (a shading or a tiling cell: Ghostscript's pgf shadings, dvips'
+    # balls), not a colour: what shows is the pattern's, within its path, which it need not cover
+    # (dvips fills the whole page for one 5 pt ball). PDFium's colour for it is a placeholder
+    # (white for a shading), so `fill` is None (`pure.painted`).
+    fill_pattern: bool
     fill_opacity: float
     even_odd: bool
     soft_mask: bool             # transparency without alpha: a soft mask or a blend mode
-    color: Rgb | None           # 0-1 RGB stroke ("s", "fs")
+    color: Rgb | None           # 0-1 RGB stroke ("s", "fs"); None for a pattern
+    stroke_pattern: bool        # the stroke paints a pattern, not a colour (as `fill_pattern`)
     stroke_opacity: float
     width: float                # stroke width as drawn
     # The stroke's dash pattern (`d`, or an ExtGState's /D) as drawn: on and off lengths and the
@@ -192,11 +198,11 @@ class Drawing(_DrawingKeys, total=False):
     cap: LineCap                # how each open end of the stroke is drawn
 
 
-def fill_drawing(*, items: list[DrawingItem], rect: Box, even_odd: bool, fill: Rgb | None, fill_opacity: float,
-                 obj: int, soft_mask: bool) -> Drawing:
-    """A path's fill as every backend writes it."""
-    return {"type": "f", "items": items, "rect": rect, "even_odd": even_odd, "fill": fill,
-            "fill_opacity": fill_opacity, "object": obj, "soft_mask": soft_mask}
+def fill_drawing(*, items: list[DrawingItem], rect: Box, even_odd: bool, fill: Rgb | None, pattern: bool,
+                 fill_opacity: float, obj: int, soft_mask: bool) -> Drawing:
+    """A path's fill as every backend writes it (`fill` None where it paints a `pattern`)."""
+    return {"type": "f", "items": items, "rect": rect, "even_odd": even_odd, "fill": None if pattern else fill,
+            "fill_pattern": pattern, "fill_opacity": fill_opacity, "object": obj, "soft_mask": soft_mask}
 
 
 # A stencil mask (an image with /ImageMask true, or no /ColorSpace: PDFium reads both alike) paints
@@ -230,17 +236,20 @@ def mask_fill(matrix: Matrix, fill: tuple[int, int, int, int], obj: int) -> Draw
         return None
     items, rect = traced
     return fill_drawing(items=items, rect=rect, even_odd=False, fill=(fill[0] / 255, fill[1] / 255, fill[2] / 255),
-                        fill_opacity=1.0, obj=obj, soft_mask=False)
+                        pattern=False, fill_opacity=1.0, obj=obj, soft_mask=False)
 
 
-def add_stroke(out: list[Drawing], *, items: list[DrawingItem], rect: Box, color: Rgb | None,
+def add_stroke(out: list[Drawing], *, items: list[DrawingItem], rect: Box, color: Rgb | None, pattern: bool,
                stroke_opacity: float, width: float, dash: tuple[float, ...], dash_phase: float, cap: LineCap,
                obj: int) -> None:
     """A path's stroke onto `out`: its own drawing, or - when the drawing before it is the same
-    path's fill with the same items - that fill made "fs" (its keys kept, the stroke's added)."""
+    path's fill with the same items - that fill made "fs" (its keys kept, the stroke's added).
+    `color` None where it paints a `pattern`."""
+    color = None if pattern else color
     prev = out[-1] if out else None
     if prev is not None and prev["type"] == "f" and prev["items"] == items:
         prev["color"] = color
+        prev["stroke_pattern"] = pattern
         prev["stroke_opacity"] = stroke_opacity
         prev["width"] = width
         prev["dash"] = dash
@@ -248,8 +257,8 @@ def add_stroke(out: list[Drawing], *, items: list[DrawingItem], rect: Box, color
         prev["cap"] = cap
         prev["type"] = "fs"
     else:
-        out.append({"type": "s", "items": items, "rect": rect, "color": color, "stroke_opacity": stroke_opacity,
-                    "width": width, "dash": dash, "dash_phase": dash_phase, "cap": cap, "object": obj})
+        out.append({"type": "s", "items": items, "rect": rect, "color": color, "stroke_pattern": pattern,
+                    "stroke_opacity": stroke_opacity, "width": width, "dash": dash, "dash_phase": dash_phase, "cap": cap, "object": obj})
 
 
 class ImageInfo(TypedDict):

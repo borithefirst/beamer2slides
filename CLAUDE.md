@@ -83,6 +83,10 @@ decorations) is a picture, or baked into a per-slide background picture.
   in one opaque colour (ps2pdf's dvips rules) is a filled `re` drawing, no image
   (`api.paints_its_box`; render's eraser takes it as a path, `Eraser.drawn`); a filled box as thin
   as a stroked bar is a fraction bar too (`analyse_graphics`).
+  What PDFium's API does not say of a path's paint (a Pattern colour space: Ghostscript's pgf
+  shadings read white) the pure parser answers for both backends (`pure.painted`; on pdfium only a
+  page whose resources name a /Pattern, `names_patterns`): drawing `fill_pattern`/`stroke_pattern`,
+  colour None, read by extract as a shading on whole points (`_pattern_pieces`), no cover.
   **PDFium is not thread-safe**: every PDF read stays on the main thread. `pdf.Document` opens a
   file whose widgets a printed page shows (Print set, Hidden/NoView not) rewritten with their
   normal appearances drawn after the page's own objects (`pdf/printed.py`, `as_printed`, every
