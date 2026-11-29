@@ -198,7 +198,9 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   line under it, `ends_measure`, set in `PARINDENT_EM` at most (an \hfill line is none); a line opening on a footnote mark under one is the next note,
   `opens_on_mark`, and a note's ragged line under its mark's line is judged by the wrap tests alone; the margin's fallback ignores text larger than the body; lines smaller than
   the body may stand at its \baselineskip, a size group closed before its \par, `OUTER_PITCH`; the
-  next line's first word is a formula it opens on, whole to its word space, `line_break_width`); classify records where wrapped lines start
+  next line's first word is a formula it opens on, whole to its word space (no gap under
+  JOIN_GAP is one, `formula_joins`), or words TeX ties by convention, 'p.~407', 'B.~Woodworth',
+  no sentence space between, `tied`, `line_break_width`); classify records where wrapped lines start
   (`line_starts`: the whole first span, a space only where the page leaves one, a line opening on
   a hole at that hole) so emit measures a paragraph without TeX widths; CJK breaks anywhere but inside a kinsoku unit
   ('下，', `kinsoku_unit`) and joins with no space (`classify.cjk`), but luatexja's xkanjiskip

@@ -437,3 +437,116 @@ def test_an_hfill_line_ending_at_the_margin_keeps_the_line_under_it_apart():
     words += words_of(SS10, 10.909, 137.2, [("Short", 28.35, 52.84), ("line", 56.47, 72.14), ("after.", 75.78, 99.87)])
     texts = paragraphs(page(PLAIN, words, []), 10.9)
     assert "Draft prepared for the steering committee meeting of March" in texts and "Short line after." in texts, texts
+
+
+# The academic hunt's r_eqwrap (default theme, 4:3): 'Each worker computes ... its own local loss'
+# wrapped before the inline formula $g(x) = \nabla F(x;\xi)$ (77.1 pt), set in beamer's sans math.
+LOSS_LINE = [("Each", 28.35, 50.57), ("worker", 54.2, 83.81), ("computes", 87.44, 130.62), ("a", 134.26, 139.5),
+             ("stochastic", 143.13, 188.27), ("gradient", 191.91, 228.95), ("of", 232.6, 241.38), ("its", 245.01, 255.72),
+             ("own", 259.36, 277.59), ("local", 281.23, 302.26), ("loss", 305.9, 322.3)]
+G_OF_X: list[Word] = [("g", SSI10, 10.909, 28.35, 33.8, 159.53), ("(", SS10, 10.909, 34.98, 39.22, 159.53),
+                      ("x", SSI10, 10.909, 39.23, 44.26, 159.53), (") =", SS10, 10.909, 45.26, 61.0, 159.53),
+                      (" ∇", "CMSY10", 10.909, 61.0, 73.13, 159.53), ("F", SSI10, 10.909, 73.14, 79.34, 159.53),
+                      ("(", SS10, 10.909, 80.81, 85.04, 159.53), ("x", SSI10, 10.909, 85.05, 90.08, 159.53),
+                      (";", SS10, 10.909, 91.08, 94.1, 159.53), (" ξ", "CMMI10", 10.909, 94.1, 100.69, 159.53),
+                      (")", SS10, 10.909, 101.2, 105.43, 159.53), ("before", SS10, 10.909, 109.07, 136.89, 159.53),
+                      ("averaging.", SS10, 10.909, 140.53, 186.75, 159.53)]
+
+
+def formula_line_page(first: list[tuple[str, float, float]]) -> RawPage:
+    words = words_of(SS12, 14.346, 21.06, [("Setting", 8.5, 50.19)])
+    return page(PLAIN, words + words_of(SS10, 10.909, 145.98, first) + G_OF_X, [])
+
+
+def test_a_line_wrapped_before_an_inline_formula_in_sans_math_stays_whole():
+    """'g(x) = ∇F(x; ξ)' would not have fitted after 'loss' (reach 402 pt, the measure 334.48).
+    Its 'g' stands 0.108 em from its '(' (CMSSI10's italic correction, over the 0.1 em between a
+    word's pieces) and its ';' a thin space from its ' ξ' (kept in the span): measured by the 'g'
+    alone (5.45 pt), the formula seemed to fit and the sentence was cut in two."""
+    texts = paragraphs(formula_line_page(LOSS_LINE), 10.9)
+    assert any(t.startswith("Each worker") and t.endswith("before averaging.") for t in texts), texts
+
+
+def test_a_line_ended_by_hand_before_an_inline_formula_that_fitted_stays_apart():
+    """After 'gradient' (228.95) the formula, 77.1 pt to its word space before 'before', would
+    have fitted (the measure 334.48); with 'before' (108.5 pt) it would not: the formula ends at
+    its word space, and the line was ended by hand."""
+    texts = paragraphs(formula_line_page(LOSS_LINE[:6]), 10.9)
+    assert "Each worker computes a stochastic gradient" in texts, texts
+
+
+# The academic hunt's r_enumwrap3 (Warsaw, 4:3, T1 sans): \citep[p.~407]{...} wrapped at its tie.
+SFSS = "SFSS1095"
+AFFECTIVE = [("Affective", 50.16, 89.51), (":", 89.51, 92.52), ("dislike", 97.34, 124.48), ("of", 128.09, 136.81),
+             ("the", 140.42, 154.7), ("out-group", 158.32, 202.45), ("(Iyengar", 206.06, 242.27), ("et", 245.88, 254.59),
+             ("al.,", 258.2, 271.97), ("2012,", 275.58, 300.24)]
+P_407 = [("p.", 50.17, 58.74), ("407).", 62.35, 85.81)]
+
+
+def cited_items_page(affective: list[tuple[str, float, float]], page_no: list[tuple[str, float, float]]) -> RawPage:
+    words = words_of("SFSS1440", 14.346, 15.26, [("What", 13.06, 44.49), ("is", 49.06, 57.53), ("polarisation?", 62.1, 134.01)])
+    words += words_of(SFSS, 10.909, 94.37, [("1.", 36.28, 44.7), ("Ideological", 50.16, 97.39), (":", 97.39, 100.4),
+                                            ("distance", 105.23, 141.77), ("between", 145.38, 181.92), ("group", 185.53, 211.16),
+                                            ("means", 214.79, 243.07), ("(Fiorina", 246.68, 281.72), ("and", 285.33, 301.65)])
+    words += words_of(SFSS, 10.909, 107.91, [("Abrams,", 50.17, 87.21), ("2008).", 90.83, 119.7)])
+    words += words_of(SFSS, 10.909, 124.45, [("2.", 36.28, 44.7)] + affective) + words_of(SFSS, 10.909, 138.0, page_no)
+    words += words_of(SFSS, 10.909, 154.54, [("3.", 36.28, 44.7), ("Network", 50.16, 87.31), (":", 87.31, 90.32),
+                                             ("segregation", 95.15, 146.05), ("of", 149.66, 158.37),
+                                             ("interaction", 161.99, 209.94), ("graphs,", 213.55, 246.13), ("as", 249.75, 259.09),
+                                             ("shown", 262.7, 290.45), ("by", 294.06, 304.29)])
+    words += words_of(SFSS, 10.909, 168.09, [("Conover", 50.17, 86.93), ("et", 90.54, 99.26), ("al.", 102.87, 113.62),
+                                             ("(2011).", 118.45, 151.52)])
+    p = page(PLAIN, words, [])
+    p["images"] = [{"id": "p0i0", "bbox": [0.0, 0.0, 363.0, 21.0], "px": [1500.0, 90.0]}]
+    return p
+
+
+def test_an_item_wrapped_at_a_tied_page_number_stays_whole():
+    """'p.~407).' is one word to TeX (35.6 pt): after '2012,' (300.24) it would not have fitted
+    (reach 339.1, the measure 326.55). Measured by its 'p.' (8.57 pt) it seemed to, and the item
+    was cut in two."""
+    texts = paragraphs(cited_items_page(AFFECTIVE, P_407), 10.9)
+    assert any("2012, p. 407)." in t for t in texts), texts
+
+
+def test_a_sentence_space_after_an_abbreviation_is_no_tie():
+    """A space 0.444 em wide after 'p.' is a sentence's (\\nonfrenchspacing's extra space after a
+    full stop; a tie is the 0.331 em of the line's word spaces): TeX could break there, 'p.'
+    would have fitted after '2012,', and the line was ended by hand."""
+    later = [(t, x0, x1) if t == "p." else (t, x0 + 1.24, x1 + 1.24) for t, x0, x1 in P_407]
+    texts = paragraphs(cited_items_page(AFFECTIVE, later), 10.9)
+    assert not any("2012, p." in t for t in texts), texts
+
+
+def test_a_line_ended_by_hand_before_a_tied_page_number_that_fitted_stays_apart():
+    """After 'out-group' (202.45) the tied 'p. 407).' would have fitted: the line was ended there."""
+    texts = paragraphs(cited_items_page(AFFECTIVE[:6], P_407), 10.9)
+    assert not any("out-group p." in t for t in texts), texts
+
+
+def test_a_bibliography_entry_wrapped_at_a_tied_initial_stays_whole():
+    """BibTeX ties an initial to its name: 'B.~Woodworth.' (69 pt) would not have fitted after
+    'Srebro,' (282.65, the measure 332.52), its 'B.' (10.2 pt) would have, and the entry was cut
+    in two (the academic hunt's d3 p8: CambridgeUS, \\bibitem with beamer's article icon)."""
+    words = words_of("SFSS1440", 14.346, 31.25, [("References", 8.5, 68.77)])
+    words += words_of(SFSS, 10.909, 114.27, [("Y.", 30.31, 40.5), ("Arjevani,", 44.11, 83.93), ("Y.", 87.54, 97.73),
+                                             ("Carmon,", 101.35, 139.4), ("J.", 143.01, 151.12), ("Duchi,", 154.73, 184.03),
+                                             ("D.", 187.65, 198.46), ("Foster,", 202.07, 232.91), ("N.", 236.53, 247.14),
+                                             ("Srebro,", 250.76, 282.65)])
+    words += words_of(SFSS, 10.909, 127.82, [("B.", 30.31, 40.52), ("Woodworth.", 44.13, 99.37), ("Lower", 102.98, 129.53),
+                                             ("bounds", 133.14, 165.25), ("for", 168.87, 180.97),
+                                             ("non-convex", 184.58, 235.25), ("stochastic", 238.86, 283.61),
+                                             ("optimization.", 287.22, 346.12)])
+    words += words_of("SFSI1095", 10.909, 141.37, [("Math.", 30.31, 57.4), ("Prog.", 61.01, 85.43)])
+    words += words_of(SFSS, 10.909, 141.37, [(",", 85.48, 88.49), ("2023.", 92.1, 116.75)])
+    words += words_of(SFSS, 10.909, 160.75, [("S.", 30.31, 39.34), ("Ghadimi,", 42.95, 83.19), ("G.", 86.8, 97.03),
+                                             ("Lan.", 100.65, 120.29), ("Stochastic", 123.9, 170.51), ("first-", 174.14, 195.28),
+                                             ("and", 198.89, 215.21), ("zeroth-order", 218.82, 273.37),
+                                             ("methods", 276.99, 315.26), ("for", 318.87, 330.98)])
+    words += words_of(SFSS, 10.909, 174.3, [("nonconvex", 30.31, 77.37), ("stochastic", 80.98, 125.73),
+                                            ("programming.", 129.34, 191.68)])
+    p = page(PLAIN, words, [])
+    p["images"] = [{"id": f"p0i{k}", "bbox": bbox, "px": [30.0, 40.0]}
+                   for k, bbox in enumerate(([13.0, 104.0, 22.0, 116.0], [13.0, 151.0, 22.0, 163.0]))]
+    texts = paragraphs(p, 10.9)
+    assert any("N. Srebro, B. Woodworth." in t for t in texts), texts

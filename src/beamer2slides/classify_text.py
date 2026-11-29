@@ -10,7 +10,7 @@ from typing import Literal, Protocol, TypedDict
 
 from . import bidi
 from .classify_model import ACCENTS, OUTLINE_MIN, Line, Paragraph, Rect, Span, column_x0
-from .extract import FURNITURE_BAND
+from .extract import FURNITURE_BAND, JOIN_GAP
 from .fonts import MATH_ITALIC_RE, font_info, google_font, written_advance
 from .ir import BulletShape, CardBox, Family, Label, Script
 from .ir import Paragraph as ParagraphJson
@@ -1066,20 +1066,108 @@ def line_break_width(line: "Line") -> float:
     free: an item's second line opening on '∆W = BA' was measured by '∆W' alone (19.4 pt of
     its 50.2), seemed to fit after 'trains only' and cut the item in two (talks r_mathwrap).
     The glue around a sign is crossed when the span on its other side is a formula's (`mathy`):
-    an arrow between words set in text ('Input → Output') stands between word spaces."""
+    an arrow between words set in text ('Input → Output') stands between word spaces. So is a
+    formula's room narrower than a word space (`formula_joins`, `formula_whole`), and a word
+    space TeX ties (`tied`): 'g(x) = ∇F(x; ξ)' was measured by its 'g' (5.45 pt of 77.1),
+    'p.~407).' by its 'p.' (8.57 pt of 35.6); each seemed to fit after the line above, and its
+    paragraph was cut in two there (academic hunt r_eqwrap, r_enumwrap3)."""
     spans = line.content
     head = spans[0]
-    x1 = head.rect.x0 + first_word_width(head, False)
+    split = spaces_split(line)
+    x1 = head.rect.x0 + unit_width(head, split)
+    word_space = word_gap([gap_between(a, b) / line.size for a, b in zip(spans, spans[1:])])
     for a, b in zip(spans, spans[1:]):
-        if len(a.text.split()) != 1 or cjk(a.text[-1:]):
+        if not (len(a.text.split()) == 1 or formula_whole(a, split)) or cjk(a.text[-1:]):
             break  # (the unit ended inside `a`)
         gap = b.rect.x0 - a.rect.x1
-        word = a.text == a.text.rstrip() and not b.text[:1].isspace() and gap <= 0.1 * line.size
+        kept = a.text != a.text.rstrip() or b.text[:1].isspace()  # (a space extract kept in a span)
+        word = not kept and gap <= 0.1 * line.size
         sign = a.text.strip()[-1:] in BREAKS_AFTER and mathy(b) or b.text.strip()[:1] in BREAKS_AFTER and mathy(a)
-        if not (word or sign and gap < 0.9 * line.size):
+        if not (word or sign and gap < 0.9 * line.size or formula_joins(a, b, line, split)
+                or not kept and tied(a, b, gap / line.size, word_space)):
             break
-        x1 = b.rect.x0 + first_word_width(b, False)
+        x1 = b.rect.x0 + unit_width(b, split)
     return x1 - head.rect.x0
+
+
+def unit_width(s: Span, split: bool) -> float:
+    """How far into `s` the unit `line_break_width` measures reaches: the whole of a formula's
+    span holding no word space (`formula_whole`), else its first word."""
+    return s.rect.w if formula_whole(s, split) else first_word_width(s, False)
+
+
+def spaces_split(line: "Line") -> bool:
+    """Are the line's word spaces as wide as extract's word gap (`extract.WORD_GAP`, 0.3 em), so
+    that each of its text spans holds one word? Then a space extract kept in a span - a gap of
+    JOIN_GAP to WORD_GAP, 0.15 to 0.3 em - is narrower than the line's word spaces: a math space
+    (the thin space after a formula's ';', 0.167 em) or a kern, where TeX does not break. On a
+    line whose words are joined in spans (Libertine's 0.25 em spaces, a shrunk line) a kept
+    space may be a word space."""
+    return all(len(s.text.split()) <= 1 for s in line.content
+               if s.info.family not in ("math", "mono") and any(c.isalpha() for c in s.text))
+
+
+def formula_whole(s: Span, split: bool) -> bool:
+    """Does `s`, a formula's span (`mathy`, not code) of several pieces, hold no word space: each
+    of its spaces beside a sign (') =', a relation's thick space) or narrower than the line's word
+    spaces (`split`, `spaces_split`)?"""
+    text = s.text.strip()
+    if " " not in text or not mathy(s) or s.info.family == "mono":
+        return False
+    return split or all(text[i - 1] in BREAKS_AFTER or text[i + 1] in BREAKS_AFTER
+                        for i, c in enumerate(text) if c == " " and text[i + 1] != " ")
+
+
+def formula_joins(a: Span, b: Span, line: "Line", split: bool) -> bool:
+    """Do two neighbouring formula spans (`mathy`, not code) stand closer than a word space?
+    Extract reads no space below JOIN_GAP (0.15 em) - a math letter's italic correction before
+    the next glyph is 0.108 em ('g(' in CMSSI10) or 0.135 em ('F(') - and keeps a space of up to
+    WORD_GAP in the span after it (' ξ' after ';'), narrower than the line's word spaces where
+    those split its spans (`spaces_split`). TeX shrinks a word space to two thirds of itself at
+    the most (CM's 0.222 em)."""
+    if not (mathy(a) and mathy(b)) or "mono" in (a.info.family, b.info.family):
+        return False
+    kept = a.text != a.text.rstrip() or b.text[:1].isspace()
+    return b.rect.x0 - a.rect.x1 < JOIN_GAP * line.size and (split or not kept)
+
+
+# The words TeX's ties (~, \nobreakspace: a word space no line breaks at) conventionally bind to
+# the word after them: an initial to the next initial or the name ('B.~Woodworth', BibTeX's
+# names), natbib's 'et~al.', an abbreviation or a reference's name to its number ('p.~407',
+# 'Fig.~3', 'Section~2'), a title to the name ('Dr.~Who'). The PDF keeps no penalty: a tie is a
+# word space like any other, so the words are known by convention.
+INITIAL = re.compile(r"(?:[^\W\d_]\.-?){1,3}$")
+TIED_TO_NUMBER = frozenset({
+    "p.", "pp.", "fig.", "figs.", "eq.", "eqs.", "sec.", "sect.", "ch.", "chap.", "thm.", "lem.", "def.", "prop.",
+    "cor.", "tab.", "no.", "vol.", "app.", "alg.", "ref.", "refs.", "figure", "figures", "table", "tables",
+    "section", "sections", "chapter", "theorem", "lemma", "equation", "definition", "proposition", "corollary",
+    "algorithm", "appendix", "assumption", "assumptions", "example", "remark", "step", "part", "page", "pages"})
+TIED_TO_NAME = frozenset({"dr.", "mr.", "mrs.", "ms.", "prof.", "st."})
+# What a reference's number opens on: a digit ('407).', '3a', '(2)'), a Roman numeral or a
+# letter standing alone ('Sec.~IV', 'Appendix~A.2') - not a word ('Example The').
+REFERENCE_NUMBER = re.compile(r"\d|[IVXLC]+(?![^\W\d_])|[A-Z](?![^\W\d_])")
+
+
+def tied(a: Span, b: Span, gap: float, word: float) -> bool:
+    """Is the word space `gap` (em) between `a` and `b` one TeX ties by convention (`INITIAL`,
+    `TIED_TO_NUMBER`, `TIED_TO_NAME`, 'et al.'), no wider than the line's own word space `word`
+    (`wide_gap`)? A tie is \\nobreakspace's space, which no space factor widens; under LaTeX's
+    \\nonfrenchspacing a space a line may break at after 'p.' is a sentence's, 0.11 em wider
+    ('p.~407' 0.331 em apart and 'Ideological:' 0.443 em from its next word, r_enumwrap3): a
+    wide gap after the word ended a sentence there ('... in Ch. Then'), where TeX breaks freely.
+    Not in code, nor beside a math font's glyph."""
+    if {a.info.family, b.info.family} & {"mono", "math"}:
+        return False
+    if not WORD_GAP_MIN_EM < gap < 0.9 or wide_gap(gap, word):
+        return False
+    here, after = a.text.strip(), b.text.strip().lstrip("([")
+    if not after:
+        return False
+    if here.casefold() == "et":
+        return after.casefold().startswith("al")
+    if INITIAL.match(here) and here[0].isupper() or here.casefold() in TIED_TO_NAME:
+        return after[0].isupper()
+    return here.casefold() in TIED_TO_NUMBER and REFERENCE_NUMBER.match(after) is not None
 
 
 def mathy(s: Span) -> bool:
