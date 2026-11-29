@@ -573,7 +573,7 @@ class ParagraphsMixin(LinesMixin):
     def runs_into(self, line: Line, below: Line, end: float) -> bool:
         """Whether `below`'s first word would not have fitted after `line` before `end`: TeX
         wrapped `line` into `below`."""
-        return line.x1 + 0.3 * line.size + line_break_width(below) >= end - 0.5
+        return line.x1 + 0.3 * line.size + line_break_width(below, [line]) >= end - 0.5
 
     def hang_holds(self, par: Paragraph, line: Line, pitch: float, reach: float, col_right: float) -> bool:
         """Whether the line after `line`, set in from `par`'s one line, bears out a hanging indent.

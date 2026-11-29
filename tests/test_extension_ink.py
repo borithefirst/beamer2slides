@@ -20,9 +20,10 @@ LIMIT_INK = (133.0, 93.0, 136.0, 99.0)    # another object's glyph inside the âˆ
 
 
 def glyph(font: str, x: float, y: float, advance: float, ascent: float, descent: float, obj: int) -> Char:
+    box = char_box(x, y, 1.0, 0.0, advance, SIZE, ascent, descent)
     return Char(c="ï¿½", font=font, size=SIZE, color=0, alpha=255, origin=(x, y),
-                box=char_box(x, y, 1.0, 0.0, advance, SIZE, ascent, descent), dir=(1.0, 0.0), obj=obj, font_id=0,
-                advance=advance, synthetic=False, ascent=ascent, descent=descent, exact_advance=True)
+                box=box, dir=(1.0, 0.0), obj=obj, font_id=0,
+                advance=advance, synthetic=False, ascent=ascent, descent=descent, exact_advance=True, ink=box)
 
 
 class Inked(Page):
