@@ -12,7 +12,7 @@ from beamer2slides.classify import Rect, classify_page
 from beamer2slides.gslides import EMU_PER_PT
 from beamer2slides.ir import slide_json
 from beamer2slides.json_types import JsonObject
-from beamer2slides.raw_types import RawImage, RawPage, RawSpan
+from beamer2slides.raw_types import RawDrawing, RawImage, RawPage, RawSpan
 from beamer2slides.google_types import slides_json
 
 from .json_reads import jnum, jnums, jobj, jobjs, jstr
@@ -171,3 +171,82 @@ def test_a_bidi_mark_takes_no_room(mark: str) -> None:
     plain, marked = text_run("O(1) abc", BODY), text_run(f"{mark}O(1) abc{mark}", BODY)
     assert emit.slides_width([marked], SCALE, FONTS) == pytest.approx(emit.slides_width([plain], SCALE, FONTS))
     assert text_layout.advance(mark, {"fontFamily": "Arial"}, 10.0) == 0.0
+
+
+# -- an item's words beside a block in the next column ------------------------------------------
+
+KUFI = "NotoKufiArabic-Regular"
+ITEMS = ["بناء نموذج لغوي كبير", "تقييم النموذج على المهام"]
+BLOCK_LINE = "النموذج يتفوق على النماذج"
+Word = tuple[str, float, float, float, float, str]
+"""Logical text, x0, x1, baseline, size, colour."""
+
+
+def kufi(word: Word) -> RawSpan:
+    """A word as XeTeX set it in Noto Kufi Arabic (its box 1.28 em above the baseline, 0.62 below)."""
+    text, x0, x1, baseline, size, colour = word
+    return {"id": "", "text": text[::-1], "font": KUFI, "size": size, "color": colour, "alpha": 255,
+            "origin": [x0, baseline], "bbox": [x0, baseline - 1.28 * size, x1, baseline + 0.62 * size],
+            "dir": [1.0, 0.0], "smallcaps": False}
+
+
+def fill(k: int, box: list[float], colour: str, masked: bool) -> RawDrawing:
+    x0, y0, x1, y1 = box
+    return {"id": f"p0d{k}", "type": "f", "items": "re", "bbox": box, "fill": colour, "stroke": None, "width": None,
+            "fill_opacity": 1.0, "stroke_opacity": 1.0, "soft_mask": masked, "corners": {},
+            "path": [("re", [[x0, y0], [x1, y1]])]}
+
+
+def items_beside_block(row: list[Word], images: list[RawImage], drawings: list[RawDrawing]) -> RawPage:
+    spans = [kufi(w) for w in row]
+    for i, s in enumerate(spans):
+        s["id"] = f"p0s{i}"
+    return {"index": 0, "label": "1", "size": [362.83, 272.13], "spans": spans, "images": images,
+            "drawings": drawings, "links": [], "frame_label": None}
+
+
+K1_WORDS: list[Word] = [
+    ("كبير", 56.91, 75.2, 104.41, 10.91, "#000000"), ("لغوي", 78.81, 104.02, 104.41, 10.91, "#000000"),
+    ("نموذج", 107.63, 136.23, 104.41, 10.91, "#000000"), ("بناء", 139.85, 155.74, 104.41, 10.91, "#000000"),
+    ("المهام", 43.4, 76.04, 123.69, 10.91, "#000000"), ("على", 79.75, 99.7, 123.69, 10.91, "#000000"),
+    ("النموذج", 103.31, 138.85, 123.69, 10.91, "#000000"), ("تقييم", 142.56, 169.26, 123.69, 10.91, "#000000"),
+    ("الخلاصة", 247.92, 287.01, 110.0, 11.96, "#ffffff"),
+    ("النماذج", 190.74, 223.69, 126.26, 10.91, "#000000"), ("على", 227.39, 247.35, 126.26, 10.91, "#000000"),
+    ("يتفوق", 250.96, 281.55, 126.26, 10.91, "#000000"), ("النموذج", 285.16, 320.7, 126.26, 10.91, "#000000"),
+    ("السابقة", 249.23, 285.71, 139.81, 10.91, "#000000")]
+
+
+def test_an_arabic_item_is_no_line_of_the_block_beside_it():
+    """The k_rtl/k1 frame (XeTeX, babel bidi=default, Madrid): two Arabic items in the left
+    column, their balls hung 15 pt right of their words, the second one's under the edge of the
+    block in the right column. 'تقييم' starts that item 1.6 em left of the block's body, 1.97 em
+    before the block's first line on a row 2.6 pt lower, in the words' colour: the two joined
+    across the panel's edge into one line, the item's words after the block's, and the item lost
+    its ball."""
+    balls: list[RawImage] = [{"id": "p0i0", "bbox": [171.0, 93.0, 182.0, 105.0], "px": [12, 12]},
+                             {"id": "p0i1", "bbox": [184.0, 113.0, 196.0, 124.0], "px": [12, 11]}]
+    block = [fill(0, [186.74, 97.91, 348.2, 113.48], "#262686", False),
+             fill(1, [190.74, 102.39, 352.2, 149.49], "#000000", True),
+             fill(2, [186.74, 115.98, 348.2, 145.49], "#e9e9f3", False)]
+    slide = slide_json(classify_page(items_beside_block(K1_WORDS, balls, block), SIZE))
+    paras = [p for e in texts(slide) for p in paragraphs(e)]
+    got = [words(p) for p in paras]
+    assert ITEMS[1] in got and BLOCK_LINE in got, got
+    item = next(p for p in paras if words(p) == ITEMS[1])
+    assert jobj(item, "bullet")["kind"] == "image" and item.get("direction") == "rtl"
+
+
+def test_a_word_a_space_outside_a_box_of_its_colour_still_runs_on_into_it():
+    """The rule's other side: an inline \\colorbox in the words' colour, its edge a word space
+    (3.6 pt, 0.33 em) from the words either side and its \\fboxsep (3 pt) around the boxed word,
+    is one line with them (gaps of 0.6 em, wide enough to be asked about): the box and its word a
+    hole of that line."""
+    row: list[Word] = [("خلاصة", 253.0, 283.0, 123.69, 10.91, "#000000"),
+                       ("النموذج", 210.0, 246.4, 123.69, 10.91, "#000000"),
+                       ("على", 183.4, 203.4, 123.69, 10.91, "#000000")]
+    box = [fill(0, [207.0, 112.0, 249.4, 129.0], "#e9e9f3", False)]
+    slide = slide_json(classify_page(items_beside_block(row, [], box), SIZE))
+    [text] = texts(slide)
+    assert [words(p) for p in paragraphs(text)] == ["خلاصة على"]
+    [hole] = [e for e in jobjs(slide, "elements") if e["kind"] == "image"]
+    assert hole["anchor"] == text["id"] and hole["alt"] == "النموذج"

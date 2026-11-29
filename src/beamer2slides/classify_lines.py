@@ -400,7 +400,10 @@ class LinesMixin(GraphicsMixin):
                 asked = gap > (GUTTER_ASK_EM if prose else GUTTER_WIDE_EM) * big \
                     or prose and GUTTER_KERN_EM * big < gap < GUTTER_SHRUNK_EM * big \
                     or prose and gap >= GUTTER_SHRUNK_EM * big and self.column_start(starts, a, b)
-                if same_row and gap <= 2.0 * big and (panel[i] == panel[j] or a.color == b.color
+                if same_row and gap <= 2.0 * big and (panel[i] == panel[j]
+                                                      or a.color == b.color and not (
+                                                          asked and words[i] and words[j]
+                                                          and self.outside_panel(a, b, panel[i], panel[j], big))
                                                       or self.over_panel_edge(a, b, panel[i], panel[j], gap, big)) \
                         and artwork[i] == artwork[j] \
                         and not (asked and (between(i, j, False)
@@ -1245,6 +1248,27 @@ class LinesMixin(GraphicsMixin):
             if box.contains(r.x0 + 0.1, r.cy) and not box.contains(r.cx, r.cy) and r.w <= 1.5 * size:
                 return True
         return False
+
+    def outside_panel(self, a: Span, b: Span, pa: int | None, pb: int | None, size: float) -> bool:
+        """Of two words, one stands on a panel and the other on none, more than any word space
+        (GUTTER_WIDE_EM) outside that panel's edge: the words of two texts, whatever their colour.
+        A line runs on into a box of its own colour only a word space from its edge (an inline
+        \\colorbox, 0.33 em before its \\fboxsep). An Arabic item's first word, 'تقييم', ended
+        1.6 em before the block in the column beside it, its ball under the block's edge (XeTeX
+        hung it 15 pt right of the item's words), and joined the block's first line 1.97 em away,
+        2.6 pt lower: one line read as the block's words, two em spaces and the item's, and the
+        item without its ball (variations k_rtl/k1). Over the built and hunt decks the words a
+        panel's edge parts that do run on are numbers (a listing's line numbers 1.2-1.41 em
+        outside its frame, Bergen's label column 0.67 em), or both on panels of their own
+        (AnnArbor's headline, 0.92 em from either; a diagram's 'B' and 'C')."""
+        if pa is None and pb is not None:
+            outer, p = a, pb
+        elif pb is None and pa is not None:
+            outer, p = b, pa
+        else:
+            return False
+        box, r = self.panels[p].bbox, outer.rect
+        return max(box.x0 - r.x1, r.x0 - box.x1) > GUTTER_WIDE_EM * size
 
     def figure_label_apart(self, spans: list[Span], a: Span, b: Span, gap: float, size: float) -> bool:
         """A figure's label beside a column of words right of the figure (a pie's pin label

@@ -872,10 +872,14 @@ def _title_top(el: JsonObject) -> float:
     return _numbers(el["title_bar"], "title_bar")[1]
 
 
-def verify_and_remove_shapes(original: Page, eraser: Eraser, slide: JsonObject, raw_page: RawPage) -> None:
+def verify_and_remove_shapes(original: Page, eraser: Eraser, slide: JsonObject, raw_page: RawPage) -> set[str]:
     """Keep only shapes whose panel visibly shows its fill colour (beamer draws shadows as
-    black rectangles under a soft mask), then remove those panels from the background."""
+    black rectangles under a soft mask), then remove those panels from the background. The ids
+    of the shapes whose shadow went with them: its black rectangle, a soft-masked path the
+    background no longer draws (`paint_out_leftovers`)."""
     keep_visible_shapes(original, slide, raw_page)
+    masked = [(d["object"], d["rect"]) for d in eraser.page.drawings() if d.get("soft_mask") and d["type"] in ("f", "fs")]
+    shadows: dict[str, list[int]] = {}  # shape id -> the soft-masked paths its shadow's area holds
     remaining = [e for e in _elements(slide) if e["kind"] == "shape"]
     for margin in (1.5, 5.0):  # a stroked outline reaches past the panel; widen if a panel survived
         if not remaining:
@@ -888,7 +892,9 @@ def verify_and_remove_shapes(original: Page, eraser: Eraser, slide: JsonObject, 
                 x0, y0, x1, y1 = _json_box(el["bbox"], "bbox")
                 y0 = _title_top(el) if el.get("title_bar") else y0
                 size = _number(as_object(el["shadow"], "shadow")["size"], "shadow.size")
-                eraser.remove_paths_inside((x0 - 1.5, y0 - 1.5, x1 + size + 1.5, y1 + size + 1.5))
+                area = (x0 - 1.5, y0 - 1.5, x1 + size + 1.5, y1 + size + 1.5)
+                shadows[as_str(el["id"], "id")] = [obj for obj, rect in masked if _inside(rect, area)]
+                eraser.remove_paths_inside(area)
         # Still drawn: the panel's path is still on the page. (Its colour showing is no proof: a
         # white block on a white page looks the same with or without its panel.)
         drawn = eraser.filled_paths()
@@ -897,6 +903,7 @@ def verify_and_remove_shapes(original: Page, eraser: Eraser, slide: JsonObject, 
     if remaining:  # could not be removed: leave those panels in the background only
         kept: list[Json] = [e for e in _elements(slide) if e not in remaining]
         slide["elements"] = kept
+    return {key for key, objects in shadows.items() if objects and all(obj in eraser.removed for obj in objects)}
 
 
 def keep_visible_shapes(original: Page, slide: JsonObject, raw_page: RawPage) -> None:
@@ -1116,7 +1123,7 @@ def _render_slides(pdf: Path, raw: RawDoc, deck: JsonObject, out: Path, kept_sha
                 eraser.remove_paths_inside(_grow(b, 5))
 
         # Panels last: figure crops taken above still show the panel colour behind them.
-        verify_and_remove_shapes(original[index], eraser, slide, raw_pages[index])
+        erased = verify_and_remove_shapes(original[index], eraser, slide, raw_pages[index])
 
         page = doc[index]
         zoom = BACKGROUND_WIDTH_PX / page.width
@@ -1148,7 +1155,7 @@ def _render_slides(pdf: Path, raw: RawDoc, deck: JsonObject, out: Path, kept_sha
                     bullets.append([x0 - 0.5, y0 - 0.5, x1 + 0.5, y1 + 0.5])
         if bullets:
             patch_rects(img, bullets, px_per_pt)
-        paint_out_leftovers(img, slide, px_per_pt)
+        paint_out_leftovers(img, slide, px_per_pt, erased)
         writer.save(img, path)
         paths.append(path)
         slide["background"] = str(path.relative_to(out)).replace("\\", "/")
@@ -1265,7 +1272,7 @@ def flat_colour(img: RGB, area: Box, px_per_pt: float, ring: int, ignore: Mask |
     return colour if (np.abs(pixels - colour).max(axis=1) <= 6).mean() >= 0.97 else None
 
 
-def paint_out_leftovers(img: RGB, slide: JsonObject, px_per_pt: float) -> None:
+def paint_out_leftovers(img: RGB, slide: JsonObject, px_per_pt: float, erased: set[str]) -> None:
     """Paint out of the background what would otherwise stay behind when a native element
     is moved, with the page colour around it (only where that is flat):
 
@@ -1274,7 +1281,11 @@ def paint_out_leftovers(img: RGB, slide: JsonObject, px_per_pt: float) -> None:
     - blocks whose title bar and body both became shapes: the gradient strip between the two
       (emit lays the body under the title bar) and the shadow pieces (emit gives the body a
       native drop shadow). Where the page is not flat the shadow stays in the background and
-      the body gets none."""
+      the body gets none, unless the background lost it with its black rectangle (`erased`: the
+      shapes `verify_and_remove_shapes` took it from) and the native shadow is all that is left
+      of it: a block with a list's balls and words around it (an Arabic itemize LuaTeX set under
+      the block of the next column, variations k_rtl/k1l) showed no shadow at all, a 4625 px
+      band of the PDF's ink lost under it."""
     shapes = [e for e in _elements(slide) if e["kind"] == "shape"]
     kept = {e["block"] for e in shapes if e.get("block") is not None and "title_bar" not in e} & \
            {e["block"] for e in shapes if e.get("title_bar")}
@@ -1315,7 +1326,7 @@ def paint_out_leftovers(img: RGB, slide: JsonObject, px_per_pt: float) -> None:
                else (np.zeros(0, int), np.zeros(0, int)) for (area, _, el), colour in zip(jobs, colours)]
     for (area, rects, el), colour, (rows, cols) in zip(jobs, colours, crossed):
         if colour is None:
-            if el["kind"] == "shape":
+            if el["kind"] == "shape" and el.get("id") not in erased:
                 el.pop("shadow", None)  # keep the background's shadow; the strip is under the shapes anyway
             continue
         for rx0, ry0, rx1, ry1 in rects:

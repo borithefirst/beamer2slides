@@ -20,6 +20,8 @@ from beamer2slides.ir import Deck, ShapeElement, deck_json
 from beamer2slides.raw_types import RawDoc, RawPage, RawSpan
 from beamer2slides.render import load_png, render_backgrounds
 
+from .json_reads import jobjs
+
 W, H = 364, 273
 Box = tuple[float, float, float, float]
 """x0, top, x1, bottom in page points (y down)."""
@@ -53,7 +55,14 @@ def blocks_page(below: bytes) -> bytes:
         words(7.27, 114.5, b"Advantages", white), words(185.05, 114.5, b"Challenges", white),
         words(20, 132, b"Inherently safe around humans", black), words(20, 148, b"Adapt to uncertain environments", black),
         words(206.87, 132, b"Infinite-dimensional dynamics", black), words(206.87, 148, b"Few sensors", black), below])
-    seen = b"".join(fill(piece, white, False) for body, shadow in ((LEFT_BODY, LEFT_SHADOW), (RIGHT_BODY, RIGHT_SHADOW))
+    return one_page(content, [(LEFT_BODY, LEFT_SHADOW), (RIGHT_BODY, RIGHT_SHADOW)])
+
+
+def one_page(content: bytes, shadows: list[tuple[Box, Box]]) -> bytes:
+    """A PDF of one page drawing `content`, its soft mask /SM showing each (body, shadow) pair's
+    shadow right of and below the body, /Strip a 2 x 2 image (red over the body's colour)."""
+    white = (1.0, 1.0, 1.0)
+    seen = b"".join(fill(piece, white, False) for body, shadow in shadows
                     for piece in ((body[2], shadow[1], shadow[2], shadow[3]), (shadow[0], body[3], shadow[2], shadow[3])))
     mask = b"<< /Type /XObject /Subtype /Form /BBox [0 0 %d %d] /Group << /S /Transparency /CS /DeviceGray >> " \
            b"/Length %d >>\nstream\n%s\nendstream" % (W, H, len(seen), seen)
@@ -135,3 +144,41 @@ def test_two_icon_item_labels_are_one_picture_each_and_no_more() -> None:
     slide = classify_page(raw, SIZE)
     pictures = [(e["role"], e["spans"]) for e in slide["elements"] if e["kind"] == "image"]
     assert sorted(pictures) == [("icon", ["p0s0"]), ("icon", ["p0s3"])]  # and no figure over both
+
+
+BLOCK_TITLE, BLOCK_SHADOW, BLOCK_BODY = (168.1, 97.91, 329.56, 113.48), (172.1, 102.39, 333.56, 149.48), \
+    (168.1, 115.97, 329.56, 145.48)
+BALLS = [(327.0, 93.0, 339.0, 105.0), (327.0, 113.0, 339.0, 124.0)]
+
+
+def test_a_block_keeps_its_shadow_where_balls_beside_it_leave_no_flat_page(tmp_path: Path) -> None:
+    """The k_rtl/k1l frame (LuaTeX, babel bidi=default): the Arabic items set in one column, the
+    block drawn in the same one, over them; the items' balls stick out right of the block's
+    body, over its shadow's right piece. The page around the block is not flat there, so the
+    shadow's pieces are not painted out of the background - but the shadow's black rectangle
+    went from it with the panels, and the body was refused its native shadow too: the shadow,
+    a 4625 px band of the page, was in neither."""
+    path = tmp_path / "block.pdf"
+    black = (0.0, 0.0, 0.0)
+    balls = b"".join(b"q %g 0 0 %g %g %g cm /Strip Do Q\n" % (x1 - x0, y1 - y0, x0, H - y1) for x0, y0, x1, y1 in BALLS)
+    content = b"".join([balls, fill(BLOCK_TITLE, (0.15, 0.15, 0.53), False), fill(BLOCK_SHADOW, black, True),
+                        fill(BLOCK_BODY, (0.91, 0.91, 0.95), False), words(176, 110, b"Summary", (1.0, 1.0, 1.0)),
+                        words(176, 130, b"The model beats the others", black)])
+    path.write_bytes(one_page(content, [(BLOCK_BODY, BLOCK_SHADOW)]))
+    doc = pdf.Document(path)
+    try:
+        p = extract_page(doc[0], "1")
+    finally:
+        doc.close()
+    p["frame_label"] = None
+    raw: RawDoc = {"version": 1, "source": {"pdf": str(path), "producer": "", "pages": 1, "title": ""}, "pages": [p]}
+    deck = deck_json(classify(raw))
+    [png] = render_backgrounds(path, raw, deck, tmp_path / "bg", frozenset())
+    bodies = [e for e in jobjs(deck, "slides", 0, "elements") if e["kind"] == "shape" and e.get("title_bar")]
+    assert len(bodies) == 1 and bodies[0].get("shadow")
+    # (and the background keeps no black rectangle under the block)
+    bg = load_png(png)
+    z = bg.shape[1] / W
+    x0, top, x1, bottom = BLOCK_BODY[0], BLOCK_BODY[1], BALLS[0][0] - 1, BLOCK_SHADOW[3] + 1  # (left of the balls)
+    area = bg[round(top * z):round(bottom * z), round(x0 * z) + 2:round(x1 * z)].astype(int)
+    assert (area.min(axis=2) < 100).sum() == 0

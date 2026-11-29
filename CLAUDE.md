@@ -216,7 +216,9 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   `between`; a label starts its line past 2 em or a gutter, never a justified line's last word
   at its column's measure, `ends_justified_line`; aligned code comments are no column,
   `comment_column`; a sentence's space on a stretched line, up to 2.5 of its word spaces, is none,
-  `sentence_space`: a threeparttable note under its table's column gaps); rows of words of different sizes printed over each other are
+  `sentence_space`: a threeparttable note under its table's column gaps; a prose word more than
+  0.8 em outside a panel is no line of a word on it, whatever their colour, `outside_panel`: an
+  Arabic item beside a block); rows of words of different sizes printed over each other are
   separate lines (`overprinted_rows`), words of two orientations never one row (a turned
   watermark's letter was a body word's script, `build_lines`) but a turned word between a row's
   words, levelled into it as a hole (`turned_between`, `level_turned_words`), and smaller words at the page foot well under or printed
@@ -940,7 +942,8 @@ markers.
   `GetRenderedBitmap`'s alpha detects one.
 - Switching objects off (`FPDFPageObj_SetIsActive`) needs no content regeneration and is undone
   after each render. Ball bullets are patched out of the PNG. Removing block panels without their
-  soft-masked shadows leaves black bars.
+  soft-masked shadows leaves black bars; a block whose page is not flat around it keeps its native
+  shadow when its black rectangle went with them (`verify_and_remove_shapes` -> `paint_out_leftovers`).
 - Figure removal switches off paths within the figure box + 5 pt; panel removal 1.5 pt, then 5 pt.
   An image or shading covering the page (`render.PAGE_GROUND`, a background canvas) is never cut
   under a figure or table: it left a white box there; nor one holding a native table's or
