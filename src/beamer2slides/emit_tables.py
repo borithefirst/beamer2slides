@@ -19,7 +19,7 @@ from .emit_model import (
     CellGrid, JsonMap, ObjectMap, PptxTable, SetRun, SetTable, box_of, columns_of, set_table, table_of,
 )
 from .emit_text import (
-    HOLE_FONT, LINE_MARGIN, baseline_offset, extra_above, hole_run_of, in_sentence_of, run_sizes_of,
+    HOLE_FONT, LINE_MARGIN, baseline_offset, extra_above, hole_run_of, in_sentence_of, run_sizes_of, slides_link,
 )
 from .emit_widths import (
     WRAP_MARGIN, held_width_of, set_runs_of, wrap_joins_of, wrap_window_of, wrapped_width_of,
@@ -762,22 +762,25 @@ def _moved(c: Column, dx: float, m: float) -> Column:
 
 
 def table_requests(el: ObjectMap, slide_id: str, object_id: str, scale: float, fonts: FontMapper,
-                   imported: bool, page_w: float) -> list[SlidesRequest]:
+                   imported: bool, page_w: float, page_slide: Mapping[int, str] | None) -> list[SlidesRequest]:
     """`table_requests_of` a table dict (sync's recreated tables, the tests). `page_w`: see
     `table_layout`."""
-    return table_requests_of(table_of(el), slide_id, object_id, scale, fonts, imported, page_w)
+    return table_requests_of(table_of(el), slide_id, object_id, scale, fonts, imported, page_w, page_slide)
 
 
 def table_element_requests(el: TableElement, slide_id: str, object_id: str, scale: float, fonts: FontMapper,
-                           imported: bool) -> list[SlidesRequest]:
+                           imported: bool, page_slide: Mapping[int, str] | None) -> list[SlidesRequest]:
     """The requests of a parsed table, on a deck SLIDE_W wide."""
-    return table_requests_of(set_table(el), slide_id, object_id, scale, fonts, imported, SLIDE_W / scale)
+    return table_requests_of(set_table(el), slide_id, object_id, scale, fonts, imported, SLIDE_W / scale, page_slide)
 
 
 def table_requests_of(t: SetTable, slide_id: str, object_id: str, scale: float, fonts: FontMapper,
-                      imported: bool, page_w: float) -> list[SlidesRequest]:
+                      imported: bool, page_w: float, page_slide: Mapping[int, str] | None) -> list[SlidesRequest]:
     """A table filled in through the API. `imported`: the table (`object_id`) came with the .pptx,
-    empty and with the cell margins `pptx_table` gave it; else it is made here by createTable."""
+    empty and with the cell margins `pptx_table` gave it; else it is made here by createTable.
+    A cell run keeps its link (a '#page=N' one to the slide `page_slide` names), underline and
+    strikethrough as a text box's does (`emit_text._text_requests`): a \\href in a related-work
+    table came out as plain words (r_cell_link)."""
     lay = table_layout_of(t, scale, fonts, imported, page_w)
     dx = lay.dx  # (a centred table's columns moved with it: table_shift)
     # (and a squeezed column's words with their edge: squeezed_columns)
@@ -910,11 +913,18 @@ def table_requests_of(t: SetTable, slide_id: str, object_id: str, scale: float, 
                     fields = ["fontFamily", "fontSize", "bold", "italic"]
                 style["smallCaps"] = run.smallcaps
                 style["foregroundColor"] = text_color(run.color)
+                style["underline"] = run.underline
+                style["strikethrough"] = run.strike
                 style["baselineOffset"] = baseline_offset(run.script)
+                fields = fields + ["smallCaps", "foregroundColor", "underline", "strikethrough", "baselineOffset"]
+                link = slides_link(run.link, page_slide) if run.link else None
+                if link is not None:  # (with its underline and colour said, or Slides gives it its own)
+                    style["link"] = link
+                    fields.append("link")
                 reqs.append({"updateTextStyle": {
                     "objectId": object_id, "cellLocation": loc,  # (UTF-16 units: u16)
                     "textRange": {"type": "FIXED_RANGE", "startIndex": start, "endIndex": min(u16(text), start + u16(piece))},
-                    "style": style, "fields": ",".join(fields + ["smallCaps", "foregroundColor", "baselineOffset"])}})
+                    "style": style, "fields": ",".join(fields)}})
                 for c0, c1, face in letter_faces(piece, run.font, start):
                     reqs.append({"updateTextStyle": {
                         "objectId": object_id, "cellLocation": loc, "style": letter_face_style(face, run.bold),

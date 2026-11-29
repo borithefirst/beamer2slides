@@ -111,7 +111,7 @@ def test_the_planner_predicts_an_icon_cell_as_emit_writes_it():
     r_statusicon table (test_icon_cells) against `predicted_cells` of its IR."""
     slide = status_page(LEFT)
     el = ir.element_json(table_of(slide))
-    reqs = [slides_json(q) for q in table_requests(el, "s", "t", SLIDE_W / PAGE_W, FontMapper(), True, PAGE_W)]
+    reqs = [slides_json(q) for q in table_requests(el, "s", "t", SLIDE_W / PAGE_W, FontMapper(), True, PAGE_W, None)]
     inserted = {(jint(q, "insertText", "cellLocation", "rowIndex"), jint(q, "insertText", "cellLocation", "columnIndex")):
                 jstr(q, "insertText", "text") for q in reqs if "insertText" in q}
     rows = jarr(el, "cells")

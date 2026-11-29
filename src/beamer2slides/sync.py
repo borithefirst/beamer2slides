@@ -2913,7 +2913,8 @@ class Sync:
                 rs = [delete_text_request(new_oid[i], {"rowIndex": r, "columnIndex": c}) for r, c in live.cells] + \
                      [named_step(step, new_oid[i]) for step in live.steps] + \
                      [r for r in table_requests(self.plan.placed(source[i], n), sid, new_oid[i], self.scale,
-                                                self.plan.fonts, imported=True, page_w=SLIDE_W / self.scale)
+                                                self.plan.fonts, imported=True, page_w=SLIDE_W / self.scale,
+                                                page_slide=self.plan.page_slide)
                       if "updatePageElementsZOrder" not in r]
                 dx, dy = live.shift
                 if abs(dx) > 0.01 or abs(dy) > 0.01:  # (the source moved it)

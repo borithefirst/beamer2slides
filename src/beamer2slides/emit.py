@@ -1037,7 +1037,7 @@ class DeckPlan:
                 case ShapeElement() | MarkedShape():
                     return shape_element_requests(typed, slide_id, oid, scale, template_record)
                 case TableElement():
-                    return table_element_requests(typed, slide_id, oid, scale, fonts, self.pptx_tables)
+                    return table_element_requests(typed, slide_id, oid, scale, fonts, self.pptx_tables, page_slide)
                 case DiagramElement():
                     return diagram_requests_of(typed, slide_id, oid, scale, fonts, template_record if keys else None,
                                                bounds, held.get(typed.id, []), page_slide)

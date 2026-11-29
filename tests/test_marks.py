@@ -265,7 +265,7 @@ def test_an_adopted_table_carries_the_layout_emit_writes_it_by(tmp_path: Path, b
     assert borders == [(0, 0, "BOTTOM"), (0, 1, "BOTTOM")] or borders == [(1, 0, "TOP"), (1, 1, "TOP")]
     fonts = emit.FontMapper()
     assert len(pptx_table(table, 1.0, fonts, SLIDE_W / 1.0)["heights"]) == 2
-    reqs = [slides_json(r) for r in table_requests(table, "s", "tab", 1.0, fonts, imported=True, page_w=SLIDE_W / 1.0)]
+    reqs = [slides_json(r) for r in table_requests(table, "s", "tab", 1.0, fonts, imported=True, page_w=SLIDE_W / 1.0, page_slide=None)]
     assert [jstr(r, "insertText", "text") for r in reqs if "insertText" in r] == ["Name", "Value", "alpha", "42"]
 
 
@@ -288,7 +288,7 @@ def test_a_marked_table_of_empty_cells_and_a_centred_merge_are_laid_out(tmp_path
     assert [(m["row"], m["col"], m["cols"], m["align"]) for m in given(table.get("merges"))] == [(0, 0, 2, "center")]
     merge_x = given(table.get("merge_x"))
     assert len(merge_x) == 1 and 55 < merge_x[0][0] < merge_x[0][1] < 145
-    reqs = [slides_json(r) for r in table_requests(table, "s", "tab", 1.0, fonts, imported=True, page_w=SLIDE_W / 1.0)]
+    reqs = [slides_json(r) for r in table_requests(table, "s", "tab", 1.0, fonts, imported=True, page_w=SLIDE_W / 1.0, page_slide=None)]
     head_align = [jstr(r, "updateParagraphStyle", "style", "alignment") for r in reqs if "updateParagraphStyle" in r
                   and jobj(r, "updateParagraphStyle", "cellLocation") == {"rowIndex": 0, "columnIndex": 0}]
     assert head_align and set(head_align) == {"CENTER"}

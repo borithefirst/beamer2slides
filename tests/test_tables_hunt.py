@@ -232,7 +232,7 @@ def test_a_double_vertical_rule_is_one_border():
 
 def alignments(t: TableElement) -> dict[tuple[int, int], tuple[str, float, float]]:
     """(row, col) -> (alignment, indent start, indent end) as table_requests writes them."""
-    reqs = E.table_requests(as_json(t), "s", "o", E.SLIDE_W / W, E.FontMapper(), True, W)
+    reqs = E.table_requests(as_json(t), "s", "o", E.SLIDE_W / W, E.FontMapper(), True, W, None)
     out: dict[tuple[int, int], tuple[str, float, float]] = {}
     for r in reqs:
         u = r.get("updateParagraphStyle")

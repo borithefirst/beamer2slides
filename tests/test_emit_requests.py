@@ -91,7 +91,7 @@ def text_requests(el: JsonObject, scale: float) -> list[JsonObject]:
 def table_requests(el: JsonObject, slide_id: str, object_id: str, scale: float, imported: bool) -> list[JsonObject]:
     """The requests of a table element on a deck SLIDE_W wide, planned from its record (`table_requests_of`)."""
     return [slides_json(r) for r in table_requests_of(table_of(el), slide_id, object_id, scale, FONTS, imported,
-                                                      SLIDE_W / scale)]
+                                                      SLIDE_W / scale, None)]
 
 
 def slides_w(runs: Sequence[JsonObject], scale: float) -> float:

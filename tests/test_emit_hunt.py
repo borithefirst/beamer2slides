@@ -20,7 +20,9 @@ from beamer2slides.json_types import Json, JsonObject
 from beamer2slides.google_types import SlidesRequest, slides_json
 
 from .json_reads import jarr, jat, jint, jnum, jobj, jobjs, jstr
-from .test_emit_requests import FONTS, SCALE, column_widths, pt_of, slides_w, table_requests, text_requests, text_run
+from .test_emit_requests import FONTS, SCALE, Emitted, column_widths, pt_of, slides_w, table_requests, text_requests, \
+    text_run
+from .test_sync import text_ir
 
 BODY = 10.91  # the size of every run here that names none (CMSS10 at 11 pt)
 
@@ -497,3 +499,66 @@ def test_a_wide_table_stays_on_the_page() -> None:
     # A table that fits keeps its size and its room.
     ok = signed_table()
     assert layout(ok, SCALE, False).shrink == 1.0
+
+
+def linked_table() -> JsonObject:
+    """r_cell_link's related-work row: a \\href, an internal \\hyperlink to the next frame's page, an
+    underlined and a struck word, each a cell of its own."""
+    def cell_run(words: str, **extra: Json) -> JsonObject:
+        return text_run(words, BODY, **{"script": None, "underline": False, "highlight": None, **extra})
+    cells: list[Json] = [[
+        [cell_run("repo", link="https://github.com/smith/robust")],
+        [cell_run("see results", link="#page=1")],
+        [cell_run("new", underline=True), cell_run(" old", strike=True)],
+    ]]
+    return {"id": "p0tab0", "kind": "table", "role": "table", "bbox": [26.35, 93.3, 298.54, 117.5],
+            "frame": [28.35, 95.3, 296.54, 115.5], "size": BODY, "row_baselines": [108.37], "row_heights": [19.18],
+            "columns": [{"x0": 34.32, "x1": 94.31, "align": "left"}, {"x0": 106.27, "x1": 169.67, "align": "left"},
+                        {"x0": 181.66, "x1": 290.57, "align": "left"}],
+            "bounds": [28.35, 100.29, 175.66, 296.54], "merges": [], "rules": [], "borders": [], "fills": [],
+            "spans": [], "cells": cells}
+
+
+def cell_styles(reqs: Sequence[JsonObject]) -> dict[tuple[int, int, int], JsonObject]:
+    """(row, column, start) -> the style of each run's updateTextStyle (one saying its size) in a
+    table's cells."""
+    out: dict[tuple[int, int, int], JsonObject] = {}
+    for r in reqs:
+        if "updateTextStyle" in r and "fontSize" in jobj(r, "updateTextStyle", "style"):
+            out[(jint(r, "updateTextStyle", "cellLocation", "rowIndex"),
+                 jint(r, "updateTextStyle", "cellLocation", "columnIndex"),
+                 jint(r, "updateTextStyle", "textRange", "startIndex"))] = jobj(r, "updateTextStyle", "style")
+    return out
+
+
+def test_a_table_cell_keeps_its_links_underline_and_strikethrough() -> None:
+    # emit-4 (r_cell_link, engtalk talk2 s2, academic d3 s7): a cell run's link, underline and
+    # strikethrough were never written: a related-work table's \href and \hyperlink came out as
+    # plain words. They are written as a text box's are, a '#page=N' link to that page's slide.
+    reqs = [slides_json(r) for r in emit.table_requests(linked_table(), "s", "b2s_s000_b0", SCALE, FONTS, False,
+                                                        SLIDE_W / SCALE, {1: "b2s_s001"})]
+    styles = cell_styles(reqs)
+    assert styles[(0, 0, 0)]["link"] == {"url": "https://github.com/smith/robust"}
+    assert styles[(0, 0, 0)]["underline"] is False, "said, or Slides underlines the link itself"
+    assert styles[(0, 1, 0)]["link"] == {"pageObjectId": "b2s_s001"}
+    assert styles[(0, 2, 0)]["underline"] is True and styles[(0, 2, 0)]["strikethrough"] is False
+    assert styles[(0, 2, 3)]["strikethrough"] is True and "link" not in styles[(0, 2, 3)]
+    fields = [jstr(r, "updateTextStyle", "fields").split(",") for r in reqs
+              if "updateTextStyle" in r and "fontSize" in jobj(r, "updateTextStyle", "style")]
+    assert all({"underline", "strikethrough"} <= set(f) for f in fields) and sum("link" in f for f in fields) == 2
+    # A link to a page no slide is known for is left out, as in a text box.
+    alone = cell_styles([slides_json(r) for r in emit.table_requests(
+        linked_table(), "s", "b2s_s000_b0", SCALE, FONTS, False, SLIDE_W / SCALE, None)])
+    assert "link" not in alone[(0, 1, 0)] and alone[(0, 0, 0)]["link"] == {"url": "https://github.com/smith/robust"}
+
+
+def test_a_converted_table_links_to_the_slide_its_page_became() -> None:
+    """Through the deck's plan (DeckPlan.page_slide), as convert and sync's recreated tables write it."""
+    title = text_ir("Results", [11.0, 10.0, 41.0, 22.0], "p1t0", role="title")
+    deck: JsonObject = {"source": {"pdf": "nowhere.pdf"}, "slides": [
+        {"page": 0, "size": [362.83, 272.13], "elements": [linked_table()]},
+        {"page": 1, "size": [362.83, 272.13], "elements": [title]}]}
+    reqs = Emitted("linked table", deck).part_requests("b2s_s000", "p0tab0")
+    links = [jobj(r, "updateTextStyle", "style", "link") for r in reqs
+             if "updateTextStyle" in r and "link" in jobj(r, "updateTextStyle", "style")]
+    assert {"pageObjectId": "b2s_s001"} in links and {"url": "https://github.com/smith/robust"} in links

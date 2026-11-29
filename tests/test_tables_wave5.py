@@ -50,7 +50,7 @@ def test_a_squeezed_columns_words_move_with_it():
     page, xs = overfull_table()
     (t,) = tables(page.elements())
     lay, scale, fonts = layout(t)
-    reqs = E.table_requests(as_json(t), "s", "tab", scale, fonts, imported=True, page_w=W)
+    reqs = E.table_requests(as_json(t), "s", "tab", scale, fonts, imported=True, page_w=W, page_slide=None)
     indents: dict[tuple[int, int], float] = {}
     for r in reqs:
         q = r.get("updateParagraphStyle")

@@ -363,7 +363,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   `chunks_of`); a p{} cell's loose justified line between no walls is one line (`loose_line`:
   spaces alike, ending at the column's edge).
   Convert brings tables empty in the .pptx with their own cell margins (`emit.pptx_table`) and
-  fills them through the API, so rows keep the PDF pitch. The base records those margins
+  fills them through the API, so rows keep the PDF pitch (a cell run with its link, a #page=N one to its
+  slide, underline and strikethrough, `table_requests_of(page_slide)`). The base records those margins
   (`table_margins`); sync refills such a table in place when its words or place changed, or rows and columns that
   inserts beside a neighbour can give (`sync.table_refill`, `table_steps`), and otherwise creates an API table (`DeckPlan(pptx_tables=False)`).
 - `diagram`: node/line/arrow clusters as grouped shapes, connectors and labels (`diagram_from`).

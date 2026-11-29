@@ -143,7 +143,7 @@ def test_a_math_glyph_with_no_unicode_beside_words_still_keeps_the_table_a_pictu
 
 def requests_of(slide: ir.Slide) -> list[JsonObject]:
     return [slides_json(q) for q in table_requests(
-        ir.element_json(table_of(slide)), "s", "t", SLIDE_W / W, FontMapper(), True, W)]
+        ir.element_json(table_of(slide)), "s", "t", SLIDE_W / W, FontMapper(), True, W, None)]
 
 
 def at_cell(q: JsonObject, kind: str) -> tuple[int, int]:
