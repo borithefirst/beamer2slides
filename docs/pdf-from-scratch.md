@@ -246,10 +246,11 @@ Each of these was a diff against PDFium until it was ported:
     it after joining surrogates; a Type 3 font's codes are its text and stay
     (`test_a_code_point_unicode_has_not_assigned_is_no_text`,
     `test_what_is_no_text_does_not_hang_on_this_pythons_unicode_tables`).
-  - A ToUnicode's control character (Cc, but tab and line ends) is no text either: the font's
-    code, which a tool that lost the glyph names wrote as its Unicode (`mutool convert` of
-    pdflatex's Type 1 fonts: CMSS10's ff, ffi as U+000B, U+000E, 'tra\x0ec' for traffic,
-    CMSY10's approxequal as U+0019). It reads as the text of the glyph its program's own encoding
+  - A ToUnicode's control character (Cc, tab, line ends and U+0000 too: the text page's own are
+    generated chars, skipped before) is no text either: the font's code, which a tool that lost
+    the glyph names wrote as its Unicode (`mutool convert` of pdflatex's Type 1 fonts: CMSS10's
+    ff, ffi as U+000B, U+000E, 'tra\x0ec' for traffic, CMSY10's approxequal as U+0019, OT1's
+    Γ, Ψ, Ω, fl at 0, 9, 10, 13: 'Work\row', the Greek letters em spaces). It reads as the text of the glyph its program's own encoding
     names for that code, by the Adobe Glyph List or glyphtounicode (`api.encoded_texts`), else
     U+FFFD; a Type 3 font's code stays (`test_a_control_character_of_a_tounicode_is_its_codes_glyph`).
   - A stroked text object (Tr 1, 2, 5, 6) has its box inflated by half the line width, in floats

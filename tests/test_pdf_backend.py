@@ -590,7 +590,7 @@ def test_what_is_no_text_does_not_hang_on_this_pythons_unicode_tables(monkeypatc
     """The package runs on Python 3.10, whose unicodedata is Unicode 13: CJK Extension H (U+31350,
     Unicode 15), Extension J (U+323B0, Unicode 17), Kawi (U+11F00) and a 2022 emoji (U+1FAE0) are
     Cn there. They stay text however unicodedata answers; past Extension J through plane 13 and
-    the noncharacters are no text, as are control characters but tab and line ends; private use
+    the noncharacters are no text, as are control characters, tab and line ends too; private use
     is text."""
     def unassigned(c: str) -> str:
         return "Cn"
@@ -603,20 +603,24 @@ def test_what_is_no_text_does_not_hang_on_this_pythons_unicode_tables(monkeypatc
         assert not api.is_text(chr(u)), hex(u)
     assert api.unread_text("\U0003ae7e", "WenQuanYiZenHeiMono", {}) == "："
     assert api.unread_text("a\U0003ae7e", "NotoSansCJKsc-Regular", {}) == "a\ufffd"
-    assert [api.is_text(c) for c in "\t\n\r\x0e\x7f\x85"] == [True, True, True, False, False, False]
+    assert not any(api.is_text(c) for c in "\x00\t\n\r\x0e\x7f\x85")
+    assert api.unread_text("Work\row", "CMSS10", {13: "ﬂ"}) == "Workﬂow"
 
 
 def control_codes_pdf() -> bytes:
     """pdflatex's CMSS10 after `mutool convert` (hunt pipelines v_mutool.pdf), cut down to a simple
     Type 1 font: the ToUnicode mutool wrote gives each code its own value, so codes 0x0B (ff),
-    0x0E (ffi) and CMSY10's 0x19 (approxequal) read as control characters U+000B, U+000E, U+0019;
-    0x01 is a glyph whose name nobody knows, 0x61 an a. /F1 is a Type 3 font whose ToUnicode
-    gives its code 0x0E the same way."""
-    names = {0x01: "unheardof", 0x0B: "ff", 0x0E: "ffi", 0x19: "approxequal", 0x61: "a"}
-    advances = {"unheardof": 500, "ff": 583, "ffi": 833, "approxequal": 778, "a": 481}
+    0x0E (ffi) and CMSY10's 0x19 (approxequal) read as control characters U+000B, U+000E, U+0019,
+    and OT1's Γ, Ψ, Ω, fl (0x00, 0x09, 0x0A, 0x0D) as U+0000, a tab, a line end and U+000D; 0x01
+    is a glyph whose name nobody knows, 0x61 an a. /F1 is a Type 3 font whose ToUnicode gives its
+    code 0x0E the same way, and code 0 none."""
+    names = {0x00: "Gamma", 0x01: "unheardof", 0x09: "Psi", 0x0A: "Omega", 0x0B: "ff", 0x0D: "fl", 0x0E: "ffi",
+             0x19: "approxequal", 0x61: "a"}
+    advances = {"Gamma": 625, "unheardof": 500, "Psi": 778, "Omega": 722, "ff": 583, "fl": 556, "ffi": 833,
+                "approxequal": 778, "a": 481}
     data, clear = type1_program(names, advances, 1)
-    widths = b" ".join(b"%d" % advances.get(names.get(code, ""), 0) for code in range(1, 0x62))
-    font = (b"<< /Type /Font /Subtype /Type1 /BaseFont /ACWNVZ+CMSS10 /FirstChar 1 /LastChar 97"
+    widths = b" ".join(b"%d" % advances.get(names.get(code, ""), 0) for code in range(0, 0x62))
+    font = (b"<< /Type /Font /Subtype /Type1 /BaseFont /ACWNVZ+CMSS10 /FirstChar 0 /LastChar 97"
             b" /Widths [%s] /FontDescriptor @1@ /ToUnicode @3@ >>" % widths)
     desc = (b"<< /Type /FontDescriptor /FontName /ACWNVZ+CMSS10 /Flags 4 /FontBBox [0 -200 1000 800]"
             b" /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 40 /FontFile @2@ >>")
@@ -633,14 +637,15 @@ def control_codes_pdf() -> bytes:
     type1 = T.FontSpec(name="cmss", kind="type1", objects=[font, desc, program, to_unicode(sorted(names))],
                        codes=list(names), two_byte=False)
     glyph = b"500 0 0 0 400 700 d1 0 0 400 700 re f"
-    type3 = T.FontSpec(name="type3", kind="type3", codes=[0x0E], two_byte=False, objects=[
+    type3 = T.FontSpec(name="type3", kind="type3", codes=[0x00, 0x0E], two_byte=False, objects=[
         b"<< /Type /Font /Subtype /Type3 /FontMatrix [0.001 0 0 0.001 0 0] /FontBBox [0 0 400 700]"
-        b" /CharProcs << /g0 @1@ >> /Encoding << /Type /Encoding /Differences [14 /g0] >> /FirstChar 14"
-        b" /LastChar 14 /Widths [500] /ToUnicode @2@ >>",
+        b" /CharProcs << /g0 @1@ >> /Encoding << /Type /Encoding /Differences [0 /g0 14 /g0] >> /FirstChar 0"
+        b" /LastChar 14 /Widths [500 0 0 0 0 0 0 0 0 0 0 0 0 0 500] /ToUnicode @2@ >>",
         b"<< /Length %d >>\nstream\n" % len(glyph) + glyph + b"\nendstream", to_unicode([0x0E])])
     return T.pdf_bytes(b"BT /F0 10 Tf 20 100 Td <610B61> Tj ET BT /F0 10 Tf 20 80 Td <610E> Tj ET"
                        b" BT /F0 10 Tf 20 60 Td <19> Tj ET BT /F0 10 Tf 20 40 Td <01> Tj ET"
-                       b" BT /F1 10 Tf 20 20 Td <0E> Tj ET", [type1, type3])
+                       b" BT /F1 10 Tf 20 20 Td <000E> Tj ET BT /F0 10 Tf 20 120 Td <610009610A610D> Tj ET",
+                       [type1, type3])
 
 
 def test_a_control_character_of_a_tounicode_is_its_codes_glyph(backend: PdfBackend) -> None:
@@ -648,14 +653,16 @@ def test_a_control_character_of_a_tounicode_is_its_codes_glyph(backend: PdfBacke
     'different' read 'di\\x0berent', 'traffic' 'tra\\x0ec' and ≈ U+0019 in native text. A
     ToUnicode's control character is the font's code: the text its program's own encoding names
     for it (api.unread_text, api.encoded_texts: ﬀ, ﬃ, ≈ by the Adobe Glyph List); a code whose
-    name nobody knows is U+FFFD. A Type 3 font's code stays its text (type3.py reads it)."""
+    name nobody knows is U+FFFD. Tab, line ends and U+0000 are codes too (OT1's Ψ, Ω, fl and Γ:
+    'Work\\row', the Greek letters em spaces; Omega is the AGL's Ohm sign, as PDFium reads
+    pdflatex's own). A Type 3 font's code stays its text (type3.py reads it), code 0 U+FFFD."""
     doc = backend.open(control_codes_pdf())
     try:
         lines: dict[float, list[Char]] = {}
         for c in doc[0].chars():
             lines.setdefault(round(c.origin[1], 1), []).append(c)
         texts = ["".join(c.c for c in line) for _, line in sorted(lines.items())]
-        assert texts == ["aﬀa", "aﬃ", "≈", "�", "\x0e"]
+        assert texts == ["aΓΨa\u2126aﬂ", "aﬀa", "aﬃ", "≈", "\ufffd", "\ufffd\x0e"]
     finally:
         doc.close()
 

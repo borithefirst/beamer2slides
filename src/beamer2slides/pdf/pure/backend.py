@@ -299,8 +299,8 @@ class Page:
                 text = "-"
             elif ci.type == NOT_UNICODE and name != "Type3" and u in info.texts:
                 text = info.texts[u]  # a TeX glyph name PDFium does not know (api.glyph_texts)
-            elif u == 0 or ci.type == NOT_UNICODE and name != "Type3":
-                text = chr(0xFFFD)
+            elif ci.type == NOT_UNICODE and name != "Type3" or u == 0 and name == "Type3":
+                text = chr(0xFFFD)  # (pdfium_backend: a ToUnicode's U+0000 is api.unread_text's)
             m = ci.matrix
             size = ci.font_size * math.sqrt(abs(m[0] * m[3] - m[1] * m[2]))
             ux, uy = self.space.direction(m[0], m[1])

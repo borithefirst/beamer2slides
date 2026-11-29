@@ -678,15 +678,14 @@ def encoded_texts(program: bytes) -> dict[int, str]:
     return out
 
 
-# What a ToUnicode may say that is a character of text all the same: TeX's tab and line ends.
-KEPT_CONTROLS = "\t\n\r"
-
-
 def is_control(c: str) -> bool:
-    """Whether c is a control character (Unicode's Cc: C0, DEL, C1, a set fixed for good) other
-    than KEPT_CONTROLS."""
+    """Whether c is a control character (Unicode's Cc: C0, DEL, C1, a set fixed for good). A drawn
+    glyph's ToUnicode never means one, tab and line ends included: the text page's own line
+    breaks and spaces are generated chars, which the backends skip before asking. OT1 sets
+    Γ, Ψ, Ω, fl at codes 0, 9, 10, 13: through mutool, Ψ and Ω read as a tab and a line end
+    (turned into em spaces, the letters gone without a word) and fl as U+000D ('Work\\row')."""
     u = ord(c)
-    return (u < 0x20 or 0x7F <= u <= 0x9F) and c not in KEPT_CONTROLS
+    return u < 0x20 or 0x7F <= u <= 0x9F
 
 
 # Where Unicode assigns nothing, fixed, so the reading does not hang on the running Python's

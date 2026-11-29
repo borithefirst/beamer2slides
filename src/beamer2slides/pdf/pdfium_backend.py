@@ -449,8 +449,10 @@ class Page:
                 text = "-"  # a hyphen ending a line: the text page reports it as U+0002
             elif map_error and name != "Type3" and u in info.texts:
                 text = info.texts[u]  # a TeX glyph name PDFium does not know (LuaTeX's MSAM10 ▶)
-            elif u == 0 or map_error and name != "Type3":
-                text = chr(0xFFFD)  # no Unicode for the glyph (TeX math extension fonts): not its character code
+            elif map_error and name != "Type3" or u == 0 and name == "Type3":
+                # no Unicode for the glyph (TeX math extension fonts): not its character code; a
+                # ToUnicode's U+0000 is the font's code 0 (OT1's Γ through mutool: api.unread_text)
+                text = chr(0xFFFD)
             R.FPDFText_GetCharOrigin(tp, i, x, y)
             R.FPDFText_GetLooseCharBox(tp, i, loose)
             R.FPDFText_GetMatrix(tp, i, m)
