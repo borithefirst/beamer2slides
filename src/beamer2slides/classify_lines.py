@@ -7,7 +7,7 @@ from dataclasses import replace
 
 from . import bidi
 from .classify_graphics import GraphicsMixin
-from .classify_model import Line, Rect, Span, extension_font, new_line, new_span
+from .classify_model import Line, PageLink, Rect, Span, extension_font, new_line, new_span
 from .classify_text import (
     BULLET_GLYPHS, DISPLAY_WORD_SHARE, ENUM_RE, LABEL_SEP_EM, MATH_OPERATORS, OPERATOR_NAMES, WORD_RE, compose_accents,
     is_code, is_mono, prose_share, type3_symbol, type3_text_page,
@@ -105,9 +105,13 @@ class LinesMixin(GraphicsMixin):
     """PageClassifier's lines (after its graphics: words on different panels or artwork are
     different lines)."""
 
+    def page_links(self) -> list[PageLink]:
+        """The page's links. External links keep their URL; internal ones become "#page=N" (PDF
+        page index)."""
+        return [(Rect.of(l["bbox"]), l.get("uri") or f"#page={l.get('page')}") for l in self.raw["links"]]
+
     def spans(self) -> list[Span]:
-        # External links keep their URL; internal ones become "#page=N" (PDF page index).
-        links = [(Rect.of(l["bbox"]), l.get("uri") or f"#page={l.get('page')}") for l in self.raw["links"]]
+        links = self.page_links()
         out: list[Span] = []
         type3_words = type3_text_page(self.raw["spans"])
         for s in self.raw["spans"]:

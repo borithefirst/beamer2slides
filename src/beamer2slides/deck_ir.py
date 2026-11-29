@@ -1410,7 +1410,8 @@ def element_of(pe: PageElement, m: Affine, resolver: StyleResolver, fonts: FontM
         got = stash_picture(url, fetch, images) if url and fetch and images is not None else NOT_STASHED
         return _image(ident, bbox, pe.get("description"), look, got,
                       # inserted by URL: maybe a bigger original than Google keeps
-                      source if source and "googleusercontent.com" not in source else None, None, None)
+                      source if source and "googleusercontent.com" not in source else None,
+                      picture_link(_obj(_obj(image.get("imageProperties")).get("link"))), None, None)
     if "table" in pe:
         return table_element(pe, m, resolver, fonts, scale, foreign, ident)
     if "line" in pe:
@@ -1435,13 +1436,20 @@ class PictureLook:
     outline: PictureOutline | None
 
 
+def picture_link(link: JsonObject) -> str | None:
+    """A picture's `imageProperties.link` as a run's link reads (`text_style`'s `link`): its URL, or
+    '#slide=<objectId>' (emit writes a converted button's or linked picture's so)."""
+    page = _str(link.get("pageObjectId"))
+    return _str(link.get("url")) or (f"#slide={page}" if page else None)
+
+
 def _image(ident: Ident, bbox: Box, alt: str | None, look: PictureLook, got: Stashed, source_url: str | None,
-           chart: Chart | None, video: Video | None) -> TargetImage:
+           link: str | None, chart: Chart | None, video: Video | None) -> TargetImage:
     return TargetImage(
         id=ident.id, object=ident.object, group=ident.group, key=ident.key, role="figure", bbox=bbox, inherited=None,
         alt=alt, box=look.box, flip=look.flip, rotation=look.rotation, crop=look.crop, crop_angle=look.crop_angle,
         opacity=look.opacity, brightness=look.brightness, contrast=look.contrast, recolor=look.recolor,
-        outline=look.outline, source_url=source_url, file=got.file, sha1=got.sha1, format=got.format,
+        outline=look.outline, source_url=source_url, link=link, file=got.file, sha1=got.sha1, format=got.format,
         error=got.error, chart=chart, video=video, number=None, fill_source=None, thumbnail_crop=None,
         thumbnail_of=None, picture_place=None, picture_source=None, poster=None, mask=None, clip=None)
 
@@ -1483,7 +1491,7 @@ def media_element(pe: PageElement, m: Affine, w: float, h: float, bbox: Box, res
         url = _str(chart.get("contentUrl"))
         got = stash_picture(url, fetch, images) if url and fetch and images is not None else NOT_STASHED
         chart_id = chart.get("chartId")
-        return _image(ident, bbox, alt or "chart", replace(look, outline=outline), got, None,
+        return _image(ident, bbox, alt or "chart", replace(look, outline=outline), got, None, None,
                       Chart(spreadsheet_id=_str(chart.get("spreadsheetId")),
                             chart_id=None if chart_id is None else _int(chart_id, 0)), None)
     if "video" in pe:
@@ -1494,7 +1502,7 @@ def media_element(pe: PageElement, m: Affine, w: float, h: float, bbox: Box, res
         outline = media_outline(vp, scale, resolver.scheme)
         got = stash_picture(YOUTUBE_THUMB.format(id=vid), fetch, images) \
             if source == "YOUTUBE" and vid and fetch and images is not None else NOT_STASHED
-        return _image(ident, bbox, alt or "video", replace(look, outline=outline), got, None, None,
+        return _image(ident, bbox, alt or "video", replace(look, outline=outline), got, None, None, None,
                       Video(source=source, id=vid, url=url, start=_opt_num(vp.get("start")),
                             end=_opt_num(vp.get("end"))))
     if "wordArt" in pe:

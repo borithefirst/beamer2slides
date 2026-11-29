@@ -364,6 +364,9 @@ class _ImageOptional(TypedDict, total=False):
     """An overlay's own drawings: render subscripts them for an overlay's crop."""
     image: str
     """The raw image a bare `\\includegraphics` region is: render may keep its file."""
+    link: str
+    """Where it links to, as a run's `link` says it: the page link it fills
+    (`classify_model.picture_link`), or its hole's glyphs' (`common_link`)."""
     marks: list[Mark]
     number: Number
     overlay: bool

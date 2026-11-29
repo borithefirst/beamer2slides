@@ -29,7 +29,7 @@ from .emit_widths import (
 )
 from .fonts import cjk_font, font_info, google_font
 from .google_types import (
-    AffineTransform, BulletPreset, SlidesParagraphStyle, SlidesRequest, SlidesTextStyle, bullet_preset,
+    AffineTransform, BulletPreset, SlidesLink, SlidesParagraphStyle, SlidesRequest, SlidesTextStyle, bullet_preset,
     slides_text_style,
 )
 from .gslides import EMU_PER_PT, emu, pt, text_color
@@ -37,6 +37,15 @@ from .ir import Align, Script
 from .ir_types import Box, Number, TextElement
 from .json_types import Json, JsonObject
 from .typing_compat import assert_never
+
+
+def slides_link(link: str, page_slide: Mapping[int, str] | None) -> SlidesLink | None:
+    """A run's or picture's `link` as Slides takes it: a URL, or '#page=N' as the slide that PDF
+    page became (`DeckPlan.page_slide`; None where no slide is known for it)."""
+    if not link.startswith("#page="):
+        return {"url": link}
+    target = page_slide.get(int(link[6:])) if page_slide else None
+    return {"pageObjectId": target} if target else None
 
 
 def small_caps_line(text: str, smallcaps: bool, z: float) -> float:
@@ -1428,13 +1437,9 @@ def _text_requests(text: SetText, slide_id: str, object_id: str, scale: float, f
                 style["backgroundColor"] = text_color(marks_left.pop(0))
                 fields.append("backgroundColor")
             written = ",".join(dict.fromkeys(fields))
-            if run.link and run.link.startswith("#page="):
-                target = page_slide.get(int(run.link[6:])) if page_slide else None
-                if target:
-                    style["link"] = {"pageObjectId": target}  # TOC entries jump to their slide
-                    written += ",link"
-            elif run.link:
-                style["link"] = {"url": run.link}
+            link = slides_link(run.link, page_slide) if run.link else None
+            if link is not None:
+                style["link"] = link  # (TOC entries jump to their slide)
                 written += ",link"
             end = start + u16(run.text)
             # (one request over the whole paragraph would restyle its bullet too; the cut before

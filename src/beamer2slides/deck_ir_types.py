@@ -286,6 +286,8 @@ class ThumbnailOf(_PictureProps):
 class TargetImage(_Element, _PictureProps):
     alt: str | None
     source_url: str | None
+    link: str | None
+    """Where the picture links to, as a run's `link` says it: a URL or '#slide=<objectId>'."""
     chart: Chart | None
     video: Video | None
     number: str | None
@@ -721,7 +723,7 @@ def _element(v: object, at: At) -> TargetElement:
             recolor=f.optional("recolor", _recolor), rotation=f.optional("rotation", number),
             flip=f.optional("flip", boolean), box=f.optional("box", box),
             outline=f.optional("outline", _picture_outline), source_url=f.optional("source_url", string),
-            chart=f.optional("chart", _chart), video=f.optional("video", _video),
+            link=f.optional("link", string), chart=f.optional("chart", _chart), video=f.optional("video", _video),
             number=f.optional("number", _number_text), fill_source=f.optional("fill_source", string),
             thumbnail_crop=f.optional("thumbnail_crop", boolean),
             thumbnail_of=f.optional("thumbnail_of", _thumbnail_of),
@@ -1046,6 +1048,7 @@ def element_json(el: TargetElement) -> JsonObject:
             out["alt"] = el.alt
             _picture_props(out, el)
             _opt(out, "source_url", el.source_url)
+            _opt(out, "link", el.link)
             if el.chart is not None:
                 out["chart"] = {"spreadsheetId": el.chart.spreadsheet_id, "chartId": el.chart.chart_id}
             if el.video is not None:

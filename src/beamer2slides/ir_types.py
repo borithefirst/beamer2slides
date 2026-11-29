@@ -337,6 +337,8 @@ class ImageElement:
     anchor: str | None
     drawings: tuple[DrawingId, ...] | None
     image: ImageId | None
+    link: str | None
+    """A URL, or '#page=N' inside the deck (nullable)."""
     marks: tuple[Mark, ...] | None
     number: Number | None
     overlay: bool
@@ -1102,13 +1104,14 @@ def _image(f: Fields, stage: Stage) -> ImageElement | RenderedImage | FallbackIm
     ident, role, bbox = f.req("id", string), f.req("role", one_of(IMAGE_ROLES)), f.req("bbox", box)
     spans, alt, anchor = f.req("spans", tuple_of(string)), f.optional("alt", string), f.optional("anchor", string)
     drawings, image = f.optional("drawings", tuple_of(string)), f.optional("image", string)
+    link = f.optional("link", string)
     marks, num = f.optional("marks", tuple_of(mark)), f.optional("number", number_on_ball)
     overlay, mk, mark_n = f.flag("overlay"), f.optional("mark", string), f.optional("mark_n", int_or_str)
     if stage == "classified":
         return ImageElement(id=ident, role=role, bbox=bbox, spans=spans, alt=alt, anchor=anchor, drawings=drawings,
-                            image=image, marks=marks, number=num, overlay=overlay, mark=mk, mark_n=mark_n)
+                            image=image, link=link, marks=marks, number=num, overlay=overlay, mark=mk, mark_n=mark_n)
     return RenderedImage(id=ident, role=role, bbox=bbox, spans=spans, alt=alt, anchor=anchor, drawings=drawings,
-                         image=image, marks=marks, number=num, overlay=overlay, mark=mk, mark_n=mark_n,
+                         image=image, link=link, marks=marks, number=num, overlay=overlay, mark=mk, mark_n=mark_n,
                          file=f.req("file", string), px=f.req("px", int_pair),
                          picture=f.optional("picture", one_of(PICTURE_ROUTES)))
 
@@ -1616,6 +1619,7 @@ def image_json(el: ImageElement | FallbackImage) -> JsonObject:
     _put(out, "anchor", el.anchor)
     _put(out, "drawings", _opt(el.drawings, _strs))
     _put(out, "image", el.image)
+    _put(out, "link", el.link)
     _put(out, "marks", _opt(el.marks, lambda ms: [mark_json(m) for m in ms]))
     _put(out, "number", _opt(el.number, number_json))
     _flag(out, "overlay", el.overlay)

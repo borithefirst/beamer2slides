@@ -11,7 +11,7 @@ from typing import Literal
 from . import curves
 from .classify_model import (
     ACCENTS, HOLE_PAD, PHOTO_TOUCH, PICTURE_MIN_PT, Line, Paragraph, Rect, Span, cluster_apart, cluster_rects, extension_font,
-    miter_reach, new_line, new_paragraph, overlap, polygon_shape, union_all, upright_ellipse,
+    link_pieces, miter_reach, new_line, new_paragraph, overlap, picture_link, polygon_shape, union_all, upright_ellipse,
 )
 from .classify_paragraphs import ParagraphsMixin
 from .classify_shapes import (
@@ -384,8 +384,12 @@ class FiguresMixin(ParagraphsMixin):
         # file; a label between them still joins them)
         apart = [any(r is p for p in self.photo_regions) and max(r.w, r.h) >= PICTURE_MIN_PT for r in regions]
         apart += [False] * (len(rects) - len(regions))
-        for c in cluster_apart(rects, 0.8 * self.body, apart, PHOTO_TOUCH):
-            if max(c.w, c.h) < PICTURE_MIN_PT:
+        links = self.page_links()
+        for c in [piece for cluster in cluster_apart(rects, 0.8 * self.body, apart, PHOTO_TOUCH)
+                  for piece in link_pieces(cluster, rects, links)]:
+            if max(c.w, c.h) < PICTURE_MIN_PT and picture_link(c, links) is None:
+                # (a smaller one stays in the background, unless it is what a link is on: a
+                # \beamerbutton{Model} is 24.5 x 8 pt, and only an element can carry its link)
                 continue
             if c.w * c.h > 0.8 * self.W * self.H:
                 self.diagram_refusals.append(DiagramRefusal(box=c, reason="too_large", detail=f"{c.w:.0f}x{c.h:.0f} pt"))

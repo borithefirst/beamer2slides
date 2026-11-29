@@ -18,7 +18,9 @@ from .emit_model import (
     set_runs, template_of,
 )
 from .emit_pptx import arc_kind, template_key
-from .emit_text import LINE_MARGIN, Page, baseline_offset, in_sentence_of, run_sizes_of, text_box_requests_of
+from .emit_text import (
+    LINE_MARGIN, Page, baseline_offset, in_sentence_of, run_sizes_of, slides_link, text_box_requests_of,
+)
 from .emit_widths import slides_width_of
 from .google_types import (
     AffineTransform, LineConnection, LineProperties, Outline, ShapeProperties, SlidesRequest, slides_text_style,
@@ -342,7 +344,7 @@ def diagram_requests(el: JsonMap, slide_id: str, object_id: str, scale: float, f
         raise TypeError(f"element {el.get('id')!r} is not a diagram")
     tpl = template
     return diagram_requests_of(typed, slide_id, object_id, scale, fonts,
-                               None if tpl is None else (lambda key: template_of(tpl(key))), None, ())
+                               None if tpl is None else (lambda key: template_of(tpl(key))), None, (), None)
 
 
 def _transform(oid: str, sx: float, sy: float, x: float, y: float) -> SlidesRequest:
@@ -724,7 +726,8 @@ def on_filled_node(start: Point, end: Point, nodes: Sequence[ir_types.Node]) -> 
 
 def diagram_requests_of(el: DiagramElement, slide_id: str, object_id: str, scale: float, fonts: FontMapper,
                         template: Callable[[TemplateKey], Template] | None, page: Page | None,
-                        pictures: Sequence[HeldPicture]) -> list[SlidesRequest]:
+                        pictures: Sequence[HeldPicture], page_slide: Mapping[int, str] | None
+                        ) -> list[SlidesRequest]:
     """Nodes become shapes, edges become lines with arrow heads; the parts are grouped so the
     diagram moves as one piece but stays editable. A label that fits goes inside its node (a
     template shape without text padding, see label_inside); one that doesn't gets a text box
@@ -736,7 +739,9 @@ def diagram_requests_of(el: DiagramElement, slide_id: str, object_id: str, scale
     circle's box would reach past it is written as `arc_plan` says (upright, elliptical pieces,
     else fine chords; its heads on the end pieces), and a label's box narrows about its middle.
     Only a turned arc is `<id>_l<j>`, as sync looks for an arc's template under the line's id: an
-    upright one is `_l<j>u`, pieces `_l<j>e<k>`, fine chords `_l<j>s`, `_l<j>sc<k>`."""
+    upright one is `_l<j>u`, pieces `_l<j>e<k>`, fine chords `_l<j>s`, `_l<j>sc<k>`.
+    A label's links are written as a text box's are (`page_slide`: PDF page -> slide), and a node
+    whose words all go to one place goes there too (a `\\hyperlink{x}{\\beamerbutton{..}}`'s pill)."""
     reqs: list[SlidesRequest] = []
     children: list[str] = []
     node_oids = [f"{object_id}_n{j}" for j in range(len(el.nodes))]
@@ -837,6 +842,12 @@ def diagram_requests_of(el: DiagramElement, slide_id: str, object_id: str, scale
             fields = ["contentAlignment", "autofit.autofitType",
                       "shapeBackgroundFill.solidFill.color" if fill else "shapeBackgroundFill.propertyState"]
             fields += ["outline.outlineFill.solidFill.color", "outline.weight"] if stroke else ["outline.propertyState"]
+            words = {r.link for runs in node.paragraphs for r in runs if r.text.strip()}
+            only = next(iter(words)) if len(words) == 1 else None
+            link = slides_link(only, page_slide) if only is not None else None
+            if link is not None:
+                props["link"] = link
+                fields.append("link")
             if stroke and node.dash is not None:  # a dashed frame (fit=...); a solid one writes none
                 outline["dashStyle"] = node.dash
                 fields.append("outline.dashStyle")
@@ -856,7 +867,8 @@ def diagram_requests_of(el: DiagramElement, slide_id: str, object_id: str, scale
         if card:
             for k, box in enumerate(card):
                 label = f"{object_id}_x{j}" + (f"_{k}" if k else "")
-                reqs += text_box_requests_of(set_card(box), slide_id, label, scale, fonts, None, None, None, None, None)
+                reqs += text_box_requests_of(set_card(box), slide_id, label, scale, fonts, None, page_slide, None, None,
+                                             None)
                 members.append(label)
         elif text:
             target = oid
@@ -896,9 +908,14 @@ def diagram_requests_of(el: DiagramElement, slide_id: str, object_id: str, scale
                     style["smallCaps"] = run.smallcaps
                     style["foregroundColor"] = text_color(run.color)
                     style["baselineOffset"] = baseline_offset(run.script)
+                    written = sfields + ["smallCaps", "foregroundColor", "baselineOffset"]
+                    link = slides_link(run.link, page_slide) if run.link else None
+                    if link is not None:  # (with its underline said, or Slides underlines it)
+                        style["link"], style["underline"] = link, run.underline
+                        written += ["link", "underline"]
                     reqs.append({"updateTextStyle": {  # (UTF-16 units: u16)
                         "objectId": target, "style": style,
-                        "fields": ",".join(sfields + ["smallCaps", "foregroundColor", "baselineOffset"]),
+                        "fields": ",".join(written),
                         "textRange": {"type": "FIXED_RANGE", "startIndex": start + offset,
                                       "endIndex": min(start + u16(line_text), start + offset + u16(piece))}}})
                     for c0, c1, face in letter_faces(piece, run.font, start + offset):

@@ -58,7 +58,7 @@ from .emit_tables import (  # noqa: F401 (callers take these from here)
     table_columns, table_fits, table_layout, table_requests,
 )
 from .emit_text import (
-    Page, merge_blocks, number_requests, text_element_requests, text_requests_on_page, text_shell_of,
+    Page, merge_blocks, number_requests, slides_link, text_element_requests, text_requests_on_page, text_shell_of,
     text_shell_requests,
 )
 from .emit_text import (  # noqa: F401 (callers take these from here)
@@ -1020,6 +1020,15 @@ class DeckPlan:
             w, h = template_sizes[j]
             return Template(id=f"{slide_id}_k{j}", w=w, h=h)
 
+        def link_requests(image: ImageElement, oid: str) -> list[SlidesRequest]:
+            """A linked picture's link (a button, a linked \\includegraphics: ir `link`), written on
+            the picture once it is in the deck: build_pptx's picture carries none, and a link to a
+            slide is known by the slide's object id only (`page_slide`; sync's are the live deck's)."""
+            link = slides_link(image.link, page_slide) if image.link else None
+            if link is None:
+                return []
+            return [{"updateImageProperties": {"objectId": oid, "imageProperties": {"link": link}, "fields": "link"}}]
+
         def element_requests(el: JsonObject, oid: str) -> list[SlidesRequest]:
             """The requests of one element, planned from its parsed IR: a field its producer never
             wrote or wrote in another type raises `IRError` here, which `failed` contains."""
@@ -1031,13 +1040,16 @@ class DeckPlan:
                     return table_element_requests(typed, slide_id, oid, scale, fonts, self.pptx_tables)
                 case DiagramElement():
                     return diagram_requests_of(typed, slide_id, oid, scale, fonts, template_record if keys else None,
-                                               bounds, held.get(typed.id, []))
+                                               bounds, held.get(typed.id, []), page_slide)
                 case ImageElement() if typed.id in in_diagrams:
-                    return []  # (its diagram brings it over its box and groups it: diagram_requests_of)
+                    # (its diagram brings it over its box and groups it: diagram_requests_of)
+                    return link_requests(typed, oid)
                 case ImageElement() | FallbackImage():
                     # The picture came with the slide: move it to its place in the z-order.
                     reqs: list[SlidesRequest] = [
                         {"updatePageElementsZOrder": {"pageElementObjectIds": [oid], "operation": "BRING_TO_FRONT"}}]
+                    if isinstance(typed, ImageElement):
+                        reqs += link_requests(typed, oid)
                     move = moves.get(typed.id)
                     if move is not None:  # to the gap or words measured for it (measure_places)
                         dx, dy, sx = move.dx, move.dy, 1.0 if move.sx is None else move.sx

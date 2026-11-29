@@ -24,7 +24,9 @@ from collections import Counter
 from dataclasses import replace
 
 from . import ir
-from .classify_model import HOLE_PAD, Line, Rect, Span, new_line, new_paragraph, union_all
+from .classify_model import (
+    HOLE_PAD, Line, Rect, Span, common_link, new_line, new_paragraph, picture_link, union_all,
+)
 from .classify_model import Paragraph, box_outline, new_span, upright_ellipse  # noqa: F401 (callers take these from here)
 from .classify_graphics import without_page_frame
 from .classify_paragraphs import FURNITURE_BAND
@@ -158,6 +160,7 @@ class PageClassifier(ReasonsMixin):
         hole_boxes: list[Rect] = []  # (each picture's box, as written)
         for anchor, line, h in holes:
             rect = line.hole_rect(h)
+            link = common_link(h)  # (its run's: `runs_reaching`)
             # Radical signs and big-operator parts sit off the baseline, in lines of their own
             # (not another line's limits: \doteq's dot over the = of the item below, a mark of its
             # stacked relation, went into this hole's picture too, by its box's corner).
@@ -169,9 +172,12 @@ class PageClassifier(ReasonsMixin):
             rect = union_all([rect] + [s.rect for s in h] + [b for b in self.bars if b.expand(1).intersects(rect)])
             bbox = rect.expand(HOLE_PAD).as_list()
             hole_boxes.append(Rect.of(bbox))
-            hole_pictures.append({"id": f"p{n}h{len(hole_pictures)}", "kind": "image", "role": "math",
-                                  "bbox": bbox, "spans": [s.id for s in h],
-                                  "anchor": anchor})  # grouped with this text element
+            picture: ir.ImageElement = {"id": f"p{n}h{len(hole_pictures)}", "kind": "image", "role": "math",
+                                        "bbox": bbox, "spans": [s.id for s in h],
+                                        "anchor": anchor}  # grouped with this text element
+            if link is not None:
+                picture["link"] = link
+            hole_pictures.append(picture)
         # Icon bullets: pictures grouped with their item (`text_element` wrote no bullet for them).
         icon_bullets = [(f"p{n}t{bi}", b) for bi, box in enumerate(boxes) for p in box
                         for b in [p.bullet] if b is not None and b["kind"] == "icon"]
@@ -244,6 +250,15 @@ class PageClassifier(ReasonsMixin):
                 shown = sorted((by_id[i] for i in e["spans"] if i in by_id), key=order)
                 words = [math_text(s.font, s.text)[0] if s.info.family == "math" else s.text for s in shown]
                 e["alt"] = " ".join(w.strip() for w in words if w.strip() and "�" not in w)[:500]
+
+        # A picture filling a link goes where it does (a linked \includegraphics, a button), as
+        # its words would: Slides gives a picture a link of its own (`emit`, updateImageProperties).
+        links = self.page_links()
+        for e in elements:
+            if e["kind"] == "image" and "link" not in e:
+                link = picture_link(Rect.of(e["bbox"]), links)
+                if link is not None:
+                    e["link"] = link
 
         chars_total = sum(len(s["text"].strip()) for s in self.raw["spans"])
         chars_native = sum(len(s["text"].strip()) for s in self.raw["spans"] if s["id"] in text_spans)

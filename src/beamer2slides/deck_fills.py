@@ -1010,7 +1010,7 @@ def picture_element(cut: Cut, id_: str, object_: str | None, group: str | None, 
         id=id_, object=object_, group=group, key=key, role="figure", bbox=cut.bbox, inherited=inherited,
         file=cut.file, sha1=cut.sha1, format="png", error=None, crop=None, crop_angle=None, opacity=None,
         brightness=None, contrast=None, recolor=None, rotation=None, flip=None, box=None, outline=None,
-        alt="picture fill", source_url=None, chart=None, video=None, number=None, fill_source="thumbnail",
+        alt="picture fill", source_url=None, link=None, chart=None, video=None, number=None, fill_source="thumbnail",
         thumbnail_crop=None, thumbnail_of=None, picture_place=None, picture_source=None, poster=None, mask=None,
         clip=None)
 

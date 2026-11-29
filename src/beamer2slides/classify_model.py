@@ -79,6 +79,48 @@ def overlap(a: Rect, b: Rect) -> float:
     return max(0.0, min(a.x1, b.x1) - max(a.x0, b.x0)) * max(0.0, min(a.y1, b.y1) - max(a.y0, b.y0))
 
 
+PageLink = tuple[Rect, str]
+"""A link's rectangle on the page and where it goes: a URL, or '#page=N' (`LinesMixin.page_links`)."""
+
+LINK_SHARE = 0.5  # of a picture's area a link covers, and of the link's area the picture does
+
+
+def picture_link(rect: Rect, links: Sequence[PageLink]) -> str | None:
+    """Where a picture links to: the link it and only it fills, each covering at least half of the
+    other (`\\href{..}{\\includegraphics..}`, `\\hyperlink{x}{\\beamerbutton{..}}`: hyperref's
+    rectangle is the picture's box, 30 x 12 pt over a 30 x 10 pt hole picture). A picture holding
+    several links (four stacked buttons, each a quarter of it) or lying inside a long linked line
+    takes none of them."""
+    area = rect.w * rect.h
+    for lr, uri in links:
+        shared = overlap(rect, lr)
+        if area > 0 and shared >= LINK_SHARE * area and shared >= LINK_SHARE * lr.w * lr.h:
+            return uri
+    return None
+
+
+def link_pieces(cluster: Rect, rects: Sequence[Rect], links: Sequence[PageLink]) -> list[Rect]:
+    """A cluster of graphics and words cut at its links: one piece per link when it holds several
+    and every graphic and word it holds lies in one of them (four `\\hyperlink{x}{\\beamerbutton..}`
+    stacked 4 pt apart cluster as one 49 x 51 pt picture, which no link fills), else the cluster."""
+    members = [r for r in rects if cluster.contains_rect(r, tol=0.01)]
+    held: dict[int, list[Rect]] = {}
+    for r in members:
+        at = next((i for i, (lr, _) in enumerate(links) if lr.contains_rect(r, tol=1.0)), None)
+        if at is None:
+            return [cluster]
+        held.setdefault(at, []).append(r)
+    return [union_all(g) for g in held.values()] if len(held) >= 2 else [cluster]
+
+
+def common_link(spans: Iterable["Span"]) -> str | None:
+    """The link every one of `spans` carries, or None (some carry none, or another): an inline
+    formula or button inside one `\\hyperlink` is a hole whose run and picture go where its glyphs
+    do."""
+    found = {s.link for s in spans}
+    return next(iter(found)) if len(found) == 1 else None
+
+
 def union_all(rects: Iterable[Rect]) -> Rect:
     items = list(rects)
     out = items[0]
