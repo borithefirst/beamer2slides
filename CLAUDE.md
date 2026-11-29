@@ -246,7 +246,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   and a display formula's arrow labels, words or not, are in the formula's picture; a mark stacked
   over a relation (iid over ∼, `\doteq`) is a hole with it (`stacked_marks`: script size, or a lone dot), no other line's hole's;
   one in an item's own line, or a lone combining mark (`\vec`), a hole with its glyph (`stacked_pieces`);
-  a matrix's or cases' rows at its delimiter and a few words in its column are the display's
+  a matrix's or cases' rows at its delimiter and a few words in its column (a row's after its value,
+  "0<TAB>otherwise.") are the display's
   (`same_formula`: digits in sans math are no formula alone);
   a figure label beside a column is no line (`figure_label_apart`), nor one of a row of like
   labels a plot title (`in_label_row`). A list's balls and a photo under a hole stay whole

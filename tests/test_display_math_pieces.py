@@ -98,6 +98,22 @@ def test_a_cases_display_is_one_picture_with_its_words():
     assert texts(slide) == ["The hinge loss is", "It is convex but not smooth."]  # "0" and "otherwise." were text
 
 
+def test_a_cases_row_of_a_value_and_words_is_the_display_s():
+    # f(z) = \begin{cases} 1 & \text{if } z < 1, \\ 0 & \text{otherwise.} \end{cases}: "0" and
+    # "otherwise." 1 em apart are one line, mostly prose, its words under "if"
+    words = spans([("f", "CMSSI10", BODY, 128.17, 133.87, 124.54, 133.07), ("(", "CMSS10", BODY, 133.87, 138.1, 124.54, 133.07),
+                   ("z", "CMSSI10", BODY, 138.11, 142.84, 124.54, 133.07), (") =", "CMSS10", BODY, 143.81, 159.55, 124.54, 133.07),
+                   ("�", "CMEX10", BODY, 162.59, 171.38, 113.73, 114.41),
+                   ("1", "CMSS10", BODY, 171.38, 176.84, 116.94, 125.46), ("if", "CMSS10", BODY, 187.75, 193.67, 116.94, 125.46),
+                   ("z", "CMSSI10", BODY, 197.32, 202.06, 116.94, 125.46), ("<", "CMMI10", BODY, 206.05, 214.53, 116.94, 125.46),
+                   (" 1", "CMSS10", BODY, 214.53, 223.02, 116.94, 125.46), (",", "CMMI10", BODY, 223.02, 226.04, 116.94, 125.46),
+                   ("0", "CMSS10", BODY, 171.38, 176.84, 133.19, 141.72),
+                   ("otherwise.", "CMSS10", BODY, 187.75, 233.42, 133.19, 141.72)], "#000000")
+    slide = classify_page(page(words, []), BODY)
+    assert pictures(slide) == ["math"]  # was no picture: the display in the background, "0 otherwise." text
+    assert texts(slide) == []
+
+
 def test_a_block_title_over_a_display_flush_with_it_stays_text():
     # the guard the cases' column narrowed: \begin{block}{Cheeger inequality} $\frac{d-\lambda_2}{2}
     # \le h(G) \le \sqrt{2d(d-\lambda_2)}$ - the title starts where the formula does, 5.4 pt over it

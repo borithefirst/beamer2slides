@@ -397,7 +397,12 @@ class ReasonsMixin(FiguresMixin):
         # in beamer's sans math is CMSS, no math font nor operator: bmatrix's "1 0 0" and "0 0 1",
         # pmatrix's "1 0", a cases' "0" stayed text while the row between them, the brackets and
         # "I3 =" were the display's picture)
-        if share < DISPLAY_WORD_SHARE and any(
+        # (and a cases row of a value and words, "0 otherwise." a tab apart, its words where a
+        # math row's second column starts: as one line of mostly prose it stayed text, and the
+        # display, which a picture would have cut through, was left in the background)
+        columns = [s.rect.x0 for m in maths for s in m.spans if s.rect.x0 > m.rect.x0 + 1.5]
+        cased = len(names) <= 4 and any(abs(t.rect.x0 - x) <= 1.5 for t in line.spans[1:] for x in columns)
+        if (share < DISPLAY_WORD_SHARE or cased) and any(
                 s.rect.x1 - 0.5 <= line.rect.x0 <= s.rect.x1 + 0.5 * size and line.rect.y1 > s.rect.y0
                 and line.rect.y0 < s.rect.y1 + 1.2 * s.size and s.rect.h >= 0.8 * size
                 for m in maths for s in m.spans if extension_font(s.font)):
