@@ -1080,7 +1080,7 @@ def line_word_width(line: "Line", hyphens: bool) -> float:
     return x1 - head.rect.x0
 
 
-def line_break_width(line: "Line") -> float:
+def line_break_width(line: "Line", above: list["Line"]) -> float:
     """Width of what `line` opens on up to where TeX could first have broken it: its first word
     (`line_word_width`), or an inline formula it opens on, whole to its next word space. TeX
     breaks a formula only after a relation or a binary operator (`BREAKS_AFTER`), at a penalty
@@ -1092,10 +1092,12 @@ def line_break_width(line: "Line") -> float:
     formula's room narrower than a word space (`formula_joins`, `formula_whole`), and a word
     space TeX ties (`tied`): 'g(x) = ∇F(x; ξ)' was measured by its 'g' (5.45 pt of 77.1),
     'p.~407).' by its 'p.' (8.57 pt of 35.6); each seemed to fit after the line above, and its
-    paragraph was cut in two there (academic hunt r_eqwrap, r_enumwrap3)."""
+    paragraph was cut in two there (academic hunt r_eqwrap, r_enumwrap3). `above`: the lines of
+    the text before it, which say whether an initial opening it is a name's (`names_by_initials`)."""
     spans = line.content
     head = spans[0]
     split = spaces_split(line)
+    names = names_by_initials(line, above)
     x1 = head.rect.x0 + unit_width(head, split)
     word_space = word_gap([gap_between(a, b) / line.size for a, b in zip(spans, spans[1:])])
     for a, b in zip(spans, spans[1:]):
@@ -1106,7 +1108,7 @@ def line_break_width(line: "Line") -> float:
         word = not kept and gap <= 0.1 * line.size
         sign = a.text.strip()[-1:] in BREAKS_AFTER and mathy(b) or b.text.strip()[:1] in BREAKS_AFTER and mathy(a)
         if not (word or sign and gap < 0.9 * line.size or formula_joins(a, b, line, split)
-                or not kept and tied(a, b, gap / line.size, word_space)):
+                or not kept and tied(a, b, gap / line.size, word_space, names)):
             break
         x1 = b.rect.x0 + unit_width(b, split)
     return x1 - head.rect.x0
@@ -1170,14 +1172,41 @@ TIED_TO_NAME = frozenset({"dr.", "mr.", "mrs.", "ms.", "prof.", "st."})
 REFERENCE_NUMBER = re.compile(r"\d|[IVXLC]+(?![^\W\d_])|[A-Z](?![^\W\d_])")
 
 
-def tied(a: Span, b: Span, gap: float, word: float) -> bool:
+def names_by_initials(line: "Line", above: list["Line"]) -> bool:
+    """Do `line` and the lines `above` it name people by their initials, so that an initial
+    opening `line` before a capitalised word is a name's ('N.~Srebro, | B.~Woodworth.', d3 p8)?
+    They do where two initials follow each other ('J.~R.~R. Tolkien') or an initial stands
+    inside a line before a capitalised word ('Y. Arjevani, Y. Carmon'), and not where `line`
+    opens on the letter after the one a line above opens on: a run of labels ('A. Background' /
+    'B. Methods', broken by hand). A capital and a full stop opening a line alone is no
+    evidence: an outline's or a list's label ('in short:' / 'I. Introduction'), set before its
+    words with an ordinary space that \\nonfrenchspacing does not widen after a capital."""
+    head = line.content[0].text.strip() if line.content else ""
+    if len(head) == 2 and initial(head) and \
+            any(l.content and l.content[0].text.strip() == chr(ord(head[0]) - 1) + "." for l in above):
+        return False
+    for l in above + [line]:
+        words = [s.text.strip() for s in l.content if s.text.strip()]
+        for k, (a, b) in enumerate(zip(words, words[1:])):
+            if initial(a) and (initial(b) or k > 0 and b[0].isupper()):
+                return True
+    return False
+
+
+def initial(word: str) -> bool:
+    """Is `word` an initial ('B.', 'J.-P.', 'U.S.')?"""
+    return INITIAL.match(word) is not None and word[0].isupper()
+
+
+def tied(a: Span, b: Span, gap: float, word: float, names: bool) -> bool:
     """Is the word space `gap` (em) between `a` and `b` one TeX ties by convention (`INITIAL`,
     `TIED_TO_NUMBER`, `TIED_TO_NAME`, 'et al.'), no wider than the line's own word space `word`
     (`wide_gap`)? A tie is \\nobreakspace's space, which no space factor widens; under LaTeX's
     \\nonfrenchspacing a space a line may break at after 'p.' is a sentence's, 0.11 em wider
     ('p.~407' 0.331 em apart and 'Ideological:' 0.443 em from its next word, r_enumwrap3): a
     wide gap after the word ended a sentence there ('... in Ch. Then'), where TeX breaks freely.
-    Not in code, nor beside a math font's glyph."""
+    An initial is tied to the next initial, and to a capitalised word only where the text names
+    people by initials (`names`). Not in code, nor beside a math font's glyph."""
     if {a.info.family, b.info.family} & {"mono", "math"}:
         return False
     if not WORD_GAP_MIN_EM < gap < 0.9 or wide_gap(gap, word):
@@ -1187,7 +1216,9 @@ def tied(a: Span, b: Span, gap: float, word: float) -> bool:
         return False
     if here.casefold() == "et":
         return after.casefold().startswith("al")
-    if INITIAL.match(here) and here[0].isupper() or here.casefold() in TIED_TO_NAME:
+    if initial(here):
+        return initial(after) or names and after[0].isupper()
+    if here.casefold() in TIED_TO_NAME:
         return after[0].isupper()
     return here.casefold() in TIED_TO_NUMBER and REFERENCE_NUMBER.match(after) is not None
 

@@ -367,7 +367,7 @@ class ParagraphsMixin(LinesMixin):
         # (`line` ends ragged, short of the measure: a line centred on the page ends where its own
         # left edge mirrors - a matrix's middle row, centred under its first, set in 2.7 em less,
         # took its own end for the measure and the first row for its \parindent line, math__m1)
-        reach = first.x1 + 0.3 * line.size + line_break_width(line)
+        reach = first.x1 + 0.3 * line.size + line_break_width(line, [first])
         centred = abs((first.x0 - line.x0) - (end - first.x1)) <= 1.5
         return first.x1 <= end + 1.5 and reach >= end - 0.5 and not centred and line.x1 < end - 1.5
 
@@ -529,7 +529,7 @@ class ParagraphsMixin(LinesMixin):
         # (a span's first word, or a formula the line opens on, whole to its next word space
         # (`line_break_width`); where its spaces are thin, the whole span: "48 000 EUR")
         head = line.content[0]
-        first_word = head.rect.w if thin_span(head, line, par.lines + [line]) else line_break_width(line)
+        first_word = head.rect.w if thin_span(head, line, par.lines + [line]) else line_break_width(line, par.lines)
         # Chinese and Japanese join with no space between their characters: one more fitted
         # where the line above ends ('…再び' / '外線の番号も…' broken by \\, slide-20250221 s24).
         space = 0.0 if cjk(last.text[-1:]) and cjk(head.text.strip()[:1]) else 0.3 * par.size
@@ -868,7 +868,7 @@ class ParagraphsMixin(LinesMixin):
         if last.size >= TITLE_STEP * self.body and par.rect.y0 < TITLE_BAND * self.H or not line.content:
             return False
         space = 0.0 if cjk(last.text[-1:]) and cjk(line.content[0].text.strip()[:1]) else 0.3 * par.size
-        return last.x1 - last.x0 + space + line_break_width(line) < self.centred_measure(par, line) - 0.5
+        return last.x1 - last.x0 + space + line_break_width(line, par.lines) < self.centred_measure(par, line) - 0.5
 
     def centred_measure(self, par: Paragraph, line: Line) -> float:
         """The widest of the lines centred on one axis with `par`'s last line and `line`, at their
@@ -937,7 +937,7 @@ class ParagraphsMixin(LinesMixin):
                 return False  # (flush with the measure: justified prose, wrapped)
             if any(len(p.lines) > 1 and u in p.lines for p in self.built_paragraphs):
                 return False  # (the end of a wrapped paragraph above: prose, paragraph after paragraph)
-            if u.x1 - u.x0 >= 0.5 * (col_right - u.x0) and u.x1 + 0.3 * size + line_break_width(below) < col_right - 0.5:
+            if u.x1 - u.x0 >= 0.5 * (col_right - u.x0) and u.x1 + 0.3 * size + line_break_width(below, [u]) < col_right - 0.5:
                 return True
             below = u
         return False

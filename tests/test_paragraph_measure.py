@@ -550,3 +550,65 @@ def test_a_bibliography_entry_wrapped_at_a_tied_initial_stays_whole():
                    for k, bbox in enumerate(([13.0, 104.0, 22.0, 116.0], [13.0, 151.0, 22.0, 163.0]))]
     texts = paragraphs(p, 10.9)
     assert any("N. Srebro, B. Woodworth." in t for t in texts), texts
+
+
+# Code review 7's tied.tex (default theme, 4:3): lines broken by hand at a capital and a full stop.
+A_LINE = [("A.", 50.17, 60.45), ("Background", 64.09, 118.27), ("and", 121.9, 138.4), ("the", 142.04, 156.45),
+          ("history", 160.09, 190.33), ("of", 193.97, 202.75), ("the", 206.38, 220.79), ("method", 224.43, 258.89),
+          ("in", 262.52, 270.75), ("brief", 274.39, 294.2)]
+
+
+def outline_page(a_line: list[tuple[str, float, float]]) -> RawPage:
+    words = words_of(SS12, 14.346, 21.06, [("Outline", 8.5, 51.17), ("letters", 55.85, 91.9)])
+    words += words_of(SS10, 10.909, 107.13, a_line)
+    words += words_of(SS10, 10.909, 120.68, [("B.", 50.17, 60.45), ("Methods", 64.09, 103.61), ("we", 107.24, 119.24),
+                                             ("used", 122.87, 143.15), ("for", 146.79, 158.99), ("the", 162.63, 177.04),
+                                             ("analysis", 180.67, 215.35), ("of", 218.98, 227.77), ("the", 231.41, 245.82),
+                                             ("samples", 249.45, 284.78)])
+    words += words_of(SS10, 10.909, 137.22, [("Some", 28.35, 53.36), ("general", 56.99, 89.32), ("remarks", 92.96, 128.34),
+                                             ("on", 131.97, 143.06), ("the", 146.7, 161.11), ("plan", 164.74, 183.83),
+                                             ("of", 187.47, 196.25), ("the", 199.88, 214.29), ("work,", 217.94, 242.3),
+                                             ("in", 245.94, 254.16), ("short:", 257.8, 283.43)])
+    words += words_of(SS10, 10.909, 150.77, [("I.", 28.35, 34.39), ("Introduction", 38.02, 93.81), ("to", 97.44, 106.84),
+                                             ("the", 110.48, 124.89), ("problem", 128.52, 164.75)])
+    words += words_of(SS10, 10.909, 164.31, [("II.", 28.35, 37.72), ("Related", 41.35, 75.47), ("work", 79.11, 100.46),
+                                             ("on", 104.09, 115.17), ("the", 118.82, 133.23), ("problem", 136.86, 173.09)])
+    return page(PLAIN, words, [])
+
+
+def test_lines_broken_by_hand_at_outline_letters_stay_apart():
+    """'A. Background ... brief\\\\ B. Methods ...' and 'in short:\\\\ I. Introduction': the space after
+    an outline's label is an ordinary one, which \\nonfrenchspacing does not widen after a capital.
+    Taken for an initial tied to a name, 'B. Methods' (53.4 pt) would not have fitted after
+    'brief' (294.2, the measure 334.48), and the hand-broken lines were joined; nothing on the
+    page names anyone by initials, and 'B.' alone (10.3 pt) fits."""
+    texts = paragraphs(outline_page(A_LINE), 10.9)
+    assert "A. Background and the history of the method in brief" in texts, texts
+    assert "B. Methods we used for the analysis of the samples" in texts, texts
+    assert "I. Introduction to the problem" in texts, texts
+
+
+def test_an_outline_letter_after_the_one_above_is_a_label_beside_names():
+    """'A. Work of J. Smith ...' names someone by initials, but 'B.' opens the line under one
+    opening on 'A.': a run of labels, and the lines stay apart."""
+    a_line = [("A.", 50.17, 60.45), ("Work", 64.09, 88.0), ("of", 91.63, 100.41), ("J.", 104.04, 112.21),
+              ("Smith", 115.84, 142.0), ("and", 145.63, 162.13), ("the", 165.76, 180.17), ("history", 183.8, 214.04),
+              ("of", 217.68, 226.46), ("the", 230.09, 244.5), ("method", 248.13, 282.59), ("then", 286.22, 294.2)]
+    texts = paragraphs(outline_page(a_line), 10.9)
+    assert "B. Methods we used for the analysis of the samples" in texts, texts
+
+
+def test_initials_tied_to_each_other_are_one_word():
+    """'J.~R.~R. Tolkien,' (75.2 pt) after 'were' (287.79, the measure 334.48): two initials one
+    after the other are a name's, which TeX does not break."""
+    words = words_of(SS12, 14.346, 21.06, [("Authors", 8.5, 54.02), ("broken", 58.7, 97.16), ("by", 101.84, 115.07),
+                                           ("hand", 119.74, 148.06)])
+    words += words_of(SS10, 10.909, 112.8, [("Contributors", 28.35, 84.89), ("to", 88.52, 97.91), ("the", 101.56, 115.97),
+                                            ("project", 119.6, 150.63), ("over", 154.27, 173.32), ("the", 176.95, 191.36),
+                                            ("last", 194.99, 210.94), ("three", 214.59, 237.56), ("years", 241.19, 263.6),
+                                            ("were", 267.23, 287.79)])
+    words += words_of(SS10, 10.909, 126.35, [("J.", 28.35, 36.52), ("R.", 40.15, 50.21), ("R.", 53.85, 63.91),
+                                             ("Tolkien,", 67.54, 103.52), ("and", 107.15, 123.65), ("many", 127.28, 151.84),
+                                             ("other", 155.48, 179.06), ("people.", 182.7, 215.02)])
+    texts = paragraphs(page(PLAIN, words, []), 10.9)
+    assert any("were J. R. R. Tolkien," in t for t in texts), texts
