@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypedDict, TypeVar
 
-from . import faults, google_types, identity, merge, refit, snapshot
+from . import faults, google_types, identity, merge, page_fit, refit, snapshot
 from .deck_pictures import WORKERS as PICTURE_WORKERS, LivePictures
 from .gapi import HttpError, status_of
 from .google_types import (BatchUpdateBody, DriveFile, DriveService, OpaqueColor, Page, PageElement, PageProperties,
@@ -1007,6 +1007,9 @@ def planned(deck: JsonObject, pdf: Path, work: Path, page_width: float) -> "Deck
     from .render import crop_region
 
     plan = DeckPlan(deck, page_width, pptx_tables=False, contain=True)
+    fitted = page_fit.fitted_pages_warning(plan.slides())
+    if fitted:
+        print(fitted)
     gone = {(c["page"], c["id"]) for c in plan.contained}
     # (from the PDF this deck was read from: `emit.crop_fallbacks` would take a slides.pdf an
     # earlier sync's notes left in `work`)
@@ -1016,7 +1019,7 @@ def planned(deck: JsonObject, pdf: Path, work: Path, page_width: float) -> "Deck
             if (page, el["id"]) in gone and el.get("role") == "fallback":
                 file = work / as_str(el["file"], "file")
                 file.parent.mkdir(parents=True, exist_ok=True)
-                crop_region(pdf, page, list(box_of(el["bbox"], "bbox")), file, 6.0)
+                crop_region(pdf, page, page_fit.pdf_box(slide, box_of(el["bbox"], "bbox")), file, 6.0)
     return plan
 
 
@@ -1027,7 +1030,8 @@ def contained_originals(deck: JsonObject, gone: list[tuple[int, str]]) -> dict[t
 
     wanted = set(gone)
     out: dict[tuple[int, str], JsonObject] = {}
-    for slide in as_objects(deck["slides"], "deck.slides") if wanted else []:
+    # (on the plan's page: a page of another size is fitted into the deck's, `page_fit`)
+    for slide in as_objects(page_fit.fitted_deck(deck)["slides"], "deck.slides") if wanted else []:
         page = as_int(slide["page"], "slide.page")
         elements = as_objects(slide["elements"], f"slide {page}: elements")
         merged: list[JsonObject] = merge_blocks(elements)

@@ -603,6 +603,15 @@ class SlideStats:
 
 
 @dataclass(frozen=True, kw_only=True)
+class PageFit:
+    """A page of another size than the deck's, fitted into its page (`page_fit.fitted_slide`)."""
+    size: Point
+    scale: float
+    x: float
+    y: float
+
+
+@dataclass(frozen=True, kw_only=True)
 class _SlideCommon:
     page: int
     frame: str
@@ -617,6 +626,7 @@ class _SlideCommon:
     on_layout: tuple[SpanId, ...]
     title_page: bool
     marked: int | None
+    fit: PageFit | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -629,6 +639,7 @@ class RenderedSlide(_SlideCommon):
     elements: tuple[RenderedElement, ...]
     background: str
     background_color: Color | None
+    fitted_background: str | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1354,6 +1365,13 @@ def slide_stats(v: object, at: At) -> SlideStats:
     return out
 
 
+def page_fit(v: object, at: At) -> PageFit:
+    f = Fields(v, at, "PageFit")
+    out = PageFit(size=f.req("size", point), scale=f.req("scale", number), x=f.req("x", number), y=f.req("y", number))
+    f.close()
+    return out
+
+
 def _slide_fields(v: object) -> tuple[Fields, str]:
     if not isinstance(v, dict):
         _wrong(v, At(where="deck", path="slides[]"), "a slide")
@@ -1375,7 +1393,7 @@ def parse_slide(v: object) -> Slide:
                 theme_texts=f.req("theme_texts", tuple_of(theme_text)), panels=f.req("panels", tuple_of(panel)),
                 figure_regions=f.req("figure_regions", tuple_of(box)), stats=f.req("stats", slide_stats),
                 on_layout=f.req("on_layout", tuple_of(string)), title_page=f.flag("title_page"),
-                marked=f.optional("marked", integer))
+                marked=f.optional("marked", integer), fit=f.optional("fit", page_fit))
     f.close()
     return out
 
@@ -1390,7 +1408,8 @@ def parse_rendered_slide(v: object) -> RenderedSlide:
                         figure_regions=f.req("figure_regions", tuple_of(box)), stats=f.req("stats", slide_stats),
                         on_layout=f.req("on_layout", tuple_of(string)), title_page=f.flag("title_page"),
                         marked=f.optional("marked", integer), background=f.req("background", string),
-                        background_color=f.nullable("background_color", color))
+                        background_color=f.nullable("background_color", color), fit=f.optional("fit", page_fit),
+                        fitted_background=f.optional("fitted_background", string))
     f.close()
     return out
 
@@ -1755,8 +1774,11 @@ def slide_json(s: Slide | RenderedSlide) -> JsonObject:
         "stats": {"chars": s.stats.chars, "chars_native": s.stats.chars_native}, "on_layout": _strs(s.on_layout)}
     _flag(out, "title_page", s.title_page)
     _put(out, "marked", s.marked)
+    if s.fit is not None:
+        out["fit"] = {"size": _point(s.fit.size), "scale": s.fit.scale, "x": s.fit.x, "y": s.fit.y}
     if isinstance(s, RenderedSlide):
         out.update(background=s.background, background_color=s.background_color)
+        _put(out, "fitted_background", s.fitted_background)
     return out
 
 

@@ -80,6 +80,11 @@ decorations) is a picture, or baked into a per-slide background picture.
   out; mark `Widget`/`b2sFrames` -> raw `widgets` -> diagram refusal `form_field` (a picture) and a
   warning naming the animation.
 - **No public links**: pictures reach Slides inside the imported .pptx, never as shared Drive files.
+- **One page size per deck** (`page_fit.py`): a page of another size (an `\includepdf`'d 4:3 backup,
+  a /Rotate page) is fitted whole and centred into the size most pages have. `DeckPlan` moves its
+  IR key by key (`SCHEMAS`, every `ir` key named, `tests/test_page_fit.py`), so emit, sync and the
+  base see one size; render letterboxes its background (`fitted_background`), a PDF crop goes back
+  through `pdf_box`. Pull and fidelity still compare such a slide with its page unfitted.
 - **Fidelity is measured on Google's own renderer** (`getThumbnail` vs the PDF page), never a local
   preview. Font substitutes are calibrated (`tools/calibrate.py`, `calibration/fonts.json`,
   per-character advances in `calibration/advances.json` via `tools/probe_advances.py`). A run of

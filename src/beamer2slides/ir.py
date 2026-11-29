@@ -686,7 +686,19 @@ class _SlideKeys(TypedDict):
     stats: SlideStats
 
 
+class PageFit(TypedDict):
+    """How a page of another size than the deck's went into its page (`page_fit.fitted_slide`):
+    its own `size`, then x' = `x` + `scale` * x (y alike)."""
+    size: Point
+    scale: float
+    x: float
+    y: float
+
+
 class _SlideOptional(TypedDict, total=False):
+    fit: PageFit
+    """A page fitted into the deck's page (`page_fit`): its geometry is the deck page's, this says
+    how (what crops the PDF page by a box goes back through it, `page_fit.pdf_box`)."""
     on_layout: list[SpanId]
     """Theme text now on the layout: render erases it from the background."""
     title_page: bool
@@ -698,7 +710,13 @@ class Slide(_SlideKeys, _SlideOptional):
     elements: list[Element]
 
 
-class RenderedSlide(_SlideKeys, _SlideOptional):
+class _RenderedSlideOptional(TypedDict, total=False):
+    fitted_background: str
+    """A page of another size than the deck's: its background drawn letterboxed onto the deck's
+    page (`render.letterboxed`), which the plan puts in `background` when it fits the page in."""
+
+
+class RenderedSlide(_SlideKeys, _SlideOptional, _RenderedSlideOptional):
     elements: list[RenderedElement]
     background: str
     """The background picture's file, relative to the output folder."""

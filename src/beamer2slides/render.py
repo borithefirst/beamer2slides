@@ -24,6 +24,7 @@ from typing import Literal
 import numpy as np
 from PIL import Image
 
+from . import page_fit
 from .arrays import Floats, Ints, Mask, Pixels, RGB, RGBA, count
 from .json_types import Json, JsonArray, JsonObject, JsonShapeError, as_array, as_int, as_object, as_objects, as_str
 from .pdf import OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Char, Document, Page, PdfError
@@ -1010,7 +1011,9 @@ def _render_slides(pdf: Path, raw: RawDoc, deck: JsonObject, out: Path, kept_sha
     images = {i["id"]: i for page in raw["pages"] for i in page["images"]}
     (out / "background.pdf").unlink(missing_ok=True)  # written by earlier versions
     paths: list[Path] = []
-    for slide in as_objects(deck["slides"], "deck.slides"):
+    slides = as_objects(deck["slides"], "deck.slides")
+    deck_page = page_fit.reference(page_fit.slide_sizes(slides)) if slides else None
+    for slide in slides:
         index = as_int(slide["page"], "slide.page")
         doc[index].set_hairline(hairline(doc[index]))  # (`original`, read for its fills, draws as the PDF)
         eraser = Eraser(doc[index])
@@ -1160,6 +1163,15 @@ def _render_slides(pdf: Path, raw: RawDoc, deck: JsonObject, out: Path, kept_sha
         paths.append(path)
         slide["background"] = str(path.relative_to(out)).replace("\\", "/")
         slide["background_color"] = uniform_color(img, 3)
+        size = page_fit.slide_sizes([slide])[0]
+        fit = None if deck_page is None else page_fit.fit_of(size, deck_page)
+        if deck_page is not None and fit is not None:
+            # (a page of another size than the deck's: the plan fits it into the deck's page,
+            # `page_fit`, and its background with it - a page fill stretched it 1.25x wide)
+            boxed = path.with_name(page_fit.background_name(path.name))
+            writer.save(letterboxed(img, size, fit, deck_page), boxed)
+            paths.append(boxed)
+            slide["fitted_background"] = str(boxed.relative_to(out)).replace("\\", "/")
     doc.close()
     original.close()
     return paths
@@ -1169,6 +1181,24 @@ DECORATION_MIN = 0.002    # share of the page: less is no theme decoration
 DECORATION_AGREE = 0.9    # share of the decoration a background must show to be decorated alike
 DECORATION_TOLERANCE = 2  # levels
 DECORATION_HOLES = 0.01   # share of the page: more cut out of decoration is slide content, not the theme's
+
+
+def letterboxed(img: RGB, size: tuple[float, float], fit: page_fit.Fit, deck_page: tuple[float, float]) -> RGB:
+    """A page's background (`img`, of a page `size` pt) on the deck's page (`deck_page` pt, as wide
+    in pixels as `img`), placed as `fit` says and its own ground round it: what a viewer shows of a
+    4:3 page on a 16:9 screen, with the page's colour for the bars."""
+    width = img.shape[1]
+    px = width / deck_page[0]
+    canvas = np.empty((max(1, round(deck_page[1] * px)), width, 3), dtype=np.uint8)
+    canvas[:] = page_ground(img).astype(np.uint8)
+    w = max(1, min(width, round(size[0] * fit.scale * px)))
+    h = max(1, min(canvas.shape[0], round(size[1] * fit.scale * px)))
+    x0 = min(width - w, max(0, round(fit.x * px)))
+    y0 = min(canvas.shape[0] - h, max(0, round(fit.y * px)))
+    shown = img if (w, h) == (img.shape[1], img.shape[0]) else \
+        np.asarray(Image.fromarray(img).resize((w, h), Image.Resampling.LANCZOS))
+    canvas[y0:y0 + h, x0:x0 + w] = shown
+    return canvas
 
 
 def page_ground(img: RGB) -> Ints:

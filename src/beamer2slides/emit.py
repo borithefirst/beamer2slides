@@ -19,7 +19,7 @@ from pathlib import Path
 from types import FrameType
 from typing import TYPE_CHECKING, Callable, TypedDict, TypeVar
 
-from . import emit_state
+from . import emit_state, page_fit
 from .emit_state import Emitted
 from .emit_diagrams import (
     HeldPicture, block_groups, block_stacking, diagram_requests_of, element_template_keys_on, rule_groups,
@@ -206,7 +206,8 @@ def crop_fallbacks(deck: JsonMap, wanted: list[tuple[int, str]], out: Path, why:
             if (page, el["id"]) in regions and el.get("role") == "fallback":
                 file = out / as_str(el["file"], "file")
                 file.parent.mkdir(parents=True, exist_ok=True)
-                crop_region(source_pdf, page, list(box_of(el["bbox"], "bbox")), file, 6.0)
+                # (a page fitted into the deck's page is cropped where its box is on the PDF page)
+                crop_region(source_pdf, page, page_fit.pdf_box(slide, box_of(el["bbox"], "bbox")), file, 6.0)
 
 
 def fallback_pictures(deck: JsonMap, refused: list[tuple[int, str]], out: Path) -> JsonObject:
@@ -391,6 +392,9 @@ def upload_plan(deck: ObjectMap, out: Path) -> "DeckPlan":
     a refused element's is: each is said in a warning, listed in emit.json ("contained"), and its
     picture cut out of the page here, before the .pptx is built."""
     plan = DeckPlan(deck, SLIDE_W, pptx_tables=True, contain=True)
+    fitted = page_fit.fitted_pages_warning(plan.slides())
+    if fitted:
+        print(fitted)
     for c in plan.contained:
         print(f"warning: slide {c['page'] + 1}: {c['kind']} {c['id']} could not be planned ({c['error']}); "
               f"using a picture of it instead")
@@ -761,7 +765,9 @@ class DeckPlan:
         # it cannot plan is the picture of its region (`contain`, listed in `contained`), whose
         # file the caller crops (`crop_fallbacks`). Without it the deck's blocks are merged
         # already and such an element raises.
-        whole = dict_of(deck, "deck")
+        # A page of another size than the deck's is fitted into its page first, whole and centred
+        # (`page_fit`): one scale then carries every slide, and a deck of one size is as it was.
+        whole = page_fit.fitted_deck(dict_of(deck, "deck"))
         slides = objects_of(whole["slides"], "slides")
         self.page_width = page_width
         self.pptx_tables = pptx_tables
