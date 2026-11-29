@@ -826,9 +826,10 @@ def on_page(f: Frame, paras: Sequence[SetParagraph], bottom: float | None, page:
     right-aligned, from its middle for centred, so
 
     * a box of left-aligned paragraphs gives up room past its words on the right: down to
-      `LINE_MARGIN` past the widest line as Slides sets it (`_reach`), keeping each paragraph's
-      own edge (its indentEnd shrinks by what the box does; a JUSTIFIED one gives up no more
-      than its indentEnd, its lines being set out to that edge);
+      `LINE_MARGIN` past the widest line as Slides sets it (`page_reach`: `_reach`, or for lines
+      nobody can measure the PDF's and a pad), keeping each paragraph's own edge (its indentEnd
+      shrinks by what the box does; a JUSTIFIED one gives up no more than its indentEnd, its
+      lines being set out to that edge);
     * a box of right-aligned lines gives up room on the left, a box of centred lines the same on
       both sides (its middle stays), down to `LINE_MARGIN` past its widest line;
     * a top-aligned box (`bottom`: where its words end, None for one centred vertically) gives up
@@ -846,9 +847,8 @@ def on_page(f: Frame, paras: Sequence[SetParagraph], bottom: float | None, page:
         cut = x + w - page.width
         for p, (justify, end) in zip(paras, ends):
             allow = end
-            reach = None if justify else _reach(p, scale, fonts)
-            if reach is not None:
-                allow = max(end, text_right - reach - LINE_MARGIN)
+            if not justify:
+                allow = max(end, text_right - page_reach(p, scale, fonts) - LINE_MARGIN)
             cut = min(cut, allow)
         if cut > 0:
             w -= cut
@@ -967,15 +967,35 @@ def _span_width(runs: Sequence[SetRun], scale: float, fonts: FontMapper) -> floa
 
 def words_right(text: SetText, scale: float, fonts: FontMapper) -> float | None:
     """How far right (Slides pt) the box of an upright text set against its left edge must reach for
-    its words, as Slides sets them, not to wrap: past its widest line (`_reach`), `LINE_MARGIN` and
-    the inset; what `on_page` cannot give up where the words themselves come within that of the
-    page's edge. None for other texts, or lines nobody can measure."""
+    its words, as Slides sets them, not to wrap: past its widest line (`page_reach`), `LINE_MARGIN`
+    and the inset; what `on_page` cannot give up where the words themselves come within that of the
+    page's edge. None for other texts."""
     paras = _prepared(text, scale, fonts)[0]
     if text.rotation or {hugs_of(p) for p in paras} != {"left"} or any(p.direction == "rtl" for p in paras):
         return None
-    reaches = [_reach(p, scale, fonts) for p in paras]
-    known = [r for r in reaches if r is not None]
-    return max(known) + LINE_MARGIN + PAD_X if known and len(known) == len(reaches) else None
+    return max(page_reach(p, scale, fonts) for p in paras) + LINE_MARGIN + PAD_X
+
+
+def page_reach(p: SetParagraph, scale: float, fonts: FontMapper) -> float:
+    """How far right (Slides pt) `on_page` lets a left-aligned paragraph's words run: as Slides
+    sets them (`_reach`); for wrapped lines holding a hole or a hanging label, as `box_lines`
+    measured them when it could (`slides_lines_of`: a hole as its no-break spaces, a label's text
+    from its tab stop; the box was sized from that measure); else each PDF line and
+    `UNMEASURED_PAD` of it, at least `UNMEASURED_EM`, as `unmeasured_end` keeps (a hanging label
+    whose lines classify did not record, a URL TeX broke inside a word, a face nobody measured).
+    Such a box keeps the room its wrap limit gave it while that room lies on the page; past the
+    page a word Slides set there would be off the slide anyway (r_url4: a \\url TeX broke after
+    a '/', its whole second line the next word, wrap_limit 580 pt on a 363 pt page: the box ran
+    174 pt past the slide; math__d2 talk2: lines holding a hole 19 pt past it)."""
+    reach = _reach(p, scale, fonts)
+    if reach is not None:
+        return reach
+    g = slides_lines_of(p, scale, fonts) if len(p.lines) > 1 else None
+    pdf_right = max(ln.x1 for ln in p.lines) * scale
+    if g is not None:
+        return max(g[0] + guessed_chars(p.runs, scale, fonts) * GUESSED_PAD_EM * p.size * scale, pdf_right)
+    return max(ln.x1 * scale + max(UNMEASURED_PAD * (ln.x1 - ln.x0) * scale, UNMEASURED_EM * p.size * scale)
+               for ln in p.lines)
 
 
 def _reach(p: SetParagraph, scale: float, fonts: FontMapper) -> float | None:

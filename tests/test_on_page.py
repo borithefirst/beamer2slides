@@ -140,6 +140,66 @@ def test_a_box_near_the_bottom_ends_at_the_page() -> None:
     assert not off_page(d, OFF_PAGE_TOLERANCE)
 
 
+def wrapped_ir(runs: list[Json], lines: list[tuple[float, float, float]], wrap_limit: float,
+               starts: list[int] | None) -> JsonObject:
+    """A body text of one left-aligned paragraph wrapped over `lines` (x0, x1, baseline, PDF pt),
+    its next word joining at `wrap_limit`, `starts` where classify recorded its lines start."""
+    x0 = min(a for a, _, _ in lines)
+    drawn: list[Json] = [{"baseline": b, "x0": a, "x1": z} for a, z, b in lines]
+    para: JsonObject = {"align": "left", "level": 0, "bullet": None, "size": 10.0, "text_x0": x0, "tab_x0": None,
+                        "lines": drawn, "wrap_limit": wrap_limit, "runs": runs}
+    if starts is not None:
+        recorded: list[Json] = [s for s in starts]
+        para["line_starts"] = recorded
+    bbox: list[Json] = [x0, lines[0][2] - 8, max(z for _, z, _ in lines), lines[-1][2] + 3]
+    return {"id": "body", "kind": "text", "role": "body", "bbox": bbox, "panel": None, "code": False, "spans": [],
+            "strokes": [], "paragraphs": [para]}
+
+
+def test_a_url_tex_broke_inside_keeps_its_box_on_the_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A \\url TeX broke after a '/' (r_url4): Slides breaks no word there, so its next word is the
+    whole second line, wrap_limit 580 pt on a 360 pt page, and nobody can measure its lines; the
+    box's room (half the way to that word) ran 174 pt past the slide. It ends at the page, still
+    room past the PDF's lines and more (`page_reach`)."""
+    url = "https://www.example.com/a/very/long/path/that/goes/on/and/on/index.html?query=1&other=2"
+    deck = deck_of(wrapped_ir([run("Raw data:   "), run(url, font="CMTT10", family="mono", link=url)],
+                              [(28.35, 314.18, 122.67), (28.35, 291.8, 136.22)], 580.36, None))
+    d, free, _, _ = both_ways(deck, monkeypatch)
+    oid = "b2s_s000_t0"
+    before, after = frame(free, oid), frame(d, oid)
+    assert before[2] > PAGE.width + 100, "the old box ran off the page"
+    assert after[0] == pytest.approx(before[0], abs=0.01) and after[2] == pytest.approx(PAGE.width, abs=0.01)
+    assert not off_page(d, OFF_PAGE_TOLERANCE)
+
+
+def test_a_wrapped_paragraph_holding_a_hole_gives_up_the_room_past_its_measured_lines(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """A paragraph wrapped around a formula's hole, its first line 10 pt short of the page's edge
+    (math__d2 talk2 s5: 19.7 pt past the slide): `_reach` reads no wrapped line holding a hole,
+    but `box_lines` measured them (the hole as its no-break spaces), and the box gives up its room
+    down to that: on the page, every line where it was."""
+    head, tail, nxt = "and therefore ", ". In contrast, on the lattice the return ", "probability decays like a power."
+    words = emit.slides_width([run(head)], SCALE, FONTS)
+    rest = emit.slides_width([run(tail)], SCALE, FONTS)
+    joined = emit.slides_width([run(" probability")], SCALE, FONTS)
+    second = emit.slides_width([run(nxt)], SCALE, FONTS)
+    assert words is not None and rest is not None and joined is not None and second is not None
+    x0, x1 = 10.0, 350.0
+    hole = x1 - x0 - (words + rest) / SCALE
+    hole_run: JsonObject = {**run("\xa0"), "hole": hole, "hole_x0": x0 + words / SCALE, "before": [], "next_x0": None}
+    text = head + "\xa0" + tail + nxt
+    deck = deck_of(wrapped_ir([run(head), hole_run, run(tail + nxt)],
+                              [(x0, x1, 100.0), (x0, x0 + second / SCALE, 114.0)], x1 + joined / SCALE,
+                              [len(head) + 1 + len(tail), len(text)]))
+    d, free, lines, free_lines = both_ways(deck, monkeypatch)
+    oid = "b2s_s000_t0"
+    before, after = frame(free, oid), frame(d, oid)
+    assert before[2] > PAGE.width + 10, "the old box ran off the page"
+    assert after[0] == pytest.approx(before[0], abs=0.01) and after[2] <= PAGE.width + 0.01
+    assert not off_page(d, OFF_PAGE_TOLERANCE)
+    assert_same_lines(lines, free_lines, oid, 0.01)
+
+
 def test_a_tilted_text_stands_on_its_words() -> None:
     """A text adopt wrote tilted 10 degrees (marked.unturned) is laid out upright and turned about
     the middle of its words. Turned a quarter turn as `classify.rotated_texts` are, it stood
