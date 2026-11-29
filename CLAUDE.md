@@ -806,7 +806,9 @@ markers.
   machine, ~4,500 tests, no Google; unset `PYTHONDONTWRITEBYTECODE` first). `tests/conftest.py`
   explains the split. Re-run a named failure alone before believing it
   while something else loads the CPU.
-- Offline highlights: `test_emit_requests.py` replays what emit would send (`emit.plan_offline`);
+- Offline highlights: `test_emit_requests.py` replays what emit would send (`emit.plan_offline`)
+  on a model counting UTF-16 units with each unit's style (every letter keeps its run's look,
+  `style_problems`; a word joiner reads as nothing, `collapse`);
   `test_invariants.py` (`checks.py`: stray_ink, stray_labels, lost_ink, structure, junk_text over all
   decks and theme talks; allowed exceptions in `tests/invariants_allow.json`, stale ones fail);
   `test_classify.py` against the built decks. `test_ir_matrix.py`: every deck.json producer x

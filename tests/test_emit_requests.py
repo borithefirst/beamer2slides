@@ -5,8 +5,9 @@ The PDFs come from `python tests/decks/build.py` and `python tests/themes/sweep.
 
 import json
 import re
+import unicodedata
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -20,13 +21,13 @@ from beamer2slides.classify import HOLE_PAD
 from beamer2slides.emit import (EMU_PER_PT, HOLE_FONT, HOLE_SPACE_EM, SLIDE_W, FontMapper, find_marks, fit_holes,
                                 formula_shifts, hole_offset, hole_run, mark_alpha, number_box_requests,
                                 measure_jobs, overlay_boxes, pick_gap, slide_holes, space_shift)
-from beamer2slides.emit_metrics import CHAR_BULLETS, PRESET_CHARS, unspaced
+from beamer2slides.emit_metrics import CHAR_BULLETS, DRAWN_BOLD_WEIGHT, OPTICAL_WEIGHT, PRESET_CHARS, u16, unspaced
 from beamer2slides.emit_model import Place, PptxText, set_text, table_of, text_of
 from beamer2slides.emit_pptx import SHELL_CHAR
 from beamer2slides.emit_tables import pptx_table_of, table_requests_of
-from beamer2slides.emit_widths import ADDED_SPACE, HOLE_BREAKS
+from beamer2slides.emit_widths import ADDED_SPACE, HOLE_BREAKS, WORD_JOINER
 from beamer2slides.emit_text import text_box_requests_of, words_right
-from beamer2slides.fonts import font_info
+from beamer2slides.fonts import font_info, google_font, written_face
 from beamer2slides.google_types import SlidesRequest, part_json, slides_json, slides_request_kind
 from beamer2slides.ir_types import Mark, TextElement
 from beamer2slides.json_types import Json, JsonObject, as_str
@@ -74,8 +75,16 @@ def pt_of(dim: Json) -> float:
 
 
 def collapse(text: str) -> str:
-    # (emit.HOLE_BREAK; the spaces classify added, kept or not by emit_text.within_budget)
-    return re.sub(NBSP + "+", NBSP, ADDED_SPACE.sub("", "".join(ch for ch in text if ch not in HOLE_BREAKS)))
+    # (emit.HOLE_BREAK and the word joiner emit_widths.joined_runs writes inside a word, which every
+    # reader takes for nothing; the spaces classify added, kept or not by emit_text.within_budget)
+    return re.sub(NBSP + "+", NBSP, ADDED_SPACE.sub("", "".join(ch for ch in text
+                                                                if ch not in HOLE_BREAKS and ch != WORD_JOINER)))
+
+
+def u16_slice(text: str, start: int, end: int) -> str:
+    """`text` from `start` to `end` counted as Slides counts a text index, in UTF-16 code units
+    (emit.u16: an astral 𝔼 is two)."""
+    return text.encode("utf-16-le", "surrogatepass")[2 * start:2 * end].decode("utf-16-le", "surrogatepass")
 
 
 def run_text(runs: Sequence[Mapping[str, Json]]) -> str:
@@ -117,6 +126,8 @@ class Emitted:
         self.parent: dict[str, str] = {}  # object id -> group id
         self.groups: dict[str, list[str]] = {}
         self.texts: dict[str, str] = {}
+        # object id -> the text style of each UTF-16 unit of its text, as the requests left it
+        self.styles: dict[str, list[JsonObject]] = {}
         self.font_max: dict[str, float] = {}
         self.sizes: dict[str, tuple[float, float]] = {}
         self.boxes: dict[str, Box4] = {}  # object id -> page box (pt) where its creation gives one
@@ -270,11 +281,14 @@ class Emitted:
             self.edit_text(kind, body, where)
 
     def edit_text(self, kind: str, body: JsonObject, where: str) -> None:
-        # Slides counts text indices in UTF-16 code units (an astral 𝔼 is two): so does the model.
+        # Slides counts text indices in UTF-16 code units (an astral 𝔼 is two): so does the model,
+        # and it keeps each unit's text style as the requests leave it (`styles`): inserted text
+        # takes the style of the unit before it, a style request sets or clears its fields.
         oid = jstr(body, "objectId")
         text = self.texts[oid]
         units = text.encode("utf-16-le", "surrogatepass")
         n = len(units) // 2
+        styles = self.styles.setdefault(oid, [{} for _ in range(n)])
         rng: JsonObject = jobj(body, "textRange") if "textRange" in body else {}
         if rng.get("type") == "FIXED_RANGE":
             start, end = jint(rng, "startIndex"), jint(rng, "endIndex")
@@ -285,18 +299,39 @@ class Emitted:
                     self.flag("ranges", where, f"{kind} range {start}..{end} splits a surrogate pair in {oid}")
         if kind == "insertText":
             i = jint(body, "insertionIndex") if "insertionIndex" in body else 0
-            units = units[:2 * i] + jstr(body, "text").encode("utf-16-le", "surrogatepass") + units[2 * i:]
+            new = jstr(body, "text")
+            units = units[:2 * i] + new.encode("utf-16-le", "surrogatepass") + units[2 * i:]
+            styles[i:i] = [dict(styles[i - 1]) if 0 < i <= len(styles) else {} for _ in range(u16(new))]
         elif kind == "deleteText":
             units = units[:2 * jint(rng, "startIndex")] + units[2 * jint(rng, "endIndex"):]
+            del styles[jint(rng, "startIndex"):jint(rng, "endIndex")]
         elif kind == "createParagraphBullets":
             out: list[str] = []
+            dropped: set[int] = set()
             pos = 0
             for para in text.split("\n"):  # (paragraphs in the range lose their leading tabs)
-                size = len(para.encode("utf-16-le", "surrogatepass")) // 2
+                size = u16(para)
                 inside = pos < jint(rng, "endIndex") and pos + size + 1 > jint(rng, "startIndex")
-                out.append(para.lstrip("\t") if inside else para)
+                tabs = len(para) - len(para.lstrip("\t")) if inside else 0
+                dropped.update(range(pos, pos + tabs))
+                out.append(para[tabs:])
                 pos += size + 1
             units = "\n".join(out).encode("utf-16-le", "surrogatepass")
+            styles[:] = [s for j, s in enumerate(styles) if j not in dropped]
+        elif kind == "updateTextStyle" and rng.get("type") in ("ALL", "FIXED_RANGE"):
+            start, end = (0, n) if rng["type"] == "ALL" else (jint(rng, "startIndex"), jint(rng, "endIndex"))
+            style = jobj(body, "style")
+            for field in jstr(body, "fields").split(","):
+                key = field.split(".")[0]
+                for unit in styles[start:end]:
+                    if key in style:
+                        unit[key] = style[key]
+                    else:
+                        unit.pop(key, None)
+                    if key == "fontFamily":  # (a family alone is set at weight 400)
+                        unit.pop("weightedFontFamily", None)
+                    elif key == "weightedFontFamily" and key in style:
+                        unit["fontFamily"] = jstr(style, key, "fontFamily")
         self.texts[oid] = units.decode("utf-16-le", "surrogatepass")
 
     def check_values(self, body: Json, where: str) -> None:
@@ -448,34 +483,39 @@ def test_every_element_is_emitted_once(decks: tuple[Emitted, ...]) -> None:
     assert not found, report(found)
 
 
-def test_every_text_reaches_its_text_box(decks: tuple[Emitted, ...]) -> None:
+def text_problems(d: Emitted) -> list[str]:
+    """Each text element's words in its box as the replay left it (no character but those every
+    reader drops, `collapse`), each table cell's and diagram label's in what was inserted."""
     found: list[str] = []
-    for d in decks:
-        for slide_id, page, parts, element_ids in d.result["slides"]:
-            for el, oid in zip(jobjs(d.slides[page], "elements"), element_ids):
-                if el["kind"] == "text":
-                    want = "\n".join("".join(NBSP if r.get("hole") else jstr(r, "text") for r in jobjs(p, "runs"))
-                                     for p in jobjs(el, "paragraphs"))
-                    got = d.texts.get(oid)
-                    if got is None or collapse(got) != collapse(want):
-                        found.append(f"{d.name} {slide_id} {el['id']}: {got!r} != {want!r}")
-                elif el["kind"] == "table":
-                    cells = {(jint(r, "insertText", "cellLocation", "rowIndex"),
-                              jint(r, "insertText", "cellLocation", "columnIndex")): jstr(r, "insertText", "text")
-                             for r in d.part_requests(slide_id, jstr(el, "id")) if "insertText" in r}
-                    for i, row in enumerate(jarr(el, "cells")):
-                        for j, runs in enumerate(jarr(row)):
-                            words = run_text(jobjs(runs))
-                            if words.strip() and cells.get((i, j), "").strip() != words.strip():
-                                found.append(f"{d.name} {slide_id} {el['id']} cell {i},{j}: {words!r}")
-                elif el["kind"] == "diagram":
-                    labels = "\n".join(jstr(r, "insertText", "text")
-                                       for r in d.part_requests(slide_id, jstr(el, "id")) if "insertText" in r)
-                    for node in jobjs(el, "nodes"):
-                        for runs in jarr(node, "paragraphs"):
-                            if run_text(jobjs(runs)).strip() not in labels:
-                                found.append(f"{d.name} {slide_id} {el['id']}: label {run_text(jobjs(runs))!r}")
-    assert not found, report(found)
+    for slide_id, page, parts, element_ids in d.result["slides"]:
+        for el, oid in zip(jobjs(d.slides[page], "elements"), element_ids):
+            if el["kind"] == "text":
+                want = "\n".join("".join(NBSP if r.get("hole") else jstr(r, "text") for r in jobjs(p, "runs"))
+                                 for p in jobjs(el, "paragraphs"))
+                got = d.texts.get(oid)
+                if got is None or collapse(got) != collapse(want):
+                    found.append(f"{d.name} {slide_id} {el['id']}: {got!r} != {want!r}")
+            elif el["kind"] == "table":
+                cells = {(jint(r, "insertText", "cellLocation", "rowIndex"),
+                          jint(r, "insertText", "cellLocation", "columnIndex")): jstr(r, "insertText", "text")
+                         for r in d.part_requests(slide_id, jstr(el, "id")) if "insertText" in r}
+                for i, row in enumerate(jarr(el, "cells")):
+                    for j, runs in enumerate(jarr(row)):
+                        words = run_text(jobjs(runs))
+                        if words.strip() and cells.get((i, j), "").strip() != words.strip():
+                            found.append(f"{d.name} {slide_id} {el['id']} cell {i},{j}: {words!r}")
+            elif el["kind"] == "diagram":
+                labels = "\n".join(jstr(r, "insertText", "text")
+                                   for r in d.part_requests(slide_id, jstr(el, "id")) if "insertText" in r)
+                for node in jobjs(el, "nodes"):
+                    for runs in jarr(node, "paragraphs"):
+                        if run_text(jobjs(runs)).strip() not in labels:
+                            found.append(f"{d.name} {slide_id} {el['id']}: label {run_text(jobjs(runs))!r}")
+    return found
+
+
+def test_every_text_reaches_its_text_box(decks: tuple[Emitted, ...]) -> None:
+    assert not (found := [p for d in decks for p in text_problems(d)]), report(found)
 
 
 def test_anchored_pictures_share_a_group_with_their_text(decks: tuple[Emitted, ...]) -> None:
@@ -561,40 +601,46 @@ def test_numbers_are_centred_on_their_ball(decks: tuple[Emitted, ...]) -> None:
     assert not found, report(found)
 
 
-def test_holes_are_no_break_spaces_as_wide_as_the_hole(decks: tuple[Emitted, ...]) -> None:
+def hole_problems(d: Emitted) -> list[str]:
+    """Each hole of a text element is a range of no-break spaces in HOLE_FONT as wide as the hole,
+    no taller than its line and no narrower than its picture. Ranges are UTF-16 units of the
+    replayed text (`u16_slice`): read as code points, a hole after an astral 𝔼 ran into the word
+    after it and was missed (review hunt emit-5)."""
     found: list[str] = []
-    fonts = FontMapper()
-    for d in decks:
-        scale = d.plan.scale
-        for slide_id, page, parts, element_ids in d.result["slides"]:
-            slide = d.slides[page]
-            pictures = {id(run): pic for _, _, run, pic in slide_holes(slide)}
-            for el, reqs, oid in element_parts(parts, element_ids):
-                if el["kind"] != "text":
-                    continue
-                holes = [r for p in jobjs(el, "paragraphs") for r in jobjs(p, "runs") if r.get("hole")]
-                text = d.texts[oid]
-                styled = [jobj(r, "updateTextStyle") for r in reqs if "updateTextStyle" in r
-                          and jobj(r, "updateTextStyle", "style").get("fontFamily") == HOLE_FONT
-                          and jat(r, "updateTextStyle", "textRange", "type") == "FIXED_RANGE"]
-                gaps = [(jint(s, "textRange", "endIndex") - jint(s, "textRange", "startIndex"),
-                         jnum(s, "style", "fontSize", "magnitude"))
-                        for s in styled
-                        if set(text[jint(s, "textRange", "startIndex"):jint(s, "textRange", "endIndex")]) == {NBSP}]
-                if len(gaps) != len(holes):
-                    found.append(f"{d.name} {slide_id} {el['id']}: {len(holes)} holes, {len(gaps)} runs of no-break spaces")
-                    continue
-                for run, (n, size) in zip(holes, gaps):
-                    hole = jnum(run, "hole")
-                    width, z = hole * scale, fonts(run, scale)[1]
-                    if abs(n * HOLE_SPACE_EM * size - width) > 0.005 * n + 0.01 or size > z + 0.01:
-                        found.append(f"{d.name} {slide_id} {el['id']}: {n} spaces of {size} pt for a hole of "
-                                     f"{width:.2f} pt at {z} pt")
-                    pic = pictures.get(id(run))
-                    if pic and hole < jnum(pic, "bbox", 2) - jnum(pic, "bbox", 0) - 0.01:
-                        found.append(f"{d.name} {slide_id} {pic['id']}: hole {hole:.2f} narrower than its picture "
-                                     f"{jnum(pic, 'bbox', 2) - jnum(pic, 'bbox', 0):.2f}")
-    assert not found, report(found)
+    scale = d.plan.scale
+    for slide_id, page, parts, element_ids in d.result["slides"]:
+        slide = d.slides[page]
+        pictures = {id(run): pic for _, _, run, pic in slide_holes(slide)}
+        for el, reqs, oid in element_parts(parts, element_ids):
+            if el["kind"] != "text":
+                continue
+            holes = [r for p in jobjs(el, "paragraphs") for r in jobjs(p, "runs") if r.get("hole")]
+            text = d.texts[oid]
+            styled = [jobj(r, "updateTextStyle") for r in reqs if "updateTextStyle" in r
+                      and jobj(r, "updateTextStyle", "style").get("fontFamily") == HOLE_FONT
+                      and jat(r, "updateTextStyle", "textRange", "type") == "FIXED_RANGE"]
+            gaps = [(jint(s, "textRange", "endIndex") - jint(s, "textRange", "startIndex"),
+                     jnum(s, "style", "fontSize", "magnitude"))
+                    for s in styled
+                    if set(u16_slice(text, jint(s, "textRange", "startIndex"), jint(s, "textRange", "endIndex"))) == {NBSP}]
+            if len(gaps) != len(holes):
+                found.append(f"{d.name} {slide_id} {el['id']}: {len(holes)} holes, {len(gaps)} runs of no-break spaces")
+                continue
+            for run, (n, size) in zip(holes, gaps):
+                hole = jnum(run, "hole")
+                width, z = hole * scale, FONTS(run, scale)[1]
+                if abs(n * HOLE_SPACE_EM * size - width) > 0.005 * n + 0.01 or size > z + 0.01:
+                    found.append(f"{d.name} {slide_id} {el['id']}: {n} spaces of {size} pt for a hole of "
+                                 f"{width:.2f} pt at {z} pt")
+                pic = pictures.get(id(run))
+                if pic and hole < jnum(pic, "bbox", 2) - jnum(pic, "bbox", 0) - 0.01:
+                    found.append(f"{d.name} {slide_id} {pic['id']}: hole {hole:.2f} narrower than its picture "
+                                 f"{jnum(pic, 'bbox', 2) - jnum(pic, 'bbox', 0):.2f}")
+    return found
+
+
+def test_holes_are_no_break_spaces_as_wide_as_the_hole(decks: tuple[Emitted, ...]) -> None:
+    assert not (found := [p for d in decks for p in hole_problems(d)]), report(found)
 
 
 def test_predicted_pictures_stay_near_their_pdf_place(decks: tuple[Emitted, ...]) -> None:
@@ -636,81 +682,308 @@ def test_overlay_marks_highlight_their_words_on_the_scratch_slide(decks: tuple[E
                         if not side:
                             continue
                         word = pic.marks[i].before[-1][5]
-                        got = text[w.range[0]:w.range[1]]
+                        got = u16_slice(text, w.range[0], w.range[1])  # (UTF-16 units: emit_places)
                         if " ".join(word.split()) != " ".join(got.split()):
                             found.append(f"{where}: mark {i} ends {word!r}, highlighted {got!r}")
     assert not found, report(found)
 
 
-def test_bullets_are_styled_before_they_are_created(decks: tuple[Emitted, ...]) -> None:
+def bullet_problems(d: Emitted) -> list[str]:
     """A bullet keeps the style its paragraph had when it was created (CLAUDE.md pitfall): family,
     size and colour first, bullets next, then runs in parts that never cover a whole item."""
     found: list[str] = []
-    for d in decks:
-        for slide_id, page, parts, element_ids in d.result["slides"]:
-            for el, reqs, oid in element_parts(parts, element_ids):
-                if el["kind"] != "text":
+    for slide_id, page, parts, element_ids in d.result["slides"]:
+        for el, reqs, oid in element_parts(parts, element_ids):
+            if el["kind"] != "text":
+                continue
+            paragraphs = jobjs(el, "paragraphs")
+            if not any(p["bullet"] for p in paragraphs) or oid in d.shells:  # (shells: the next test)
+                continue
+            where = f"{d.name} {slide_id} {el['id']}"
+            inserted = next(jstr(r, "insertText", "text") for r in reqs if "insertText" in r)
+            dummies = {jint(r, "deleteText", "textRange", "startIndex") for r in reqs if "deleteText" in r}
+            # (start, end) of each paragraph in the inserted text, dummies left out, in UTF-16 units:
+            # counted in code points, every item after an astral 𝔼 seemed styled short (emit-5)
+            spans: list[tuple[int, int, str]] = []
+            pos = 0
+            for para in inserted.split("\n"):
+                if not (pos in dummies and para == "-"):
+                    spans.append((pos, pos + u16(para), para))
+                pos += u16(para) + 1
+            if len(spans) != len(paragraphs):
+                found.append(f"{where}: {len(spans)} paragraphs inserted for {len(paragraphs)}")
+                continue
+            kinds = [next(iter(r)) for r in reqs]
+            covered: set[int] = set()
+            for k, r in enumerate(reqs):
+                if "createParagraphBullets" not in r:
                     continue
-                paragraphs = jobjs(el, "paragraphs")
-                if not any(p["bullet"] for p in paragraphs) or oid in d.shells:  # (shells: the next test)
-                    continue
-                where = f"{d.name} {slide_id} {el['id']}"
-                inserted = next(jstr(r, "insertText", "text") for r in reqs if "insertText" in r)
-                dummies = {jint(r, "deleteText", "textRange", "startIndex") for r in reqs if "deleteText" in r}
-                spans: list[tuple[int, int, str]] = []  # (start, end) of each paragraph in the inserted text, dummies left out
-                pos = 0
-                for para in inserted.split("\n"):
-                    if not (pos in dummies and para == "-"):
-                        spans.append((pos, pos + len(para), para))
-                    pos += len(para) + 1
-                if len(spans) != len(paragraphs):
-                    found.append(f"{where}: {len(spans)} paragraphs inserted for {len(paragraphs)}")
-                    continue
-                kinds = [next(iter(r)) for r in reqs]
-                covered: set[int] = set()
-                for k, r in enumerate(reqs):
-                    if "createParagraphBullets" not in r:
+                bullets = jobj(r, "createParagraphBullets")
+                for (start, end, para), p in zip(spans, paragraphs):
+                    if not (start < jint(bullets, "textRange", "endIndex") and
+                            end + 1 > jint(bullets, "textRange", "startIndex")):
                         continue
-                    bullets = jobj(r, "createParagraphBullets")
-                    for (start, end, para), p in zip(spans, paragraphs):
-                        if not (start < jint(bullets, "textRange", "endIndex") and
-                                end + 1 > jint(bullets, "textRange", "startIndex")):
-                            continue
-                        covered.add(start)
-                        if not p["bullet"]:
-                            found.append(f"{where}: bullets over the plain paragraph {para!r}")
-                            continue
-                        bullet = jobj(p, "bullet")
-                        if bullets["bulletPreset"] != emit.bullet_preset(bullet) or \
-                                len(para) - len(para.lstrip("\t")) != emit.bullet_level(bullet, jint(p, "level")):
-                            found.append(f"{where}: {para!r} got {bullets['bulletPreset']} at "
-                                         f"{len(para) - len(para.lstrip(chr(9)))} tabs")
-                        before = [jobj(q, "updateTextStyle") for q in reqs[:k] if "updateTextStyle" in q
-                                  and jint(q, "updateTextStyle", "textRange", "startIndex") <= start
-                                  and jint(q, "updateTextStyle", "textRange", "endIndex") >= end]
-                        need = {"fontFamily", "fontSize"}
-                        if bullet.get("color"):
-                            need.add("foregroundColor")
-                        if not any(need <= set(jstr(q, "fields").split(",")) for q in before):
-                            found.append(f"{where}: {para!r} has no {sorted(need)} before its bullet")
-                for (start, _, para), p in zip(spans, paragraphs):
-                    if p["bullet"] and start not in covered:
-                        found.append(f"{where}: {para!r} has no bullet")
-                # After the bullets exist (final indices, no tabs): no style request covers a whole item.
-                last = max(i for i, kind in enumerate(kinds) if kind in ("createParagraphBullets", "deleteText"))
-                pos = 0
-                items: list[tuple[int, int]] = []
-                for p in paragraphs:
-                    n = len(run_text(emit.hole_runs(jobjs(p, "runs"), d.plan.scale, d.plan.fonts)))
-                    if p["bullet"] and n > 1:
-                        items.append((pos, pos + n))
-                    pos += n + 1
-                for q in reqs[last + 1:]:
-                    if "updateTextStyle" in q:
-                        t = jobj(q, "updateTextStyle", "textRange")
-                        if (t["startIndex"], t["endIndex"]) in items:
-                            found.append(f"{where}: one style request over the whole item {t}")
-    assert not found, report(found)
+                    covered.add(start)
+                    if not p["bullet"]:
+                        found.append(f"{where}: bullets over the plain paragraph {para!r}")
+                        continue
+                    bullet = jobj(p, "bullet")
+                    if bullets["bulletPreset"] != emit.bullet_preset(bullet) or \
+                            len(para) - len(para.lstrip("\t")) != emit.bullet_level(bullet, jint(p, "level")):
+                        found.append(f"{where}: {para!r} got {bullets['bulletPreset']} at "
+                                     f"{len(para) - len(para.lstrip(chr(9)))} tabs")
+                    before = [jobj(q, "updateTextStyle") for q in reqs[:k] if "updateTextStyle" in q
+                              and jint(q, "updateTextStyle", "textRange", "startIndex") <= start
+                              and jint(q, "updateTextStyle", "textRange", "endIndex") >= end]
+                    need = {"fontFamily", "fontSize"}
+                    if bullet.get("color"):
+                        need.add("foregroundColor")
+                    if not any(need <= set(jstr(q, "fields").split(",")) for q in before):
+                        found.append(f"{where}: {para!r} has no {sorted(need)} before its bullet")
+            for (start, _, para), p in zip(spans, paragraphs):
+                if p["bullet"] and start not in covered:
+                    found.append(f"{where}: {para!r} has no bullet")
+            # After the bullets exist (final indices, no tabs, the box's text as the replay left it):
+            # no style request covers a whole item.
+            last = max(i for i, kind in enumerate(kinds) if kind in ("insertText", "createParagraphBullets", "deleteText"))
+            pos = 0
+            items: list[tuple[int, int]] = []
+            for para, p in zip(d.texts[oid].split("\n"), paragraphs):
+                n = u16(para)
+                if p["bullet"] and len(para) > 1:  # (one character is styled whole: kept_bullet joins it)
+                    items.append((pos, pos + n))
+                pos += n + 1
+            for q in reqs[last + 1:]:
+                if "updateTextStyle" in q:
+                    t = jobj(q, "updateTextStyle", "textRange")
+                    if (t["startIndex"], t["endIndex"]) in items:
+                        found.append(f"{where}: one style request over the whole item {t}")
+    return found
+
+
+def test_bullets_are_styled_before_they_are_created(decks: tuple[Emitted, ...]) -> None:
+    assert not (found := [p for d in decks for p in bullet_problems(d)]), report(found)
+
+
+def drawn_weight(style: JsonObject) -> int:
+    """The weight a unit's text style draws: its weightedFontFamily's, else bold's."""
+    if "weightedFontFamily" in style:
+        return jint(style, "weightedFontFamily", "weight")
+    return DRAWN_BOLD_WEIGHT if style.get("bold") else 400
+
+
+def look_problems(run: JsonObject, letter: str, family: str, style: JsonObject) -> list[str]:
+    """How the text style a letter of `run` was left in (`Emitted.styles`) differs from what emit
+    gives the run: its face (`family`, or the letter's own: a script capital's or an operator's,
+    fonts.written_face) and weight (a Google font's own, Fira Sans Light's 300; OPTICAL_WEIGHT for
+    a small optical cut), italic, link, script, underline, strike, small caps and colour."""
+    out: list[str] = []
+    font = jstr(run, "font")
+    own, google = written_face(letter, font), google_font(font)
+    face = own or family
+    if style.get("fontFamily") != face:
+        out.append(f"family {style.get('fontFamily')} != {face}")
+    weight = DRAWN_BOLD_WEIGHT if run.get("bold") else 400  # (a letter in its own face: letter_face_style)
+    if own is None and google is not None:
+        weight = google[1]
+    elif own is None and FontMapper.optical_weight(run):
+        weight = OPTICAL_WEIGHT
+    if drawn_weight(style) != weight:
+        out.append(f"weight {drawn_weight(style)} != {weight}")
+    script = {"sub": "SUBSCRIPT", "super": "SUPERSCRIPT"}.get(str(run.get("script")), "NONE")
+    if style.get("baselineOffset", "NONE") != script:
+        out.append(f"baseline {style.get('baselineOffset')} != {script}")
+    italic = bool(run.get("italic")) or (google is not None and google[2])
+    if bool(style.get("italic")) != italic:
+        out.append(f"italic {style.get('italic')} != {italic}")
+    for ours, theirs in (("link", "link"), ("underline", "underline"), ("strikethrough", "strike"),
+                         ("smallCaps", "smallcaps")):
+        if bool(style.get(ours)) != bool(run.get(theirs)):
+            out.append(f"{ours} {style.get(ours)} != {run.get(theirs)}")
+    colour = jat(style, "foregroundColor", "opaqueColor") if "foregroundColor" in style else {}
+    if "rgbColor" in jobj(colour) and run.get("color"):
+        rgb = jobj(colour, "rgbColor")
+        got = "".join(f"{round(jnum(rgb, c) * 255) if c in rgb else 0:02x}" for c in ("red", "green", "blue"))
+        if got != jstr(run, "color").lstrip("#").lower():
+            out.append(f"colour #{got} != {run['color']}")
+    return out
+
+
+def style_problems(d: Emitted) -> list[str]:
+    """Every letter of every run of a text element carries its run's look in the box as the
+    replay left each UTF-16 unit's style (`look_problems`). Letters are found in order in the
+    box's text (an NFKC form, as emit writes math letters; holes, spaces and punctuation aside:
+    emit adds and drops those), which pins every style range of a box to its words. (The hunt's
+    per-unit replay, review hunt emit-5: zero problems on its 40 decks, where three of these
+    invariants counting code points cried wolf.)"""
+    found: list[str] = []
+    scale, fonts = d.plan.scale, d.plan.fonts
+    for slide_id, page, _, element_ids in d.result["slides"]:
+        for el, oid in zip(jobjs(d.slides[page], "elements"), element_ids):
+            text = d.texts.get(oid)
+            if el["kind"] != "text" or not text:
+                continue
+            styles = d.styles.get(oid, [])
+            letters: list[tuple[str, JsonObject]] = []  # (each character of the box, its first unit's style)
+            unit = 0
+            for ch in text:
+                letters.append((unicodedata.normalize("NFKC", ch), styles[unit] if unit < len(styles) else {}))
+                unit += u16(ch)
+            at = 0
+            for run in (r for p in jobjs(el, "paragraphs") for r in jobjs(p, "runs") if not r.get("hole")):
+                family = fonts(run, scale)[0]
+                told = False  # (a run's first wrong letter is reported, the rest still found)
+                for ch in jstr(run, "text"):
+                    if not ch.isalnum():
+                        continue
+                    want = unicodedata.normalize("NFKC", ch)
+                    k = next((k for k in range(at, min(len(letters), at + 80)) if letters[k][0] == want), None)
+                    where = f"{d.name} {slide_id} {el['id']} {ch!r} of {jstr(run, 'text')[:30]!r}"
+                    if k is None:
+                        found.append(f"{where}: not in its box")
+                        break
+                    at = k + 1
+                    wrong = look_problems(run, ch, family, letters[k][1])
+                    if wrong and not told:
+                        found.append(f"{where} ({jstr(run, 'font')}): {'; '.join(wrong)}")
+                        told = True
+    return found
+
+
+def test_every_letter_keeps_its_runs_look(decks: tuple[Emitted, ...]) -> None:
+    assert not (found := [p for d in decks for p in style_problems(d)]), report(found)
+
+
+# ---------------------------------------------------------------- the invariants on astral letters
+
+def d1_run(text: str, size: float, font: str, family: str, italic: bool) -> JsonObject:
+    """A run as classify writes one, every field said."""
+    return text_run(text, size, font=font, family=family, italic=italic, script=None, underline=False, strike=False,
+                    highlight=None)
+
+
+def astral_list() -> JsonObject:
+    """The review hunt's d1.tex 'Motivation' frame (emit-5), its list in CMSS10 at 11 pt on a
+    128 x 96 mm page as classify read it: an item holding amssymb's 𝔼 and \\mathcal's 𝒟 (astral,
+    two UTF-16 units each) and an ℓ before an opening bracket (a WORD_JOINER after it:
+    emit_widths.joined_runs), an item with a formula hole after them, a nested item after that."""
+    def item(level: int, size: float, x0: float, baseline: float, x1: float, runs: list[JsonObject]) -> Json:
+        mark: JsonObject = {"kind": "image", "image": f"p0i{level}", "text": "", "label": None,
+                            "bbox": [x0 - 10.73, baseline - 5.78, x0 - 4.73, baseline + 0.22]}
+        listed: list[Json] = [r for r in runs]
+        return {"align": "left", "level": level, "bullet": mark, "size": size, "text_x0": x0, "tab_x0": None,
+                "wrap_limit": None, "lines": [{"baseline": baseline, "x0": x0, "x1": x1}], "runs": listed}
+
+    sans, small = BODY, 9.96
+    first = [d1_run("Expected loss ", sans, "CMSS10", "sans", False), d1_run("𝔼", sans, "MSBM10", "sans", False),
+             d1_run("[", sans, "CMSS10", "sans", False), d1_run("ℓ", sans, "CMMI10", "serif", True),
+             d1_run("(", sans, "CMSS10", "sans", False), d1_run("θ", sans, "CMMI10", "serif", True),
+             d1_run(")] is sensitive to outliers in ", sans, "CMSS10", "sans", False),
+             d1_run("𝒟", sans, "CMSY10", "sans", False)]
+    before: list[Json] = [[14.83, "CMSS10", "sans", False, False, "We", 32.73],
+                          [39.76, "CMSS10", "sans", False, False, "minimise", 51.21]]
+    second = [d1_run("We minimise ", sans, "CMSS10", "sans", False),
+              text_run(NBSP, sans, hole=74.3, hole_x0=94.67, before=before, next_x0=166.97, script=None,
+                       underline=False, highlight=None),
+              d1_run("instead", sans, "CMSS10", "sans", False)]
+    third = [d1_run("Huber’s ", small, "CMSS10", "sans", False), d1_run("ρ ", small, "CMMI10", "serif", True),
+             d1_run("is convex", small, "CMSS10", "sans", False)]
+    paragraphs = [item(0, sans, 32.73, 106.78, 255.59, first), item(0, sans, 32.73, 121.73, 199.02, second),
+                  item(1, small, 54.55, 135.68, 136.04, third)]
+    hole: JsonObject = {"id": "p0h0", "kind": "image", "role": "math", "bbox": [93.67, 109.47, 164.34, 127.69],
+                        "spans": [], "anchor": "p0t0", "alt": "sum rho"}
+    text: JsonObject = {"id": "p0t0", "kind": "text", "role": "body", "bbox": [22.0, 95.87, 299.97, 140.0],
+                        "panel": None, "code": False, "spans": [], "strokes": [], "paragraphs": paragraphs}
+    return {"source": {"pdf": "d1.pdf"}, "slides": [{"page": 0, "size": [362.83, 272.13], "elements": [hole, text]}]}
+
+
+def box_of_list(d: Emitted) -> str:
+    """The object id of `astral_list`'s text box."""
+    _, page, _, element_ids = d.result["slides"][0]
+    return dict(zip((jstr(e, "id") for e in jobjs(d.slides[page], "elements")), element_ids))["p0t0"]
+
+
+def doctored(monkeypatch: pytest.MonkeyPatch, change: Callable[[JsonObject], None]) -> Emitted:
+    """`astral_list` replayed after `change` has been made to each of its slide's requests, in the
+    order emit sends them (`slides_json` is the request itself, not a copy)."""
+    planned = emit.plan_offline
+
+    def plan(deck: emit.ObjectMap) -> emit.OfflinePlan:
+        got = planned(deck)
+        for _, _, parts, _ in got["slides"]:
+            for _, reqs in parts:
+                for r in reqs:
+                    change(slides_json(r))
+        return got
+
+    monkeypatch.setattr(emit, "plan_offline", plan)
+    return Emitted("doctored", astral_list())
+
+
+def test_the_invariants_count_utf16_units_and_read_a_word_joiner_as_nothing() -> None:
+    # emit-5: on d1.tex's list three invariants cried wolf over right requests: the bullets' and
+    # the holes' counted code points where Slides counts UTF-16 units, and the text's kept the
+    # word joiner every reader drops.
+    d = Emitted("astral", astral_list())
+    text = d.texts[box_of_list(d)]
+    assert "𝔼" in text and "𝒟" in text and "ℓ" + WORD_JOINER in text and NBSP * 3 in text, text
+    assert d.result["contained"] == []
+    for found in (text_problems(d), hole_problems(d), bullet_problems(d), style_problems(d), d.problems["ranges"]):
+        assert not found, report(found)
+
+
+def test_the_invariants_see_style_ranges_one_unit_early_past_an_astral_letter(monkeypatch: pytest.MonkeyPatch) -> None:
+    # What counting code points in emit did (emit.u16): every range after 𝔼 one unit early. The
+    # second item's family and size no longer cover it before its bullet, the hole's Roboto Mono
+    # takes in the line separator before it, θ loses its italic to the bracket.
+    clean = Emitted("astral", astral_list())
+    oid = box_of_list(clean)
+    after = u16(clean.texts[oid].split("𝔼")[0] + "𝔼")
+
+    def early(r: JsonObject) -> None:
+        if "updateTextStyle" in r and jstr(r, "updateTextStyle", "objectId") == oid:
+            rng = jobj(r, "updateTextStyle", "textRange")
+            if rng["type"] == "FIXED_RANGE" and jint(rng, "startIndex") >= after:
+                rng["startIndex"], rng["endIndex"] = jint(rng, "startIndex") - 1, jint(rng, "endIndex") - 1
+
+    d = doctored(monkeypatch, early)
+    assert any("We minimise" in p and "before its bullet" in p for p in bullet_problems(d)), bullet_problems(d)
+    assert hole_problems(d) == ["doctored b2s_s000 p0t0: 1 holes, 0 runs of no-break spaces"]
+    assert any("'θ'" in p and "italic" in p for p in style_problems(d)), style_problems(d)
+
+
+def test_the_bullet_invariant_sees_one_request_over_a_whole_item_past_an_astral_letter(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    # After the bullets exist, one style request over the whole of the second item (it restyles
+    # its bullet): its place counted in UTF-16 units, two past where code points put it.
+    clean = Emitted("astral", astral_list())
+    oid = box_of_list(clean)
+    first, second = clean.texts[oid].split("\n")[:2]
+    start = u16(first) + 1
+    bulleted: list[bool] = []
+
+    def whole(r: JsonObject) -> None:
+        if "createParagraphBullets" in r:
+            bulleted.append(True)
+        elif bulleted and "updateTextStyle" in r and jstr(r, "updateTextStyle", "objectId") == oid:
+            rng = jobj(r, "updateTextStyle", "textRange")
+            if rng.get("startIndex") == start:
+                rng["endIndex"] = start + u16(second)
+
+    d = doctored(monkeypatch, whole)
+    assert [p for p in bullet_problems(d) if "whole item" in p] == [
+        f"doctored b2s_s000 p0t0: one style request over the whole item "
+        f"{{'type': 'FIXED_RANGE', 'startIndex': {start}, 'endIndex': {start + u16(second)}}}"]
+
+
+def test_the_text_invariant_reads_only_a_word_joiner_as_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A zero-width non-joiner where emit writes its word joiner is a character of the text.
+    def other(r: JsonObject) -> None:
+        if "insertText" in r and WORD_JOINER in jstr(r, "insertText", "text"):
+            jobj(r, "insertText")["text"] = jstr(r, "insertText", "text").replace(WORD_JOINER, "‌")
+
+    d = doctored(monkeypatch, other)
+    assert [p.split(":")[0] for p in text_problems(d)] == ["doctored b2s_s000 p0t0"]
 
 
 def test_triangle_bullets_come_with_the_pptx(decks: tuple[Emitted, ...]) -> None:
