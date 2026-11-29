@@ -693,7 +693,14 @@ class LinesMixin(GraphicsMixin):
         # (as build_lines has it: a script, a table cell a little off the paragraph's baseline)
         def same_line(s: Span, t: Span) -> bool:
             return abs(s.baseline - t.baseline) <= 0.5 * size and min(s.rect.y1, t.rect.y1) > max(s.rect.y0, t.rect.y0)
-        others = [s for s in band if not (same_line(s, left) or same_line(s, right))]
+        # Another row is evidence only where it has a gap itself: a row with a word across the
+        # middle has none, whatever its words either side leave. A prose line a \bigskip above
+        # 'Builds marked [icon] are', its 'holds' over the icon's 1.87 em gap, had a 2.8 em 'gap'
+        # from 'toolbar' to 'every', the words wholly either side, and the line split at its
+        # picture (hunt figures-3).
+        crossing = [s for s in band if s.rect.x0 < mid < s.rect.x1]
+        others = [s for s in band if not (same_line(s, left) or same_line(s, right))
+                  and not any(same_line(c, s) for c in crossing)]
         if right.rect.x0 - left.rect.x1 > 0.8 * size and len(left.text.strip()) >= 6:
             # Another row's own gap across the middle, as wide: this row's words are no evidence,
             # nor is a word space on another row - in two justified minipages a loose line's

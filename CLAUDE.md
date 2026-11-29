@@ -136,7 +136,7 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   5 of 9 samples) is dropped at extract (`extract.Visibility`, `PageObject.clip`, raw `hidden_text`).
   Side-by-side text is split only with evidence (`gutter`: `GUTTER_PROSE_EM` plus an edge aligned
   on another line; `column_edge`; asked from `GUTTER_ASK_EM` between prose words, abutting
-  [onlytextwidth] columns; two words with a third between join only through it, `build_lines`'
+  [onlytextwidth] columns; a row with a word across the gap's middle is no evidence; two words with a third between join only through it, `build_lines`'
   `between`; a label starts its line past 2 em or a gutter; aligned code comments are no column,
   `comment_column`); rows of words of different sizes printed over each other are
   separate lines (`overprinted_rows`), and smaller words at the page foot well under or printed

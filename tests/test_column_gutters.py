@@ -261,6 +261,26 @@ ALIGN_ROWS: list[Word] = [
 ]
 
 
+INLINE_PICTURE: list[Word] = [
+    ('The', 28.35, 46.24, 110.33, 121.24, 118.86, 10.91, 'CMSS10'),
+    ('toolbar', 49.87, 81.90, 110.33, 121.24, 118.86, 10.91, 'CMSS10'),
+    ('holds', 85.54, 109.02, 110.33, 121.24, 118.86, 10.91, 'CMSS10'),
+    ('every', 112.66, 136.13, 110.33, 121.24, 118.86, 10.91, 'CMSS10'),
+    ('action', 139.76, 167.46, 110.33, 121.24, 118.86, 10.91, 'CMSS10'),
+    ('you', 171.10, 186.91, 110.33, 121.24, 118.86, 10.91, 'CMSS10'),
+    ('need', 190.54, 211.49, 110.33, 121.24, 118.86, 10.91, 'CMSS10'),
+    ('for', 215.12, 227.33, 110.33, 121.24, 118.86, 10.91, 'CMSS10'),
+    ('a', 230.96, 236.20, 110.33, 121.24, 118.86, 10.91, 'CMSS10'),
+    ('first', 239.83, 257.51, 110.33, 121.24, 118.86, 10.91, 'CMSS10'),
+    ('report.', 261.16, 291.48, 110.33, 121.24, 118.86, 10.91, 'CMSS10'),
+    ('Builds', 28.35, 56.24, 135.84, 146.74, 144.36, 10.91, 'CMSS10'),
+    ('marked', 59.87, 92.69, 135.84, 146.74, 144.36, 10.91, 'CMSS10'),
+    ('are', 113.13, 126.62, 135.84, 146.74, 144.36, 10.91, 'CMSS10'),
+    ('official', 130.27, 159.86, 135.84, 146.74, 144.36, 10.91, 'CMSS10'),
+    ('releases.', 163.50, 200.96, 135.84, 146.74, 144.36, 10.91, 'CMSS10'),
+]
+
+
 def test_abutting_prose_columns_are_two_paragraphs() -> None:
     spans = words(HALF_COLUMNS)
     slide = classify_page(page(spans), 10.91)
@@ -315,3 +335,13 @@ def test_a_relation_space_in_a_formula_joins_its_row() -> None:
     """An align*'s '=' 0.54 em before '\\sup': no word of prose, no gutter asked."""
     found = lines(ALIGN_ROWS)
     assert together(found, "log", "=", "sup", ")"), found
+
+
+def test_an_inline_picture_under_a_word_of_the_line_above_is_no_gutter() -> None:
+    """'Builds marked \\includegraphics[height=0.9em]{..} are official releases.' a \\bigskip
+    under a prose line: the picture leaves 1.87 em between 'marked' and 'are', and 'holds' above
+    runs across its middle - that row has no gap there, whatever 'toolbar' and 'every' leave
+    either side of it (hunt figures-3)."""
+    found = lines(INLINE_PICTURE)
+    assert ["Builds", "marked", "are", "official", "releases."] in found, found
+
