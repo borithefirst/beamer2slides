@@ -597,7 +597,27 @@ def _suckfont(data: bytes):
         names.sort()
         rawfont = fontdir[names[0]]
     interpreter.close()
+    _fill_subr_holes(rawfont)
     return psLib.unpack_item(rawfont)
+
+
+def _fill_subr_holes(rawfont: ps_object) -> None:
+    """An empty subroutine in every /Subrs entry the program never defines. cairo's Type 1 subsets
+    (pdftocairo -pdf, poppler's print to PDF) keep the whole `/Subrs 18 array` and define only
+    the 9 entries their glyphs call; psLib.unpack_item stopped at the first hole (AttributeError on
+    None) and the font had no program: no glyph had a box or an outline, and a subset holding only
+    the ffi and ff ligatures was skipped as text of no width ('tra c in the o ce'). FreeType loads
+    such a font and refuses only a call to a hole ("invoking empty subrs"), as the glyph loader
+    does with the None `fonttools_codes` gives for it."""
+    from fontTools.misc import psLib
+    from fontTools.misc.psOperators import ps_object
+    font: object = rawfont.value
+    private = font.get("Private") if isinstance(font, dict) else None
+    held: object = private.value if isinstance(private, ps_object) else None
+    subrs = held.get("Subrs") if isinstance(held, dict) else None
+    entries: object = subrs.value if isinstance(subrs, ps_object) else None
+    if isinstance(subrs, ps_object) and isinstance(entries, list) and None in entries:
+        subrs.value = [psLib.ps_string(b"") if entry is None else entry for entry in entries]
 
 
 def _as_bytes(v: bytes | str) -> bytes:
@@ -639,5 +659,5 @@ def fonttools_font(data: bytes) -> tuple[dict[str, object], dict[str, T1CharStri
 def fonttools_codes(data: bytes) -> tuple[dict[str, object], dict[str, bytes], list[bytes | None]]:
     """(font dict, {glyph name: charstring bytecode}, [subr bytecode]) without charstring objects."""
     parsed = _parsed(data)
-    subrs: list[bytes | None] = list(parsed.subr_codes)
+    subrs: list[bytes | None] = [code or None for code in parsed.subr_codes]  # (a hole: `_fill_subr_holes`)
     return parsed.font, dict(zip(parsed.names, parsed.glyph_codes)), subrs

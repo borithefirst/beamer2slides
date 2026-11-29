@@ -14,6 +14,7 @@ import io
 import json
 import os
 import textwrap
+import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -21,6 +22,7 @@ import numpy as np
 import pytest
 
 from beamer2slides import interpreter, pdf
+from beamer2slides.devtools import render_torture_text as T
 from beamer2slides.json_types import Json
 from beamer2slides.pdf import api, wire
 from beamer2slides.pdf.api import (NO_OBJECT, OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, OBJ_TEXT, Char,
@@ -391,10 +393,12 @@ def test_a_glyph_the_font_does_not_measure_for_its_unicode_keeps_its_own_width(b
         doc.close()
 
 
-def type1_program(encoding: dict[int, str], widths: dict[str, int]) -> tuple[bytes, int]:
+def type1_program(encoding: dict[int, str], widths: dict[str, int], subrs: int) -> tuple[bytes, int]:
     """A Type 1 font program as LuaTeX embeds a subset of MSAM10: its own encoding vector naming
-    `encoding`'s codes, a triangle for every glyph of `widths` (name -> advance, 1000 em). Returns
-    the program and the length of its clear text (/Length1)."""
+    `encoding`'s codes, a triangle for every glyph of `widths` (name -> advance, 1000 em), and a
+    /Subrs array of `subrs` entries of which only the first is defined (cairo's subsets keep the
+    array's length and drop what no glyph calls). Returns the program and the length of its clear
+    text (/Length1)."""
     from fontTools.misc import eexec
     from fontTools.misc.psCharStrings import T1CharString
 
@@ -418,7 +422,7 @@ def type1_program(encoding: dict[int, str], widths: dict[str, int]) -> tuple[byt
     private = (b"dup /Private 8 dict dup begin\n/RD{string currentfile exch readstring pop}executeonly def\n"
                b"/ND{noaccess def}executeonly def\n/NP{noaccess put}executeonly def\n/lenIV 4 def\n"
                b"/MinFeature{16 16} def\n/password 5839 def\n/BlueValues [] def\n"
-               b"/Subrs 1 array\ndup 0 %d RD " % len(subr) + subr + b" NP\nND\n"
+               b"/Subrs %d array\ndup 0 %d RD " % (subrs, len(subr)) + subr + b" NP\nND\n"
                b"2 index /CharStrings %d dict dup begin\n" % len(glyphs) + strings +
                b"end\nend\nreadonly put\nnoaccess put\ndup /FontName get exch definefont pop\n"
                b"mark currentfile closefile\n")
@@ -436,7 +440,7 @@ def no_tounicode_pdf() -> bytes:
 
     encoding = {0x3E: "greaterorequalslant", 0x41: "A", 0x42: "unheardof", 0x49: "trianglerightsld"}
     data, clear = type1_program(encoding, {"greaterorequalslant": 778, "A": 722, "unheardof": 500,
-                                           "trianglerightsld": 778})
+                                           "trianglerightsld": 778}, 1)
     widths = b" ".join(b"%d" % {0x3E: 778, 0x41: 722, 0x42: 500, 0x49: 778}.get(code, 0) for code in range(0x3E, 0x4A))
     font = (b"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+MSAM10 /FirstChar 62 /LastChar 73"
             b" /Widths [%s] /FontDescriptor @1@ >>" % widths)
@@ -478,7 +482,7 @@ def stroke_pdf() -> bytes:
 
     names = {32: "suppress", 0x4C: "L", 0x61: "a", 0x63: "c", 0x64: "d", 0x6C: "l", 0x6E: "n", 0x75: "u"}
     advances = {"suppress": 0, "L": 541, "a": 481, "c": 444, "d": 517, "l": 239, "n": 517, "u": 517}
-    data, clear = type1_program(names, advances)
+    data, clear = type1_program(names, advances, 1)
     widths = b" ".join(b"%d" % advances.get(names.get(code, ""), 0) for code in range(32, 0x76))
     font = (b"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+MSAM10 /FirstChar 32 /LastChar 117"
             b" /Widths [%s] /FontDescriptor @1@ >>" % widths)
@@ -517,7 +521,7 @@ def eurosym_pdf() -> bytes:
     ('%%Creator: Thomas Schr\\xc3\\xb6der')."""
     from beamer2slides.devtools import render_torture_text as T
 
-    data, clear = type1_program({0x65: "e"}, {"e": 768})
+    data, clear = type1_program({0x65: "e"}, {"e": 768}, 1)
     head = data.index(b"\n") + 1
     comment = b"%%Creator: Thomas Schr\xc3\xb6der\n"
     data, clear = data[:head] + comment + data[head:], clear + len(comment)
@@ -544,10 +548,76 @@ def test_a_type1_program_with_a_utf8_comment_keeps_its_characters(backend: PdfBa
         doc.close()
 
 
+def type1_font(name: bytes, encoding: dict[int, str], widths: dict[str, int], subrs: int,
+               to_unicode: bytes) -> T.FontSpec:
+    """A simple Type 1 font of `type1_program`'s glyphs, /BaseFont `name`, its /Widths those of
+    `encoding`'s codes and a ToUnicode CMap of `to_unicode`'s bfchar lines (none if empty)."""
+    data, clear = type1_program(encoding, widths, subrs)
+    first, last = min(encoding), max(encoding)
+    advances = b" ".join(b"%d" % widths.get(encoding.get(code, ""), 0) for code in range(first, last + 1))
+    cmap = (b"/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Adobe-Identity-UCS def"
+            b" /CMapType 2 def 1 begincodespacerange <00> <ff> endcodespacerange %d beginbfchar\n"
+            % to_unicode.count(b"\n") + to_unicode + b"endbfchar endcmap CMapName currentdict /CMap defineresource"
+            b" pop end end")
+    font = (b"<< /Type /Font /Subtype /Type1 /BaseFont /%s /FirstChar %d /LastChar %d /Widths [%s]"
+            b" /FontDescriptor @1@%s >>" % (name, first, last, advances, b" /ToUnicode @3@" if to_unicode else b""))
+    desc = (b"<< /Type /FontDescriptor /FontName /%s /Flags 4 /FontBBox [0 -200 1000 800]"
+            b" /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 40 /FontFile @2@ >>" % name)
+    program = (b"<< /Length %d /Length1 %d /Length2 %d /Length3 0 >>\nstream\n" % (len(data), clear, len(data) - clear)
+               + data + b"\nendstream")
+    objects = [font, desc, program] + ([b"<< /Length %d >>\nstream\n" % len(cmap) + cmap + b"\nendstream"]
+                                       if to_unicode else [])
+    return T.FontSpec(name=name.decode(), kind="type1", objects=objects, codes=list(encoding), two_byte=False)
+
+
+def cairo_ligature_pdf() -> bytes:
+    """'affic' as pdftocairo -pdf (poppler/cairo's print to PDF) rewrites pdflatex's CMSS10 (hunt
+    pipelines-3, m_lig_cairo.pdf): the letters in one Type 1 subset, the ffi ligature in a second
+    with codes 0..2 (.notdef 500, ffi 813, ff 583), ToUnicode 01 -> U+FB03, 02 -> U+FB00, and a
+    /Subrs array of 18 entries of which it defines only those its glyphs call; the ligature is
+    drawn inside /Span <</ActualText (ffi)>>, each font set 10.91 pt."""
+    letters = type1_font(b"JYZLZI+CMSS10", {0x61: "a", 0x63: "c"}, {"a": 481, "c": 444}, 1, b"")
+    ligatures = type1_font(b"MKNOKS+CMSS10", {0: ".notdef", 1: "ffi", 2: "ff"}, {"ffi": 813, "ff": 583}, 18,
+                           b"<01> <fb03>\n<02> <fb00>\n")
+    return T.pdf_bytes(b"BT /F0 10.9091 Tf 20 100 Td (a) Tj /Span << /ActualText <feff006600660069> >> BDC"
+                       b" /F1 10.9091 Tf <01> Tj EMC /F0 10.9091 Tf (c) Tj ET", [letters, ligatures])
+
+
+def test_an_actual_text_ligature_advances_as_its_glyph(backend: PdfBackend) -> None:
+    """PDFium's text page gives an /ActualText's letters at the glyph's origin, each a slice of
+    its ink and with no character code (api.actual_text). The ligature took FPDFFont_GetGlyphWidth
+    for 'f', which the ligature subset has no code for (code 0's 5.45 pt for the ffi's 8.87), and
+    the gap before the next letter read as a word space ('traffi c', 'offi ce'); the pure reader,
+    whose psLib stopped at the first undefined /Subrs entry, had no program for the subset and
+    skipped the ligature ('tra c', 'o ce'). The glyph is one char of the three letters now, as
+    wide as the font says its ligature is, ending where the next letter starts."""
+    doc = backend.open(cairo_ligature_pdf())
+    try:
+        chars = doc[0].chars()
+        assert [unicodedata.normalize("NFKC", c.c) for c in chars] == ["a", "ffi", "c"]
+        a, ffi, c = chars
+        assert abs(ffi.origin[0] - (a.origin[0] + a.advance)) < 0.01
+        assert abs(ffi.advance - 0.813 * 10.9091) < 0.01 and not ffi.exact_advance
+        assert abs(ffi.box[2] - c.origin[0]) < 0.01
+    finally:
+        doc.close()
+
+
+def test_a_type1_program_with_undefined_subroutines_reads() -> None:
+    """FreeType loads a /Subrs array with holes and refuses only a call to one; the pure reader's
+    glyph loader gets None there, the defined entries their code."""
+    from beamer2slides.pdf.pure import type1
+
+    program, _ = type1_program({1: "ffi"}, {"ffi": 813}, 18)
+    _, charstrings, subrs = type1.fonttools_codes(program)
+    assert sorted(charstrings) == [".notdef", "ffi"]
+    assert len(subrs) == 18 and subrs[0] == b"\x0b" and subrs[1:] == [None] * 17
+
+
 def test_a_type1_programs_own_encoding_names_its_codes() -> None:
     """Its clear text's `dup code /name put` lines; nothing for StandardEncoding (TeX's for a font
     the PDF re-encodes) or for a program of another kind."""
-    program, _ = type1_program({0x49: "trianglerightsld", 0x41: "A"}, {"trianglerightsld": 778, "A": 722})
+    program, _ = type1_program({0x49: "trianglerightsld", 0x41: "A"}, {"trianglerightsld": 778, "A": 722}, 1)
     assert api.type1_encoding(program) == {0x41: "A", 0x49: "trianglerightsld"}
     assert api.glyph_texts(program) == {0x49: "▶"}
     standard = program.replace(program[program.index(b"/Encoding"):program.index(b"currentdict end")],

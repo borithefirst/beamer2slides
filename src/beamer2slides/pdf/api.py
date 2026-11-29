@@ -413,14 +413,62 @@ def drawn_width(space: PageSpace, path: Sequence[Point], origin: Point, font_siz
     capitals and icons within 0.02 em of their advance (r.sc 0.562 for 0.559, where the loose box
     alone took Alegreya's second f, whose hook overhangs 0.12 em, 0.454 em for 0.330 and 'of the'
     read 'ofthe'; the measured f's overhang keeps it at its width, 0.300)."""
+    if width_on_ink(space, path, origin, font_size, matrix, ink, size, width) is not None:
+        return width
+    overhang = glyph_reach(space, path, origin, font_size, matrix)[1] - (space.point(origin[0], origin[1])[0] + width)
+    return max(width, loose - max(overhang, 0.0))
+
+
+def glyph_reach(space: PageSpace, path: Sequence[Point], origin: Point, font_size: float,
+                matrix: tuple[float, float, float, float]) -> tuple[float, float]:
+    """The page-space x extent (left, right) of a glyph's path (FPDFFont_GetGlyphPath's points,
+    em units) drawn at `origin` (PDF user space) in its font size and text matrix [a b c d]."""
     a, b, c, d = matrix
     ox, oy = origin
     xs = [space.point(ox + font_size * (a * px + c * py), oy + font_size * (b * px + d * py))[0] for px, py in path]
+    return min(xs), max(xs)
+
+
+# /ActualText (PDFium's PreMarkedContent): where a text object's marked content says the text it
+# shows, the text page gives that text instead of its glyphs' - one char per UTF-16 unit, all at
+# the object's origin, with no character code, their boxes (loose and ink alike) cutting the
+# object's rectangle, its ink, into equal slices. cairo's print to PDF (pdftocairo -pdf) puts each
+# ligature in a second Type 1 subset with codes 0..2 and its letters in /Span <</ActualText (ffi)>>:
+# 'f', 'f', 'i' at one origin, each a third of the glyph's ink. Merged as one glyph (a ligature),
+# the advance was the loose box of a slice, or FPDFFont_GetGlyphWidth for 'f', which the subset
+# has no code for (the miss is code 0's width: 5.44 pt for the ffi's 8.87), and the 3.4 pt left
+# before the next letter read as a word space ('traffi c in the offi ce'). Such chars take no font
+# width by their Unicode; their loose boxes are joined with the origin (`with_origin`) and the
+# merged glyph's advance runs to the far side of every slice (7.99 pt there: the glyph's right
+# bearing short of its advance), or is the font's width for the ligature's presentation form
+# (U+FB03, which cairo's ToUnicode maps the code to) where that glyph's path lies on the slices'
+# ink (`width_on_ink`): 8.84 pt, the next letter's origin.
+
+
+def actual_text(marks: Sequence[Mark]) -> bool:
+    """Whether a text object's chars are its marked content's /ActualText (above): the last
+    /ActualText of its marks is not empty (an object after the first of its sequence gives no
+    chars at all)."""
+    texts = [params["ActualText"] for _, params in marks if "ActualText" in params]
+    return bool(texts) and texts[-1] != ""
+
+
+def with_origin(loose: Box, origin: Point) -> Box:
+    """A loose box (PDF user space) joined with its char's origin: an /ActualText char's is its
+    slice of the object's ink, which starts at the glyph's left bearing."""
+    return min(loose[0], origin[0]), min(loose[1], origin[1]), max(loose[2], origin[0]), max(loose[3], origin[1])
+
+
+def width_on_ink(space: PageSpace, path: Sequence[Point], origin: Point, font_size: float,
+                 matrix: tuple[float, float, float, float], ink: Box, size: float, width: float) -> float | None:
+    """The font's `width` for a glyph whose path (FPDFFont_GetGlyphPath's, `glyph_reach`) has
+    the drawn `ink` (page space) on the left and the right within GLYPH_MATCH of its `size`: the
+    glyph drawn is that one. None for another glyph or none."""
+    if not path:
+        return None
+    left, right = glyph_reach(space, path, origin, font_size, matrix)
     tol = GLYPH_MATCH * size
-    if abs(min(xs) - ink[0]) <= tol and abs(max(xs) - ink[2]) <= tol:
-        return width
-    overhang = max(xs) - (space.point(ox, oy)[0] + width)
-    return max(width, loose - max(overhang, 0.0))
+    return width if abs(left - ink[0]) <= tol and abs(right - ink[2]) <= tol else None
 
 
 # Scripts whose letters join their neighbours, so a glyph drawn is a contextual form (Unicode's

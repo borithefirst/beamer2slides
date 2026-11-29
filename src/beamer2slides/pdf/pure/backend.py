@@ -13,6 +13,7 @@ embedded font programs - fontTools."""
 from __future__ import annotations
 
 import math
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterator, Mapping, Sequence
@@ -25,7 +26,8 @@ from ..api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_
                    glyph_texts, join_surrogates, joins, mul, pixel_bounds, render_matrix, stretch_across, trace,
                    transform_box)
 from ..api import Drawing, ImageInfo, Matrix, Metadata, Point, Rgb, Segment, add_stroke, draws_stroke, dropped_stroke
-from ..api import AXIS, PageSpace, fill_drawing, drawn_width, image_digest, line_cap, quarter_turns
+from ..api import AXIS, PageSpace, actual_text, fill_drawing, drawn_width, image_digest, line_cap, quarter_turns
+from ..api import width_on_ink, with_origin
 from .content import FontCache, Parser, PObj
 from .fonts import Font
 from .render import render_page
@@ -250,10 +252,11 @@ class Page:
         return self._font_info[key]
 
     def chars(self) -> list[Char]:
-        self.objects()
+        objects = self.objects()
         out: list[Char] = []
         color = alpha = 0
         space: tuple[int, Point] | None = None  # the last generated space's text object and origin
+        last_loose: Box = (0.0, 0.0, 0.0, 0.0)  # out[-1]'s loose box, PDF user space (pdfium_backend)
         for ci in self.textpage().chars:
             if ci.type == GENERATED:
                 space = (id(ci.obj), self.point(*ci.origin)) if ci.obj is not None else None
@@ -274,15 +277,18 @@ class Page:
             size = ci.font_size * math.sqrt(abs(m[0] * m[3] - m[1] * m[2]))
             ux, uy = self.space.direction(m[0], m[1])
             ox, oy = self.point(*ci.origin)
-            ll, lb, lr, lt = ci.loose
             gl, gb, gr, gt = ci.box  # (FPDFText_GetCharBox)
             ink = self.space.box(gl, gb, gr, gt)
-            advance = loose_advance = self.space.loose_advance(ci.loose, (ox, oy), (ux, uy), ink)
+            oid = self._ids.get(id(obj), NO_OBJECT) if obj is not None else NO_OBJECT
+            actual = oid != NO_OBJECT and actual_text(objects[oid].marks)  # (pdfium_backend)
+            user_loose = with_origin(ci.loose, ci.origin) if actual else ci.loose
+            advance = loose_advance = self.space.loose_advance(user_loose, (ox, oy), (ux, uy), ink)
             exact = True
             # (FPDFFont_GetGlyphWidth looks a Unicode value up: a character without one keeps its box,
             # as does a joined letter, which that width does not measure: api.joins, and one whose
-            # font draws another glyph for its Unicode: pdfium_backend._drawn_width)
-            if ux > AXIS and ci.type != NOT_UNICODE and not joins(u) \
+            # font draws another glyph for its Unicode: pdfium_backend._drawn_width; and an
+            # /ActualText char, which draws no glyph of its own: api.actual_text)
+            if ux > AXIS and ci.type != NOT_UNICODE and not joins(u) and not actual \
                     and self.space.ends_together(ci.box, ci.loose) and font is not None:
                 width = font.glyph_width(u, size)
                 if width > 0:
@@ -294,7 +300,6 @@ class Page:
                 color = (obj.fill if obj.fill is not None else 0) & 0xFFFFFF
                 alpha = _alpha255(obj.fill_alpha)
             box = char_box(ox, oy, ux, uy, advance, size, ascent, descent)
-            oid = self._ids.get(id(obj), NO_OBJECT) if obj is not None else NO_OBJECT
             drawn = Char(c=text, font=name, size=size, color=color, alpha=alpha, origin=(ox, oy), box=box,
                          dir=(ux, uy), obj=oid, font_id=font_id, advance=advance, synthetic=False,
                          ascent=ascent, descent=descent, exact_advance=exact, ink=ink)
@@ -307,12 +312,20 @@ class Page:
             # (a space at a glyph's origin is no part of it: pdfium_backend)
             if prev and prev.obj == oid and prev.origin == (ox, oy) and " " not in (prev.c, text):
                 prev.c = LIGATURES.get(prev.c + text, prev.c + text)
-                prev.advance = max(prev.advance, loose_advance)
-                prev.exact_advance = True
-                prev.box = char_box(ox, oy, ux, uy, prev.advance, size, ascent, descent)
+                last_loose = box_union(last_loose, user_loose)
                 prev.ink = box_union(prev.ink, ink)
+                prev.advance = max(prev.advance, self.space.loose_advance(last_loose, (ox, oy), (ux, uy), prev.ink))
+                prev.exact_advance = True
+                ligature = LIGATURES.get(unicodedata.normalize("NFKC", prev.c)) if actual and ux > AXIS else None
+                if ligature is not None and font is not None:
+                    width = self._ligature_width(font, ord(ligature), ci.origin, ci.font_size, (m[0], m[1], m[2], m[3]),
+                                                 prev.ink, size)
+                    if width is not None:
+                        prev.advance, prev.exact_advance = width, False
+                prev.box = char_box(ox, oy, ux, uy, prev.advance, size, ascent, descent)
                 continue
             out.append(drawn)
+            last_loose = user_loose
         for ch in out:
             if any("\ud800" <= u <= "\udfff" for u in ch.c):
                 ch.c = join_surrogates(ch.c)
@@ -325,13 +338,29 @@ class Page:
         (`render_text.unicode_glyph_path`) against the ink."""
         if not font.embedded or font.is_type3:
             return width
+        path = self._glyph_path(font, u)
+        return drawn_width(self.space, path, origin, font_size, matrix, ink, size, width, loose) if path else width
+
+    def _ligature_width(self, font: Font, u: int, origin: Point, font_size: float,
+                        matrix: tuple[float, float, float, float], ink: Box, size: float) -> float | None:
+        """pdfium_backend._ligature_width: FPDFFont_GetGlyphWidth and FPDFFont_GetGlyphPath for
+        the ligature an /ActualText run draws, against its ink."""
+        width = font.glyph_width(u, size)
+        if not font.embedded or font.is_type3 or width <= 0:
+            return None
+        return width_on_ink(self.space, self._glyph_path(font, u), origin, font_size, matrix, ink, size,
+                            width * stretch_across(matrix[0], matrix[1], matrix[2], matrix[3]))
+
+    def _glyph_path(self, font: Font, u: int) -> list[Point]:
+        """FPDFFont_GetGlyphPath's points for the Unicode value u (`render_text.unicode_glyph_path`),
+        read once per font."""
         key = (id(font), u)
         path = self._glyph_paths.get(key)
         if path is None:
             from .render_text import unicode_glyph_path
             points = unicode_glyph_path(font, u)
             path = self._glyph_paths[key] = [(px, py) for px, py, _, _ in points or []]
-        return drawn_width(self.space, path, origin, font_size, matrix, ink, size, width, loose) if path else width
+        return path
 
     def glyph_widths(self, requests: Sequence[tuple[int, str, float]]) -> list[float | None]:
         out: list[float | None] = []

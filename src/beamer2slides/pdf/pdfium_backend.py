@@ -10,6 +10,7 @@ import ctypes
 import gc
 import io
 import math
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterator, Mapping, Sequence
@@ -22,7 +23,7 @@ from ..arrays import Pixels
 from .api import (AXIS, COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Box, Char,
                   Drawing, DrawingItem, EmbeddedImage, ImageInfo, Link, Mark, MarkParams, Matrix, Metadata, PageLink,
                   PageObject, PageSpace, PdfError, Point, Segment, UriLink, add_stroke, box_union, char_box, draws_stroke,
-                  dropped_stroke, fill_drawing, font_metrics, drawn_width, glyph_texts, join_surrogates, joins, line_cap, mul,
+                  dropped_stroke, fill_drawing, font_metrics, drawn_width, glyph_texts, actual_text, with_origin, width_on_ink, join_surrogates, joins, line_cap, mul,
                   image_digest, pixel_bounds, render_matrix, stretch_across, trace, transform_box)
 
 if TYPE_CHECKING:
@@ -346,7 +347,7 @@ class Page:
         return fonts[key]
 
     def chars(self) -> list[Char]:
-        self.objects()
+        objects = self.objects()
         tp: TextPageHandle | None = self.textpage().raw
         if tp is None:
             raise PdfError(f"page {self.index}: its text page is closed")
@@ -360,6 +361,7 @@ class Page:
         tl, tr, tb, tt = (ctypes.c_double() for _ in range(4))
         out: list[Char] = []
         space: tuple[int, Point] | None = None  # the last generated space's text object and origin
+        last_loose: Box = (0.0, 0.0, 0.0, 0.0)  # out[-1]'s loose box, PDF user space (with its merged chars')
         for i in range(n):
             u = R.FPDFText_GetUnicode(tp, i)
             obj = R.FPDFText_GetTextObject(tp, i)
@@ -387,6 +389,12 @@ class Page:
             size: float = R.FPDFText_GetFontSize(tp, i) * math.sqrt(abs(m.a * m.d - m.b * m.c))  # as drawn
             ux, uy = self.space.direction(m.a, m.b)  # baseline direction, page space (y down)
             ox, oy = self.point(x.value, y.value)
+            oid = self._ids.get(_addr(obj), NO_OBJECT) if obj else NO_OBJECT
+            # an /ActualText char's loose box is its slice of the object's ink (api.actual_text)
+            actual = oid != NO_OBJECT and actual_text(objects[oid].marks)
+            user_loose: Box = (loose.left, loose.bottom, loose.right, loose.top)
+            if actual:
+                user_loose = with_origin(user_loose, (x.value, y.value))
             # PDFium's loose box reaches to the advance or to the glyph's ink, whichever is
             # further (an italic f overhangs), from the origin or the ink (a y's tail:
             # PageSpace.loose_advance). Where the ink stops short of its far side, it is the
@@ -397,12 +405,12 @@ class Page:
             # Unicode the font maps back, and the lookup's miss is code 0's width (parenleftbig,
             # 5.0 pt for an 11.1 pt radical whose overbar then stood apart from it). A letter of a
             # joining script keeps it too: the font's width is its isolated form's, not the joined
-            # one drawn, whose ink reaches both edges (api.joins).
-            loose_advance = self.space.loose_advance((loose.left, loose.bottom, loose.right, loose.top),
-                                                     (ox, oy), (ux, uy), ink)
+            # one drawn, whose ink reaches both edges (api.joins). An /ActualText char keeps it too:
+            # the width for its Unicode is no glyph's it draws.
+            loose_advance = self.space.loose_advance(user_loose, (ox, oy), (ux, uy), ink)
             advance = loose_advance
             exact = True
-            if ux > AXIS and not map_error and not joins(u):
+            if ux > AXIS and not map_error and not joins(u) and not actual:
                 if self.space.ends_together((tl.value, tb.value, tr.value, tt.value),
                                             (loose.left, loose.bottom, loose.right, loose.top)):
                     width = ctypes.c_float()
@@ -417,7 +425,6 @@ class Page:
             R.FPDFText_GetFillColor(tp, i, r, g, b, a)
             color = (r.value << 16) | (g.value << 8) | b.value
             box = char_box(ox, oy, ux, uy, advance, size, ascent, descent)
-            oid = self._ids.get(_addr(obj), NO_OBJECT) if obj else NO_OBJECT
             drawn = Char(c=text, font=name, size=size, color=color, alpha=a.value, origin=(ox, oy), box=box,
                          dir=(ux, uy), obj=oid, font_id=info.font_id, advance=advance, synthetic=False,
                          ascent=ascent, descent=descent, exact_advance=exact, ink=ink)
@@ -433,13 +440,23 @@ class Page:
                 # space the text page put into a right-to-left run at a glyph's origin is no part
                 # of it: merged, ' ׁ' (a shin dot) and ' لا' took the space's 10.91 and 6.55 pt for
                 # their advances, and the word space after لا was gone (`bidi.visual_chars` drops it).
+                # The chars of one /ActualText glyph are slices of its ink: the glyph's loose box is
+                # their union (api.actual_text), and its width the font's for the ligature drawn.
                 prev.c = LIGATURES.get(prev.c + text, prev.c + text)
-                prev.advance = max(prev.advance, loose_advance)
-                prev.exact_advance = True
-                prev.box = char_box(ox, oy, ux, uy, prev.advance, size, ascent, descent)
+                last_loose = box_union(last_loose, user_loose)
                 prev.ink = box_union(prev.ink, ink)
+                prev.advance = max(prev.advance, self.space.loose_advance(last_loose, (ox, oy), (ux, uy), prev.ink))
+                prev.exact_advance = True
+                ligature = LIGATURES.get(unicodedata.normalize("NFKC", prev.c)) if actual and ux > AXIS else None
+                if ligature is not None and font:
+                    width = self._ligature_width(font, ord(ligature), (x.value, y.value), R.FPDFText_GetFontSize(tp, i),
+                                                 (m.a, m.b, m.c, m.d), prev.ink, size)
+                    if width is not None:
+                        prev.advance, prev.exact_advance = width, False
+                prev.box = char_box(ox, oy, ux, uy, prev.advance, size, ascent, descent)
                 continue
             out.append(drawn)
+            last_loose = user_loose
         for ch in out:
             if any("\ud800" <= u <= "\udfff" for u in ch.c):
                 ch.c = join_surrogates(ch.c)
@@ -458,6 +475,25 @@ class Page:
         path: a Type 3 font's (no face), an empty or missing one (the f of an ﬀ subset without f)."""
         if R.FPDFFont_GetIsEmbedded(font) != 1:
             return width
+        path = self._glyph_path(font, u, font_size)
+        return drawn_width(self.space, path, origin, font_size, matrix, ink, size, width, loose) if path else width
+
+    def _ligature_width(self, font: FontHandle, u: int, origin: Point, font_size: float,
+                        matrix: tuple[float, float, float, float], ink: Box, size: float) -> float | None:
+        """The font's width for the ligature u (a presentation form, LIGATURES) a run of
+        /ActualText chars draws (api.actual_text), stretched as drawn, where the font has a glyph
+        for u whose path lies on their `ink` (api.width_on_ink); None elsewhere, and for a font
+        not embedded (`_drawn_width`)."""
+        width = ctypes.c_float()
+        if R.FPDFFont_GetIsEmbedded(font) != 1 or not R.FPDFFont_GetGlyphWidth(font, u, ctypes.c_float(size), width) \
+                or width.value <= 0:
+            return None
+        return width_on_ink(self.space, self._glyph_path(font, u, font_size), origin, font_size, matrix, ink, size,
+                            width.value * stretch_across(matrix[0], matrix[1], matrix[2], matrix[3]))
+
+    def _glyph_path(self, font: FontHandle, u: int, font_size: float) -> list[Point]:
+        """FPDFFont_GetGlyphPath's points (em units) for the Unicode value u, read once per font;
+        empty where the font has no path for it."""
         key = (_addr(font), u)
         path = self._glyph_paths.get(key)
         if path is None:
@@ -470,7 +506,7 @@ class Page:
                     if segment and R.FPDFPathSegment_GetPoint(segment, px, py):
                         path.append((px.value, py.value))
             self._glyph_paths[key] = path
-        return drawn_width(self.space, path, origin, font_size, matrix, ink, size, width, loose) if path else width
+        return path
 
     def glyph_widths(self, requests: Sequence[tuple[int, str, float]]) -> list[float | None]:
         out: list[float | None] = []

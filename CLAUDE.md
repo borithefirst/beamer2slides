@@ -77,6 +77,9 @@ decorations) is a picture, or baked into a per-slide background picture.
   `tools/tex_glyph_names.py`: lualatex writes no ToUnicode, MSAM10's ▶ bullet was U+FFFD). OT1's
   \l/\L stroke (CM's code 32 `suppress`, U+FFFD) and its letter are ł/Ł (`extract._polish_strokes`);
   the stroke the text page drops after a word space is brought back (`api.dropped_stroke`).
+  An /ActualText's chars (cairo's ligature subsets) take no font width by their Unicode: the
+  glyph's advance is its slices' union, or its ligature's width (`api.actual_text`); pure reads a
+  Type 1 /Subrs array with holes (`type1._fill_subr_holes`).
   **PDFium is not thread-safe**: every PDF read stays on the main thread. `pdf.Document` opens a
   file whose widgets a printed page shows (Print set, Hidden/NoView not) rewritten with their
   normal appearances drawn after the page's own objects (`pdf/printed.py`, `as_printed`, every
