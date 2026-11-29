@@ -213,7 +213,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   `comment_column`; a sentence's space on a stretched line, up to 2.5 of its word spaces, is none,
   `sentence_space`: a threeparttable note under its table's column gaps); rows of words of different sizes printed over each other are
   separate lines (`overprinted_rows`), words of two orientations never one row (a turned
-  watermark's letter was a body word's script, `build_lines`), and smaller words at the page foot well under or printed
+  watermark's letter was a body word's script, `build_lines`) but a turned word between a row's
+  words, levelled into it as a hole (`turned_between`, `level_turned_words`), and smaller words at the page foot well under or printed
   over a box join no box (`joins_box`, `printed_over`); a lone line starting where its neighbours
   (a bulleted one's: its siblings anywhere; a bulleted line by a list's lines, never page-centred,
   `LIST_NEIGHBOUR_EM`) start is left-aligned (`single_line_align`), a lone line flush with a right-aligned paragraph, or with a lone unbulleted line starting

@@ -10,9 +10,9 @@ pdflatex PDFs (the reproducers' geometry, trimmed to what matters):
 - a \\large frame title (1.096x the body) in a bar under a 3 pt progress bar, or in a TikZ bar
   drawn from the text margin off the page's right edge: no title bar (`in_title_bar` asked for
   one from the page's top left corner), and the title was body text (`across_top`);
-- what the counter rule took that it should not, and missed: a table's cell at the page foot
-  equal to the frame number, a one-slide deck's footline year, a counter at the body size (code
-  review 11)."""
+- what the counter and orientation rules took that they should not: a table's cell at the page
+  foot equal to the frame number, a one-slide deck's footline year, and a sentence holding one
+  turned word, cut into fragments around it (code review 11)."""
 
 from collections.abc import Sequence
 
@@ -238,3 +238,35 @@ def test_a_one_slide_decks_footline_year_is_no_counter():
     promote_theme_text(slides)
     assert footers(slides[0]) == ["1 / 1"]
 
+
+Sentence = tuple[list[str], list[float], list[float], Word, list[str], list[float], list[float], float, float]
+"""(words before, their x0s and x1s, the turned word, words after, their x0s and x1s, top, baseline)."""
+
+
+def test_a_turned_word_in_a_sentence_is_a_hole_of_its_line():
+    # rot.tex: "This is a \rotatebox{20}{very} important sentence of prose.", "An upside down
+    # \rotatebox{180}{word} in a line.", "A mirrored \reflectbox{R} letter and a turned".
+    rows: list[Sentence] = [
+        (["This", "is", "a"], [28.35, 51.8, 62.22], [48.17, 58.58, 67.46],
+         ("very", "CMSS10", 10.91, (69.88, 100.66, 96.97, 119.42), (72.79, 117.18), (0.94, -0.342)),
+         ["important", "sentence", "of", "prose."], [94.67, 143.1, 185.5, 197.91], [139.47, 181.85, 194.28, 224.45],
+         108.65, 117.18),
+        (["An", "upside", "down"], [28.35, 44.87, 77.02], [41.24, 73.38, 100.88],
+         ("word", "CMSS10", 10.91, (104.61, 128.35, 126.26, 139.25), (126.26, 130.73), (-1.0, 0.0)),
+         ["in", "a", "line."], [129.89, 141.75, 150.63], [138.12, 146.99, 169.32], 122.2, 130.73),
+        (["A", "mirrored"], [28.35, 39.24], [35.61, 77.3],
+         ("R", "CMSS10", 10.91, (80.99, 144.49, 88.03, 155.4), (88.03, 146.88), (-1.0, 0.0)),
+         ["letter", "and", "a", "turned"], [91.67, 119.18, 139.32, 148.19], [115.55, 135.67, 144.55, 177.57],
+         138.35, 146.88)]
+    words: list[Word] = []
+    for before, bx0, bx1, turned, after, ax0, ax1, top, base in rows:
+        words += body_line(before, bx0, bx1, top, base) + [turned] + body_line(after, ax0, ax1, top, base)
+    title: list[Word] = [("Turned", "CMSS12", 14.35, (8.5, 9.84, 49.51, 24.19), (8.5, 21.06), LEVEL)]
+    slide = classify_page(page(spans(title, "#3333b3", 0) + spans(words, "#000000", 1), []), 10.9)
+    body = [" ".join(t.split()) for e in slide["elements"] if e["kind"] == "text" and e["role"] == "body"
+            for t in texts_of(e)]
+    # (one paragraph per sentence, each turned word a hole in it: before, the heads stood in one
+    # box and each tail in its own, the turned words baked)
+    assert body == ["This is a important sentence of prose.", "An upside down in a line.", "A mirrored letter and a turned"]
+    assert slide["left_in_background"] == []
+    assert sum(1 for e in slide["elements"] if e["kind"] == "image") == 3

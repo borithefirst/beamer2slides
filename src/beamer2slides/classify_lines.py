@@ -76,6 +76,7 @@ LINE_NUMBER_SHARE = 0.85  # a line number beside prose is set this much smaller 
                           # (algorithm2e's: 7.97 pt beside 10.91, 0.73)
 TURNED_TALL = 2.0    # a turned glyph joining a level line stands at most this many times its words' height
 TURNED_REACH = 1.5   # em: from the turned glyph's centre to the words on either side of it
+TURNED_GAP_EM = 1.0  # em: at most this from a turned word's box to the level words on either side
 # An \includegraphics set between two words of a line ("press the [icon] button"): TeX's word
 # spaces on both sides (3.6-3.7 pt at 10.9 pt, 0.34 em; a justified line's stretched ones below
 # this), as tall as the words or a little taller (height=0.8em to 1.4em in the hunt's decks)
@@ -93,6 +94,44 @@ def inline_neighbours(r: Rect, words: list[tuple[Span, Line]]) -> tuple[list[tup
             and s.baseline - s.size <= r.cy <= s.baseline + 0.1 * s.size
     return ([(s, l) for s, l in words if level(s) and -0.5 <= r.x0 - s.rect.x1 <= INLINE_PICTURE_GAP_EM * s.size],
             [(s, l) for s, l in words if level(s) and -0.5 <= s.rect.x0 - r.x1 <= INLINE_PICTURE_GAP_EM * s.size])
+
+
+
+def turned_between(t: Span, level: list[Span]) -> bool:
+    """A turned span set in a row of level words of about its size, with one of them on either
+    side of it within `TURNED_GAP_EM`: a \\rotatebox'ed or \\reflectbox'ed word of a sentence,
+    not a watermark over it (51.4 pt letters over a 10.9 pt body) nor a turned head or axis title
+    standing alone. (An upside-down word's box hangs 0.56 em under its row's: the middle of its
+    box is within 0.6 em of theirs.)"""
+    def on_row(w: Span) -> bool:
+        return 0.5 * w.size <= t.size <= 1.5 * w.size and t.rect.h <= TURNED_TALL * w.rect.h \
+            and abs(t.rect.cy - w.rect.cy) <= 0.6 * w.size
+    before = any(on_row(w) and w.rect.x1 <= t.rect.cx and -0.5 * w.size <= t.rect.x0 - w.rect.x1 <= TURNED_GAP_EM * w.size
+                 for w in level)
+    after = any(on_row(w) and w.rect.x0 >= t.rect.cx and -0.5 * w.size <= w.rect.x0 - t.rect.x1 <= TURNED_GAP_EM * w.size
+                for w in level)
+    return before and after
+
+
+def level_turned_words(line: Line) -> Line:
+    """`line` with each turned span its level words flank (`turned_between`) levelled at the
+    line's baseline, its box cut to the gap between its neighbours, as a hole; the line as it is
+    when it has no turned span, or one its words do not flank."""
+    level = [s for s in line.spans if s.horizontal and s.text.strip()]
+    turned = [s for s in line.spans if not s.horizontal]
+    if not turned or not level or not all(s.text.strip() and turned_between(s, level) for s in turned):
+        return line
+    top, bottom = min(w.rect.y0 for w in level), max(w.rect.y1 for w in level)
+    levelled: list[Span] = []
+    for t in turned:
+        x0 = max([t.rect.x0] + [w.rect.x1 for w in level if w.rect.x1 <= t.rect.cx])
+        x1 = min([t.rect.x1] + [w.rect.x0 for w in level if w.rect.x0 >= t.rect.cx])
+        levelled.append(replace(t, rect=Rect(x0, max(t.rect.y0, top), x1, min(t.rect.y1, bottom)),
+                                baseline=line.baseline, horizontal=True))
+    out = new_line([s for s in line.spans if s.horizontal] + levelled)
+    out.tab = line.tab
+    out.add_holes([[s] for s in levelled])
+    return out
 
 
 def is_leader(text: str) -> bool:
@@ -309,6 +348,8 @@ class LinesMixin(GraphicsMixin):
                        for k, c in enumerate(spans))
         # a pair with a math-extension glyph is held back and joined last (`join_hanging`)
         hanging = [extension_font(s.font) for s in spans]
+        level = [s for s in spans if s.horizontal and s.text.strip()]
+        flanked = [not s.horizontal and s.text.strip() != "" and turned_between(s, level) for s in spans]
         held: list[tuple[int, int, bool]] = []
         for i in range(n):
             a = spans[i]
@@ -317,13 +358,15 @@ class LinesMixin(GraphicsMixin):
                 b = spans[j]
                 if furniture[i] != furniture[j] or row[i] is not None and row[j] is not None and row[i] != row[j]:
                     continue
-                if a.horizontal != b.horizontal:
+                if a.horizontal != b.horizontal and not (flanked[i] or flanked[j]):
                     # Words of two orientations are no row: a line holding a turned span is read
                     # as turned and baked whole. A 60 pt 'DRAFT' turned 30° in the background
                     # template paired its 'A' (51.4 pt, baseline 159.01) with the body's 'We'
                     # (10.9 pt, 40.06 pt above) as a superscript over a subscript, and the body
-                    # line went into the background with it (hunt templates-1). A lone turned
-                    # glyph between words is joined later, levelled (`join_turned_glyphs`).
+                    # line went into the background with it (hunt templates-1). A turned word
+                    # set between a row's words of its size is that row's (`turned_between`):
+                    # levelled into it as a hole (`join_turned_glyphs`), and a lone turned glyph
+                    # between words is joined there too.
                     continue
                 big = max(a.size, b.size)
                 if big > 2.5 * min(a.size, b.size):
@@ -956,14 +999,21 @@ class LinesMixin(GraphicsMixin):
 
     @staticmethod
     def join_turned_glyphs(lines: list[Line]) -> list[Line]:
-        """A lone glyph the PDF draws turned (txfonts' `\\circlearrowleft` is ⟳ turned 120°) in
+        """A turned word between level words of its line (`turned_between`: \\rotatebox{20}{very},
+        an upside-down or \\reflectbox'ed word) is levelled into a hole of that line: its
+        picture shows it turned, and the words around it stay one native line. Joined as turned,
+        the whole sentence was baked; kept apart from it, the words on either side of it were two
+        boxes (rot.tex: "This is a" 27.2 pt, 2.5 em, from "important", the turned "very" between).
+        A line whose turned words are not all set between its words stays turned.
+
+        A lone glyph the PDF draws turned (txfonts' `\\circlearrowleft` is ⟳ turned 120°) in
         the gap of a level line: its origin lies off the line's baseline, so line building left it a
         line of its own, read as rotated and kept in the background, while the words around it
         reflowed and Slides set its gap elsewhere ("Aut(X̃ | X)ᵒᵖ ⟳ p⁻¹(x)", real_beamer-monodromy
         s17). Centred on words of that line with words on both sides, it is a hole of that line:
         level at its baseline, its box the turned box cut to the gap between its neighbours (its
         picture grows to its ink at render)."""
-        out = list(lines)
+        out = [level_turned_words(line) for line in lines]
         for g_line in list(out):
             texts = [s for s in g_line.spans if s.text.strip()]
             if len(texts) != 1 or any(s.horizontal for s in g_line.spans) or len(texts[0].text.strip()) > 2:
