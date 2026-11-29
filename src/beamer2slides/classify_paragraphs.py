@@ -529,7 +529,7 @@ class ParagraphsMixin(LinesMixin):
         # (a span's first word, or a formula the line opens on, whole to its next word space
         # (`line_break_width`); where its spaces are thin, the whole span: "48 000 EUR")
         head = line.content[0]
-        first_word = head.rect.w if thin_span(head, line, par.lines + [line]) else line_break_width(line, par.lines)
+        first_word = line_break_width(line, par.lines)
         # Chinese and Japanese join with no space between their characters: one more fitted
         # where the line above ends ('…再び' / '外線の番号も…' broken by \\, slide-20250221 s24).
         space = 0.0 if cjk(last.text[-1:]) and cjk(head.text.strip()[:1]) else 0.3 * par.size

@@ -228,7 +228,7 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   next line's first word is a formula it opens on, whole to its word space (no gap under
   JOIN_GAP is one, `formula_joins`), or words TeX ties by convention, 'p.~407', 'B.~Woodworth',
   no sentence space between, `tied`; an initial before a word only where the text names people by
-  initials, never an outline's 'A.' / 'B.' run, `names_by_initials`, `line_break_width`); classify records where wrapped lines start
+  initials, never an outline's 'A.' / 'B.' run, `names_by_initials`; a thin-spaced quantity's span anywhere in it, `thin_span`, `line_break_width`); classify records where wrapped lines start
   (`line_starts`: the whole first span, a space only where the page leaves one, a line opening on
   a hole at that hole) so emit measures a paragraph without TeX widths; CJK breaks anywhere but inside a kinsoku unit
   ('下，', `kinsoku_unit`) and joins with no space (`classify.cjk`), but luatexja's xkanjiskip

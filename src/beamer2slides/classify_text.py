@@ -1136,15 +1136,24 @@ def line_break_width(line: "Line", above: list["Line"]) -> float:
     space TeX ties (`tied`): 'g(x) = ∇F(x; ξ)' was measured by its 'g' (5.45 pt of 77.1),
     'p.~407).' by its 'p.' (8.57 pt of 35.6); each seemed to fit after the line above, and its
     paragraph was cut in two there (academic hunt r_eqwrap, r_enumwrap3). `above`: the lines of
-    the text before it, which say whether an initial opening it is a name's (`names_by_initials`)."""
+    the text before it, which say whether an initial opening it is a name's (`names_by_initials`).
+    A quantity's span whose spaces are thin (`thin_span`: siunitx's \\, kerns) is whole too,
+    wherever on the line it stands: '(2×\\SI{150}{bp}),' was measured to the thin space in
+    '150 bp),' (34.7 pt of its 54.5), seemed to fit after 'MiSeq' and cut the block's paragraph
+    in two (talks2 r_block)."""
     spans = line.content
     head = spans[0]
     split = spaces_split(line)
     names = names_by_initials(line, above)
-    x1 = head.rect.x0 + unit_width(head, split)
+    lines = above + [line]
+
+    def whole(s: Span) -> bool:
+        return formula_whole(s, split) or thin_span(s, line, lines)
+
+    x1 = head.rect.x0 + unit_width(head, whole(head))
     word_space = word_gap([gap_between(a, b) / line.size for a, b in zip(spans, spans[1:])])
     for a, b in zip(spans, spans[1:]):
-        if not (len(a.text.split()) == 1 or formula_whole(a, split)) or cjk(a.text[-1:]):
+        if not (len(a.text.split()) == 1 or whole(a)) or cjk(a.text[-1:]):
             break  # (the unit ended inside `a`)
         gap = b.rect.x0 - a.rect.x1
         kept = a.text != a.text.rstrip() or b.text[:1].isspace()  # (a space extract kept in a span)
@@ -1153,14 +1162,15 @@ def line_break_width(line: "Line", above: list["Line"]) -> float:
         if not (word or sign and gap < 0.9 * line.size or formula_joins(a, b, line, split)
                 or not kept and tied(a, b, gap / line.size, word_space, names)):
             break
-        x1 = b.rect.x0 + unit_width(b, split)
+        x1 = b.rect.x0 + unit_width(b, whole(b))
     return x1 - head.rect.x0
 
 
-def unit_width(s: Span, split: bool) -> float:
-    """How far into `s` the unit `line_break_width` measures reaches: the whole of a formula's
-    span holding no word space (`formula_whole`), else its first word."""
-    return s.rect.w if formula_whole(s, split) else first_word_width(s, False)
+def unit_width(s: Span, whole: bool) -> float:
+    """How far into `s` the unit `line_break_width` measures reaches: the whole of a span holding
+    no word space (`whole`: a formula's, `formula_whole`, or a quantity's, `thin_span`), else its
+    first word."""
+    return s.rect.w if whole else first_word_width(s, False)
 
 
 def spaces_split(line: "Line") -> bool:

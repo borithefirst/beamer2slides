@@ -612,3 +612,37 @@ def test_initials_tied_to_each_other_are_one_word():
                                              ("other", 155.48, 179.06), ("people.", 182.7, 215.02)])
     texts = paragraphs(page(PLAIN, words, []), 10.9)
     assert any("were J. R. R. Tolkien," in t for t in texts), texts
+
+
+# The talks2 hunt's r_block (Madrid, 16:9, T1 sans): a block's sentence wrapped before
+# '(2$\times$\SI{150}{bp}),', whose '150 bp),' span holds siunitx's thin space (0.167 em).
+MISEQ_LINE = [("Exons", 10.91, 37.46), ("2–11", 41.07, 62.72), ("of", 66.33, 75.04), ("amplified", 108.73, 149.33),
+              ("from", 152.94, 173.92), ("20 ng", 177.53, 201.14), ("FFPE", 204.9, 230.62), ("DNA;", 234.24, 259.83),
+              ("libraries", 263.45, 297.58), ("sequenced", 301.21, 346.85), ("on", 350.46, 361.44), ("a", 365.05, 370.24),
+              ("MiSeq", 373.85, 402.21)]
+BP_150: list[Word] = [("(2", SFSS, 10.909, 10.91, 20.53, 117.51), ("×", "CMSY10", 10.909, 20.54, 29.02, 117.51),
+                      ("150 bp),", SFSS, 10.909, 29.03, 65.42, 117.51), ("mean", SFSS, 10.909, 69.03, 93.17, 117.51),
+                      ("depth", SFSS, 10.909, 96.79, 122.19, 117.51), ("1250", SFSS, 10.909, 125.8, 147.45, 117.51),
+                      ("×", "CMSY10", 10.909, 147.58, 156.06, 117.51), (".", SFSS, 10.909, 156.07, 159.08, 117.51)]
+
+
+def quantity_line_page(first: list[tuple[str, float, float]]) -> RawPage:
+    words = words_of("SFSS1440", 14.346, 21.06, [("Methods", 8.5, 57.98)])
+    words += words_of(SFSS, 10.909, 103.96, first[:3]) + [("TP53", "SFSI1095", 10.909, 78.75, 103.87, 103.96)]
+    return page(WIDE, words + words_of(SFSS, 10.909, 103.96, first[3:]) + BP_150, [])
+
+
+def test_a_line_wrapped_before_a_thin_spaced_quantity_inside_its_opening_stays_whole():
+    """'(2×150 bp),' is one word to TeX (54.5 pt: \\SI's \\, is a kern): after 'MiSeq' (402.21)
+    it would not have fitted (reach 460, the measure 442.63). Measured to the thin space in its
+    third span (34.7 pt) it seemed to - `thin_span` was asked only about the line's first span -
+    and the block's sentence was cut in two."""
+    texts = paragraphs(quantity_line_page(MISEQ_LINE), 10.9)
+    assert any(t.startswith("Exons") and t.endswith("mean depth 1250×.") for t in texts), texts
+
+
+def test_a_line_ended_by_hand_before_a_thin_spaced_quantity_that_fitted_stays_apart():
+    """After 'sequenced' (346.85) the whole '(2×150 bp),' would have fitted (reach 404.6): the
+    line was ended there by hand, and the quantity's unit is measured no further than its comma."""
+    texts = paragraphs(quantity_line_page(MISEQ_LINE[:10]), 10.9)
+    assert any(t.endswith("libraries sequenced") for t in texts), texts
