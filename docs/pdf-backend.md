@@ -85,6 +85,24 @@ The requests are batched where the pipeline would otherwise make one call per it
 `object_bounds()` gives every object's box at once (render's eraser looks at all of them) and
 `glyph_widths` takes a list (small-caps detection asks per character).
 
+## Form fields as printed
+
+No backend draws a widget annotation: PDFium only through a form-fill environment
+(`FPDF_FFLDraw`), which a backend never starts, and `pure` draws no annotation. An `animate`
+animation lives only in widgets (its frames hidden, its poster frame printed, its player's buttons
+screen-only), so its page read and rendered without it. `pdf.Document` therefore opens a file with
+widgets that a printed page shows (Print set, Hidden and NoView not) through `printed.as_printed`,
+before any backend sees it: the file is rewritten (`pure.document.write_changed`, every other object
+keeping its number) with each such widget's normal appearance drawn after the page's own content
+(wrapped in `q`/`Q`), placed on its /Rect as ISO 32000-1 12.5.5 says, inside a
+`/Widget <</b2sFrames n>> BDC` mark, and taken out of /Annots. The page's own objects keep their
+ids, the appearance's come after them, and every backend reads the same file. extract records
+them (raw `widgets`), classify keeps them a picture (diagram refusal `form_field`), and the run
+warns that an animation converted as its poster frame only. A file without such a widget (every
+test deck) is opened as given; the check reads its page tree and /Annots with the pure reader
+(about 3-8 ms a file), in the calling process also under the sandbox: pure Python, a hostile file
+can cost it time but run no code, and a file it cannot read is handed to the backend as it is.
+
 ## The sandbox
 
 `B2S_PDF_BACKEND=sandbox` runs the PDF library in a worker process. The client reads the PDF and

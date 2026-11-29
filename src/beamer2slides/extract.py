@@ -17,8 +17,9 @@ from .cjk_glue import CJK_GLUE, boundary, chinese_or_japanese, in_glue
 from .fonts import font_info
 from .pdf import NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Char, Document, Page, PdfDocument, PdfError, char_box
 from .pdf.api import Drawing, Link, clip_cuts, clipped_box, fill_drawing, font_metrics, stretch_across
+from .pdf.printed import FRAMES, MARK
 from .raw_types import (
-    DrawingType, PathItem, RawColor, RawDoc, RawDrawing, RawImage, RawLink, RawMark, RawPage, RawSpan,
+    DrawingType, PathItem, RawColor, RawDoc, RawDrawing, RawImage, RawLink, RawMark, RawPage, RawSpan, RawWidget,
 )
 from .typing_compat import assert_never
 
@@ -1088,6 +1089,28 @@ def page_marks(page: Page) -> dict[int, Marks]:
     return found
 
 
+def printed_widgets(page: Page) -> list[RawWidget]:
+    """The form fields `pdf.Document` drew into `page` as a printed page shows them
+    (`pdf.printed`, its `Widget` mark around each): what each draws, and the hidden frames sharing
+    its place (an animation's poster frame counts the animation's other frames)."""
+    objects = page.objects()
+    found = [(po.id, v) for po in objects for tag, params in po.marks if tag == MARK
+             for k, v in params.items() if k == FRAMES and isinstance(v, int)]
+    if not found:
+        return []
+    bounds = page.object_bounds()
+    return [{"bbox": _r(bounds[i], 2), "frames": frames} for i, frames in found]
+
+
+def widget_warning(index: int, widget: RawWidget) -> str:
+    """What a printed form field leaves behind (`printed_widgets`), for the run to say: an
+    animation (m8_animate, two TikZ frames and a player) converts as its poster frame only."""
+    if widget["frames"]:
+        return (f"warning: page {index + 1}: an animation of {widget['frames']} frames is converted as its "
+                f"poster frame only, a picture (its other frames and its controls are left out)")
+    return f"warning: page {index + 1}: a form field is converted as its printed appearance only, a picture"
+
+
 def _marks_json(marks: Marks) -> list[RawMark]:
     return [(tag, dict(params)) for tag, params in marks]
 
@@ -1702,6 +1725,9 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
         out["hidden_text"] = hidden
     if hidden_spans:
         out["hidden_spans"] = hidden_spans
+    widgets = printed_widgets(page)
+    if widgets:
+        out["widgets"] = widgets
     return out
 
 
@@ -1911,6 +1937,9 @@ def extract_read(reading: Reading, labels: list[str] | None) -> RawDoc:
     pages = [_extract_page(page, _label(labels[page.index] if labels else doc.label(page.index), page.index),
                            reading.page_chars(page))
              for page in doc]
+    for page in pages:
+        for widget in page.get("widgets", []):
+            print(widget_warning(page["index"], widget))
     for page in pages:
         page["frame_label"] = frames.get(page["index"])
     return {

@@ -69,7 +69,12 @@ decorations) is a picture, or baked into a per-slide background picture.
   (`api.joins`: that is the isolated form's). A char without Unicode of a Type 1 font reads its
   program's glyph name through glyphtounicode.tex (`api.glyph_texts`, `pdf/tex_glyph_names.py` from
   `tools/tex_glyph_names.py`: lualatex writes no ToUnicode, MSAM10's ▶ bullet was U+FFFD).
-  **PDFium is not thread-safe**: every PDF read stays on the main thread.
+  **PDFium is not thread-safe**: every PDF read stays on the main thread. `pdf.Document` opens a
+  file whose widgets a printed page shows (Print set, Hidden/NoView not) rewritten with their
+  normal appearances drawn after the page's own objects (`pdf/printed.py`, `as_printed`, every
+  backend alike; no backend draws a widget): animate's poster frame, its player screen-only left
+  out; mark `Widget`/`b2sFrames` -> raw `widgets` -> diagram refusal `form_field` (a picture) and a
+  warning naming the animation.
 - **No public links**: pictures reach Slides inside the imported .pptx, never as shared Drive files.
 - **Fidelity is measured on Google's own renderer** (`getThumbnail` vs the PDF page), never a local
   preview. Font substitutes are calibrated (`tools/calibrate.py`, `calibration/fonts.json`,

@@ -121,6 +121,14 @@ class RawLink(_RawLinkKeys, total=False):
     page: int
 
 
+class RawWidget(TypedDict):
+    """A form field `pdf.Document` drew into its page as a printed page shows it (`pdf.printed`)."""
+    bbox: list[float]
+    """What its appearance draws."""
+    frames: int
+    """The hidden widgets with an appearance at its place: an animation's other frames, or 0."""
+
+
 class _RawPageKeys(TypedDict):
     index: int
     label: str
@@ -138,6 +146,8 @@ class RawPage(_RawPageKeys, total=False):
     """Words the page draws and does not show (beamer's transparent overlays)."""
     hidden_spans: list[RawSpan]
     """A marked page's hidden words, as spans."""
+    widgets: list[RawWidget]
+    """Its form fields drawn as printed (an animation's poster frame), where it has any."""
     frame_label: str | None
     """The frame's \\label (hyperref's anchor), if it has one."""
     notes: str | None
@@ -332,6 +342,11 @@ def parse_link(v: Json, where: str) -> RawLink:
     return link
 
 
+def parse_widget(v: Json, where: str) -> RawWidget:
+    o = _keys(v, where, RawWidget.__required_keys__, RawWidget.__optional_keys__)
+    return {"bbox": _box(o["bbox"], f"{where}.bbox"), "frames": as_int(o["frames"], f"{where}.frames")}
+
+
 def parse_page(v: Json, where: str) -> RawPage:
     """One page of raw.json, checked key by key; a value of another shape raises
     `JsonShapeError` naming its path (`pages[3].spans[12].bbox`)."""
@@ -348,6 +363,8 @@ def parse_page(v: Json, where: str) -> RawPage:
         page["hidden_text"] = _list(o["hidden_text"], f"{where}.hidden_text", as_str)
     if "hidden_spans" in o:
         page["hidden_spans"] = _list(o["hidden_spans"], f"{where}.hidden_spans", parse_span)
+    if "widgets" in o:
+        page["widgets"] = _list(o["widgets"], f"{where}.widgets", parse_widget)
     if "frame_label" in o:
         page["frame_label"] = as_optional_str(o["frame_label"], f"{where}.frame_label")
     if "notes" in o:

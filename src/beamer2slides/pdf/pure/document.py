@@ -1252,12 +1252,21 @@ def write_file(pdf: PdfFile, keep_pages: list[int], boxes: Mapping[int, Box]) ->
     """A new file with the pages `keep_pages` (in document order), media and crop box replaced
     for those in `boxes` (PDF user space rectangles). Every other object keeps its number; a
     reference to a page that was left out becomes null."""
+    return write_changed(pdf, keep_pages, boxes, {}, {})
+
+
+def write_changed(pdf: PdfFile, keep_pages: list[int], boxes: Mapping[int, Box], changed: Mapping[int, PdfDict],
+                  added: Mapping[int, PdfObject]) -> bytes:
+    """`write_file`, the pages in `changed` (index -> page dictionary, inherited attributes written
+    in) written as given and the objects `added` (numbered past the file's own) written too
+    (`pdf.printed`)."""
     pages = [pdf.inherited_page(i) for i in range(pdf.page_count)]
+    pages = [(found[0], changed[i]) if found is not None and i in changed else found for i, found in enumerate(pages)]
     kept = [(i, found) for i in sorted(set(keep_pages)) if (found := pages[i]) is not None]
     page_refs = {p[0].num for p in pages if p is not None and p[0] is not None}
     kept_refs = {ref.num for _, (ref, _) in kept if ref is not None}
-    pages_num = max(pdf.offsets or {0: None}) + 1
-    objects: dict[int, PdfObject] = {}
+    pages_num = max(max(pdf.offsets or {0: None}), max(added, default=0)) + 1
+    objects: dict[int, PdfObject] = dict(added)
 
     def keep(ref: Ref) -> bool:
         return ref.num == pages_num or ref.num not in page_refs or ref.num in kept_refs
@@ -1291,6 +1300,7 @@ def write_file(pdf: PdfFile, keep_pages: list[int], boxes: Mapping[int, Box]) ->
     # everything reachable from the catalog and the info dictionary
     todo: list[PdfObject] = [catalog, trailer.get("Info")]
     todo += new_pages.values()
+    todo += added.values()
     while todo:
         v = todo.pop()
         if isinstance(v, Ref):
@@ -1348,4 +1358,4 @@ def read(source: str | Path | bytes | bytearray) -> PdfFile:
         raise PdfFileError(f"unreadable PDF: {e}") from e
 
 
-__all__ = ["PdfFile", "PdfFileError", "read", "text_string", "write_file", "serialize", "serialize_refs", "END"]
+__all__ = ["PdfFile", "PdfFileError", "read", "text_string", "write_changed", "write_file", "serialize", "serialize_refs", "END"]

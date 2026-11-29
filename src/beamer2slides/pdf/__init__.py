@@ -106,5 +106,18 @@ def join_file_pages(paths: Sequence[Path], order: Sequence[tuple[int, int]], out
 
 
 def Document(source: str | Path | bytes) -> PdfDocument:  # noqa: N802 - it stands for the document type
-    """Open a PDF (path or bytes) with the backend in use."""
-    return backend().open(source)
+    """Open a PDF (path or bytes) with the backend in use, its form fields drawn into their pages
+    as a printed page shows them (`printed.as_printed`: an animation's poster frame; most files
+    have none and open as they are)."""
+    from .printed import as_printed
+    try:
+        data = source if isinstance(source, bytes) else Path(source).read_bytes()
+    except OSError:  # (the backend says what is wrong with the file, as a PdfError)
+        return backend().open(source)
+    printed = as_printed(data)
+    if printed is None:
+        return backend().open(source)
+    doc = backend().open(printed)
+    if not isinstance(source, bytes):
+        doc.path = Path(source)
+    return doc

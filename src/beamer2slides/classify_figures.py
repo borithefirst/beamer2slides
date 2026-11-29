@@ -971,6 +971,10 @@ class FiguresMixin(ParagraphsMixin):
 
         def refused(reason: Refusal, detail: str) -> DiagramRefusal:
             return DiagramRefusal(box=c, reason=reason, detail=detail)
+        if any(Rect.of(w["bbox"]).intersects(c) for w in self.raw.get("widgets", [])):
+            # an animation's poster frame (m8_animate's disc was an ellipse node): one of many
+            # frames, a picture a person can swap for the animation, not shapes of one
+            return refused("form_field", "")
         inside = [im for im in self.raw["images"] if box.contains_rect(Rect.of(im["bbox"]), tol=0.5)]
         painted = [im for im in inside if is_painted(im)]
         if painted:
