@@ -25,6 +25,7 @@ from beamer2slides.json_types import Json
 from beamer2slides.pdf import api, wire
 from beamer2slides.pdf.api import (NO_OBJECT, OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, OBJ_TEXT, Char,
                                    PdfBackend, PdfDocument, PdfError, PdfPage, char_box, pixel_bounds)
+from beamer2slides.pdf.pure import foxit
 from beamer2slides.pdf.sandbox import SandboxBackend, Worker
 
 pytestmark = pytest.mark.xdist_group("pdf_backend")  # one worker: the sandbox processes are shared
@@ -555,24 +556,124 @@ def test_render_follows_pixel_bounds_and_active_objects(backend: PdfBackend) -> 
 
 
 @pytest.mark.parametrize("rotate", [0, 90, 180, 270, -90])
-def test_a_turned_page_renders_where_its_geometry_says(backend: PdfBackend, rotate: int) -> None:
-    """/Rotate turns PDFium's display matrix, while objects, drawings and chars stay in unrotated
-    page space: a render must stay there too, or backgrounds and crops miss their elements (the
-    PDFium backend drew a /Rotate 90 page turned into a bitmap of the unturned size)."""
+def test_a_turned_page_reads_and_renders_as_it_is_shown(backend: PdfBackend, rotate: int) -> None:
+    """/Rotate is part of page space (api.PageSpace): a page reads and renders the way a viewer
+    shows it, sides swapped on a quarter turn, and a render lines up with the geometry (the PDFium
+    backend once drew a /Rotate 90 page turned into a bitmap of the unturned size). A red box at
+    user (10, 10)-(60, 30) of the 200 x 150 media box (5, 7)-(205, 157), near its bottom left
+    corner: the top left one turned a quarter clockwise, the top right one half a turn."""
     from beamer2slides.devtools.render_torture import pdf_bytes
     data = pdf_bytes([b"1 0 0 rg 10 10 50 20 re f"], (), (5, 7, 205, 157), b"", b"/Rotate %d" % rotate)
+    turned = {0: ((0.0, 0.0, 200.0, 150.0), (5.0, 127.0, 55.0, 147.0)),
+              90: ((0.0, 0.0, 150.0, 200.0), (3.0, 5.0, 23.0, 55.0)),
+              180: ((0.0, 0.0, 200.0, 150.0), (145.0, 3.0, 195.0, 23.0)),
+              270: ((0.0, 0.0, 150.0, 200.0), (127.0, 145.0, 147.0, 195.0))}
+    rect, box = turned[rotate % 360]
     doc = backend.open(data)
     try:
         page = doc[0]
-        assert page.rect == (0.0, 0.0, 200.0, 150.0)
+        assert page.rect == rect
         (drawing,) = page.drawings()
+        assert drawing["rect"] == box
         if not api.renders(backend):
             return
         img = page.render(2.0, clip=None, transparent=False)
-        assert img.shape == (300, 400, 3)
+        assert img.shape == (rect[3] * 2, rect[2] * 2, 3)
         ys, xs = np.nonzero(img[..., 1] < 128)
-        x0, y0, x1, y1 = drawing["rect"]
+        x0, y0, x1, y1 = box
         assert (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1) == (x0 * 2, y0 * 2, x1 * 2, y1 * 2)
+    finally:
+        doc.close()
+
+
+# A page of words, a link, an inline image, a filled and a stroked path and a form, and the matrix
+# that stores it turned so that /Rotate shows it upright again (user (x, y) of the upright page ->
+# user space of the turned one), with the media box that holds it: pdflscape, `qpdf --rotate`.
+UPRIGHT = (b"BT /F0 14 Tf 20 120 Td (Rotated pages) Tj ET q 6 0 0 6 20 90 cm "
+           b"BI /W 2 /H 2 /CS /RGB /BPC 8 /F /AHx ID 0000ff0000ff0000ff0000ff> EI Q "
+           b"BT /F0 11 Tf 30 90 Td (read upright) Tj ET 0 0 1 rg 20 40 80 16 re f "
+           b"1 0 0 RG 2 w 120 60 m 180 100 l S /X0 Do")
+UPRIGHT_FORM = (b"/BBox [0 0 60 40] /Matrix [1 0 0 1 120 10]", b"0 0 0 RG 10 10 m 50 30 l S")
+UPRIGHT_LINK = (28.0, 88.0, 90.0, 102.0)
+STORED = {0: ((1, 0, 0, 1, 0, 0), (0, 0, 200, 150)), 90: ((0, 1, -1, 0, 150, 0), (0, 0, 150, 200)),
+          180: ((-1, 0, 0, -1, 200, 150), (0, 0, 200, 150)), 270: ((0, -1, 1, 0, 0, 200), (0, 0, 150, 200))}
+
+
+def stored_turned(rotate: int) -> bytes:
+    """UPRIGHT as a viewer shows it under /Rotate `rotate`: its content, form and link turned the
+    other way in a page box with its sides swapped on a quarter turn."""
+    from beamer2slides.devtools.render_torture import pdf_bytes
+    m, media = STORED[rotate]
+    x0, y0, x1, y1 = api.transform_box(UPRIGHT_LINK, (float(m[0]), float(m[1]), float(m[2]), float(m[3]),
+                                                      float(m[4]), float(m[5])))
+    link = b"/Annots [<< /Type /Annot /Subtype /Link /Rect [%g %g %g %g] /A << /S /URI /URI (https://x.org) >> >>]" % (
+        x0, y0, x1, y1)
+    content = b"q %d %d %d %d %d %d cm\n" % m + UPRIGHT + b"\nQ"
+    font = b" /Font << /F0 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>"
+    return pdf_bytes([content], [UPRIGHT_FORM], media, font, b"/Rotate %d " % rotate + link)
+
+
+def shown(page: PdfPage) -> tuple[list[Json], list[float]]:
+    """What a page says - its size, chars (text, origin, box, ink, direction, advance), drawings,
+    images, links and object boxes -, as (what is no measure, the measures in order)."""
+    said: list[Json] = []
+    measures: list[float] = [*page.rect]
+    for c in page.chars():
+        said.append([c.c, c.exact_advance, c.font])
+        measures += [*c.origin, *c.box, *c.ink, *c.dir, c.advance, c.size]
+    for d in page.drawings():
+        said.append(d["type"])
+        measures += d["rect"]
+    for i in page.images():
+        said.append([i["width"], i["height"], i["object"]])
+        measures += i["bbox"]
+    for link in page.links():
+        measures += link["bbox"]
+    for box in page.object_bounds():
+        measures += box
+    return said, measures
+
+
+@pytest.mark.parametrize("rotate", [90, 180, 270])
+def test_a_page_stored_turned_reads_as_the_upright_page(backend: PdfBackend, rotate: int) -> None:
+    """A landscape slide stored as a portrait page turned back by /Rotate 90 is the landscape
+    slide: every char, box, ink, direction, drawing, image, link and object bound as the upright
+    page gives it, to PDFium's float32 (geometry-1: pdflscape's slides read as portrait pages of
+    -90 degree lines). And the render is the upright page's."""
+    if backend.name == "pure" and not foxit.available():
+        pytest.skip("no PDFium font cache: python -m beamer2slides.pdf.pure.foxit")
+    upright, turned = backend.open(stored_turned(0)), backend.open(stored_turned(rotate))
+    try:
+        (said, want), (says, got) = shown(upright[0]), shown(turned[0])
+        assert says == said
+        assert got == pytest.approx(want, abs=1e-3), "PDFium's float32 user space, turned"
+        if api.renders(backend):
+            a = upright[0].render(2.0, clip=None, transparent=False).astype(int)
+            b = turned[0].render(2.0, clip=None, transparent=False).astype(int)
+            assert a.shape == b.shape and np.abs(a - b).mean() < 1.0
+        (image,) = upright[0].images()
+        for doc in (upright, turned):
+            embedded = doc[0].embedded_image(image["object"])
+            assert embedded is not None and embedded.upright and not embedded.transparent
+    finally:
+        upright.close()
+        turned.close()
+
+
+def test_a_saved_area_of_a_turned_page_is_that_area_as_shown(backend: PdfBackend) -> None:
+    """`save`'s boxes are page space, written back through PageSpace.user_box: the area of the
+    turned page that shows the upright page's lower right part is that part, still turned, its
+    red line and its form's line where they were in it."""
+    doc = backend.open(stored_turned(90))
+    try:
+        saved = backend.open(doc.save(pages=None, boxes={0: (100.0, 40.0, 200.0, 150.0)}))
+        try:
+            assert saved[0].rect == pytest.approx((0.0, 0.0, 100.0, 110.0))
+            rects = [d["rect"] for d in saved[0].drawings() if d["type"] == "s"]
+            assert rects == [pytest.approx((20.0, 10.0, 80.0, 50.0), abs=1e-3),
+                             pytest.approx((30.0, 70.0, 70.0, 90.0), abs=1e-3)]
+        finally:
+            saved.close()
     finally:
         doc.close()
 

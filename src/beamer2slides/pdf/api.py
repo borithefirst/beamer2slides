@@ -11,7 +11,8 @@ objects are named by their **id**: their index in `PdfPage.objects()`, stable fo
 document. No handle, pointer or library object ever leaves a backend.
 
 Coordinates are PDF points relative to the top left corner of the page's crop box (the visible
-area, inherited boxes included), y down, as everywhere else in the pipeline. Text boxes and path
+area, inherited boxes included) as a viewer shows it, /Rotate applied, y down, as everywhere else
+in the pipeline (`PageSpace`). Text boxes and path
 items follow the conventions the pipeline was tuned on:
 
 - a character's box spans from its origin to its advance, between the font's ascender and
@@ -33,6 +34,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator, Literal, Mapping, Protocol, Sequence, TypedDict, Union, runtime_checkable
+
+import numpy as np
 
 from ..arrays import Pixels
 from ..typing_compat import assert_never
@@ -310,7 +313,8 @@ class PdfPage(Protocol):
         """uint8 pixels of the page (or of `clip`, page space; None: the whole page), `zoom` pixels
         per point, pixel bounds rounded outwards (`pixel_bounds`): h x w x 3 on white, or h x w x 4
         on a transparent ground if `transparent`. Annotations are drawn; inactive objects are not.
-        Page space is unrotated like every other call: /Rotate is not applied (`render_matrix`).
+        Page space is the one of every other call: the page turned by its /Rotate (`PageSpace`,
+        `render_matrix`).
         A backend that cannot draw (`renders(backend)` is False) raises PdfError; one that draws
         only some pages raises it for the others."""
 
@@ -543,22 +547,125 @@ def pixel_bounds(zoom: float, box: Box) -> tuple[int, int, int, int]:
     return ix0, iy0, max(1, ix1 - ix0), max(1, iy1 - iy0)
 
 
-def render_matrix(zoom: float, ix0: int, iy0: int, rotation: int, width: float, height: float) -> Matrix:
+def render_matrix(zoom: float, ix0: int, iy0: int) -> Matrix:
     """The FS_MATRIX for FPDF_RenderPageBitmapWithMatrix that draws the page in *our* page space
-    (y down, crop box origin, `rect`), `zoom` pixels per point, pixel (ix0, iy0) at the origin.
-    PDFium puts the page's display matrix first, and that one turns the page by /Rotate
-    (`rotation` = quarter turns, as FPDFPage_GetRotation), while every other call of the contract
-    speaks unrotated page space: this undoes the turn, so a render lines up with the geometry.
-    `width`/`height`: the unrotated page size. Computed in double; the backends hand the same
-    numbers to PDFium (the pure renderer then composes them as PDFium does, in float32)."""
-    z, w, h = zoom, width, height
-    if rotation == 1:   # display (u, v) = (y - bottom, x - left): ours = (v, h - u)
-        return 0.0, -z, z, 0.0, -ix0, z * h - iy0
-    if rotation == 2:   # (right - x, y - bottom): ours = (w - u, h - v)
-        return -z, 0.0, 0.0, -z, z * w - ix0, z * h - iy0
-    if rotation == 3:   # (top - y, right - x): ours = (w - v, u)
-        return 0.0, z, -z, 0.0, z * w - ix0, -iy0
-    return z, 0.0, 0.0, z, -ix0, -iy0
+    (`PageSpace`: y down, the crop box as a viewer shows it), `zoom` pixels per point, pixel
+    (ix0, iy0) at the origin. PDFium puts the page's display matrix first, and that one is our
+    page space already: the crop box turned by /Rotate, its sides swapped on a quarter turn
+    (CPDF_Page::GetDisplayMatrix, `pure.render.display_matrix`). While page space was unturned,
+    this undid the turn; now a render shows the page the way every other call speaks of it.
+    The backends hand the same numbers to PDFium (the pure renderer then composes them as PDFium
+    does, in float32)."""
+    return zoom, 0.0, 0.0, zoom, float(-ix0), float(-iy0)
+
+
+def quarter_turns(rotate: float) -> int:
+    """A page's /Rotate as PDFium folds it (CPDF_Page::GetPageRotation: C integer division and
+    remainder): quarter turns clockwise, 0-3; 45 is 0, -90 and 270 are 3, 450 is 1."""
+    quarters = math.trunc(rotate / 90) if math.isfinite(rotate) else 0
+    turn = int(math.fmod(quarters, 4))
+    return turn + 4 if turn < 0 else turn
+
+
+@dataclass(frozen=True, kw_only=True)
+class PageSpace:
+    """Page space as the contract speaks it: points from the top left corner of the page as a
+    viewer shows it, y down - the crop box (`left`, `bottom`, `right`, `top`, PDF user space,
+    y up) turned `turn` quarter turns clockwise by its /Rotate. A landscape slide stored as a
+    portrait page and /Rotate 90 (pdflscape, `qpdf --rotate`, pdftk, a viewer's "rotate pages")
+    was read upright in its portrait box: a portrait deck of -90 degree lines, its lists lost and
+    a block's words a reversed picture, while an upright page turned by /Rotate 90 came out
+    upright. Every coordinate a backend answers goes through here (`to_page`, `point`, `box`,
+    `direction`), and what it writes back (`save`'s boxes) through `user_box`. Each turn is
+    written out, never composed from the unturned one, so that an unturned page gives the very
+    numbers it gave before (no 0 * x terms, no -0.0)."""
+
+    left: float
+    bottom: float
+    right: float
+    top: float
+    turn: int   # quarter turns clockwise, 0-3 (`quarter_turns`)
+
+    @property
+    def width(self) -> float:
+        return self.top - self.bottom if self.turn % 2 else self.right - self.left
+
+    @property
+    def height(self) -> float:
+        return self.right - self.left if self.turn % 2 else self.top - self.bottom
+
+    @property
+    def to_page(self) -> Matrix:
+        """PDF user space -> page space."""
+        left, bottom, right, top = self.left, self.bottom, self.right, self.top
+        if self.turn == 1:      # (x, y) -> (y - bottom, x - left)
+            return 0.0, 1.0, 1.0, 0.0, -bottom, -left
+        if self.turn == 2:      # (right - x, y - bottom)
+            return -1.0, 0.0, 0.0, 1.0, right, -bottom
+        if self.turn == 3:      # (top - y, right - x)
+            return 0.0, -1.0, -1.0, 0.0, top, right
+        return 1.0, 0.0, 0.0, -1.0, -left, top
+
+    def point(self, x: float, y: float) -> Point:
+        """A point of PDF user space in page space."""
+        if self.turn == 1:
+            return y - self.bottom, x - self.left
+        if self.turn == 2:
+            return self.right - x, y - self.bottom
+        if self.turn == 3:
+            return self.top - y, self.right - x
+        return x - self.left, self.top - y
+
+    def box(self, left: float, bottom: float, right: float, top: float) -> Box:
+        """A rectangle of PDF user space (normalised) in page space, normalised."""
+        if self.turn == 1:
+            return bottom - self.bottom, left - self.left, top - self.bottom, right - self.left
+        if self.turn == 2:
+            return self.right - right, bottom - self.bottom, self.right - left, top - self.bottom
+        if self.turn == 3:
+            return self.top - top, self.right - right, self.top - bottom, self.right - left
+        return left - self.left, self.top - top, right - self.left, self.top - bottom
+
+    def direction(self, a: float, b: float) -> Point:
+        """The unit page-space direction of a user-space vector (a, b) (a text matrix's baseline)."""
+        norm = math.hypot(a, b) or 1.0
+        if self.turn == 1:
+            return b / norm, a / norm
+        if self.turn == 2:
+            return -a / norm, b / norm
+        if self.turn == 3:
+            return -b / norm, -a / norm
+        return a / norm, -b / norm
+
+    def ends_together(self, ink: Box, loose: Box) -> bool:
+        """Whether a glyph's ink (FPDFText_GetCharBox) reaches the far side of its loose box
+        (FPDFText_GetLooseCharBox) along a baseline running left to right on the page: both PDF
+        user space (left, bottom, right, top), within 0.01 pt. Where it does, the loose box is the
+        ink's and the font's width is the advance (pdfium_backend.chars)."""
+        if self.turn == 1:
+            return ink[3] >= loose[3] - 0.01
+        if self.turn == 2:
+            return ink[0] <= loose[0] + 0.01
+        if self.turn == 3:
+            return ink[1] <= loose[1] + 0.01
+        return ink[2] >= loose[2] - 0.01
+
+    def user_box(self, box: Box) -> Box:
+        """A page-space box as the PDF user-space rectangle (left, bottom, right, top) that shows
+        it: `box`'s inverse, for what a backend writes back (`PdfDocument.save`'s boxes)."""
+        x0, y0, x1, y1 = box
+        if self.turn == 1:
+            return self.left + y0, self.bottom + x0, self.left + y1, self.bottom + x1
+        if self.turn == 2:
+            return self.right - x1, self.bottom + y0, self.right - x0, self.bottom + y1
+        if self.turn == 3:
+            return self.right - y1, self.top - x1, self.right - y0, self.top - x0
+        return self.left + x0, self.top - y1, self.left + x1, self.top - y0
+
+    def shown(self, pixels: Pixels) -> Pixels:
+        """Pixels drawn in PDF user space's orientation (top row = largest y) as the page shows
+        them: turned `turn` quarter turns clockwise."""
+        return pixels if self.turn == 0 else np.ascontiguousarray(np.rot90(pixels, -self.turn))
 
 
 def join_surrogates(s: str) -> str:

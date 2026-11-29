@@ -21,7 +21,7 @@ import pypdfium2.raw as R
 from ..arrays import Pixels
 from .api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Box, Char,
                   Drawing, DrawingItem, EmbeddedImage, ImageInfo, Link, Mark, MarkParams, Matrix, Metadata, PageLink,
-                  PageObject, PdfError, Point, Segment, UriLink, add_stroke, box_union, char_box, draws_stroke,
+                  PageObject, PageSpace, PdfError, Point, Segment, UriLink, add_stroke, box_union, char_box, draws_stroke,
                   dropped_stroke, fill_drawing, font_metrics, glyph_texts, join_surrogates, joins, line_cap, mul,
                   image_digest, pixel_bounds, render_matrix, stretch_across, trace, transform_box)
 
@@ -209,15 +209,12 @@ class Page:
         self.raw = self.page.raw
         box = R.FS_RECTF()  # the visible area: crop box within media box, inherited boxes included
         R.FPDF_GetPageBoundingBox(self.raw, box)
-        left: float = box.left
-        bottom: float = box.bottom
-        right: float = box.right
-        top: float = box.top
-        self.left, self.top = left, top
-        self.width: float = right - left
-        self.height: float = top - bottom
-        # PDF user space (y up) -> our page space (y down, crop box origin)
-        self.to_page: Matrix = (1.0, 0.0, 0.0, -1.0, -left, top)
+        # PDF user space (y up) -> our page space (y down, the crop box as /Rotate shows it)
+        self.space = PageSpace(left=box.left, bottom=box.bottom, right=box.right, top=box.top,
+                               turn=max(0, R.FPDFPage_GetRotation(self.raw)))
+        self.width: float = self.space.width
+        self.height: float = self.space.height
+        self.to_page: Matrix = self.space.to_page
         self._objects: list[PageObject] | None = None
         self._handles: list[ObjHandle] = []
         self._ids: dict[int, int] = {}      # handle address -> id
@@ -236,7 +233,7 @@ class Page:
         return 0.0, 0.0, self.width, self.height
 
     def point(self, x: float, y: float) -> Point:
-        return x - self.left, self.top - y
+        return self.space.point(x, y)
 
     # ------------------------------------------------------------------ objects
 
@@ -383,11 +380,9 @@ class Page:
             R.FPDFText_GetLooseCharBox(tp, i, loose)
             R.FPDFText_GetMatrix(tp, i, m)
             R.FPDFText_GetCharBox(tp, i, tl, tr, tb, tt)
-            ink = (*self.point(tl.value, tt.value), *self.point(tr.value, tb.value))
+            ink = self.space.box(tl.value, tb.value, tr.value, tt.value)
             size: float = R.FPDFText_GetFontSize(tp, i) * math.sqrt(abs(m.a * m.d - m.b * m.c))  # as drawn
-            norm: float = math.hypot(m.a, m.b) or 1.0
-            ux: float = m.a / norm
-            uy: float = -m.b / norm  # baseline direction, y down
+            ux, uy = self.space.direction(m.a, m.b)  # baseline direction, page space (y down)
             ox, oy = self.point(x.value, y.value)
             # PDFium's loose box reaches to the advance or to the glyph's ink, whichever is
             # further (an italic f overhangs). Where the ink stops short, it is the advance;
@@ -398,11 +393,16 @@ class Page:
             # 5.0 pt for an 11.1 pt radical whose overbar then stood apart from it). A letter of a
             # joining script keeps it too: the font's width is its isolated form's, not the joined
             # one drawn, whose ink reaches both edges (api.joins).
-            loose_advance: float = abs((loose.right - loose.left) * ux) + abs((loose.top - loose.bottom) * uy)
+            # (the loose box's extent along the baseline: page space's quarter turn swaps the
+            # sides and the direction's components alike)
+            loose_advance: float = (abs((loose.right - loose.left) * ux) + abs((loose.top - loose.bottom) * uy)
+                                    if self.space.turn % 2 == 0 else
+                                    abs((loose.top - loose.bottom) * ux) + abs((loose.right - loose.left) * uy))
             advance = loose_advance
             exact = True
             if ux > 0.999 and not map_error and not joins(u):
-                if tr.value >= loose.right - 0.01:
+                if self.space.ends_together((tl.value, tb.value, tr.value, tt.value),
+                                            (loose.left, loose.bottom, loose.right, loose.top)):
                     width = ctypes.c_float()
                     if font and R.FPDFFont_GetGlyphWidth(font, u, ctypes.c_float(size), width) and width.value > 0:
                         # (the font's width at the size drawn, stretched as the glyph is)
@@ -658,10 +658,12 @@ class Page:
 
     def _rendered_image(self, handle: ObjHandle) -> Pixels | None:
         """The image object rasterised by PDFium with its matrix, mask and colour space applied:
-        upright, in page orientation, on a transparent ground where a mask makes it see-through."""
+        upright, in page orientation, on a transparent ground where a mask makes it see-through.
+        (PDFium draws it in PDF user space: turned as the page shows it, `PageSpace.shown`.)"""
         bitmap: BitmapHandle = R.FPDFImageObj_GetRenderedBitmap(self.doc.pdf.raw, self.raw, handle)
         try:
-            return _bitmap_array(bitmap)
+            pixels = _bitmap_array(bitmap)
+            return None if pixels is None else self.space.shown(pixels)
         finally:
             if bitmap:
                 R.FPDFBitmap_Destroy(bitmap)
@@ -704,9 +706,8 @@ class Page:
         widened = self._widened()  # (the path objects draw with their graph state: no content regenerated)
         try:
             R.FPDFBitmap_FillRect(bitmap, 0, 0, w, h, 0x00000000 if transparent else 0xFFFFFFFF)
-            # /Rotate turns PDFium's display matrix, not our page space: undo it (api.render_matrix)
-            matrix = R.FS_MATRIX(*render_matrix(zoom, ix0, iy0, R.FPDFPage_GetRotation(self.raw),
-                                                self.width, self.height))
+            # PDFium's display matrix turns the page by /Rotate, as our page space does (api.render_matrix)
+            matrix = R.FS_MATRIX(*render_matrix(zoom, ix0, iy0))
             clipping = R.FS_RECTF(0, 0, w, h)
             # NO_NATIVETEXT: on macOS PDFium would draw text through CoreGraphics instead of its own
             # FreeType/AGG path (CFX_AggDeviceDriver::DrawDeviceText); everywhere else it changes nothing
@@ -793,9 +794,8 @@ class Document:
         keep = set(range(len(self))) if pages is None else set(pages)
         edited = pdfium.PdfDocument(self._source)  # a copy: this document stays as it is
         try:
-            for index, (x0, y0, x1, y1) in (boxes.items() if boxes is not None else ()):
-                page = self[index]
-                box = (page.left + x0, page.top - y1, page.left + x1, page.top - y0)
+            for index, area in (boxes.items() if boxes is not None else ()):
+                box = self[index].space.user_box(area)  # (the page keeps its /Rotate)
                 raw = edited[index].raw
                 R.FPDFPage_SetMediaBox(raw, *box)
                 R.FPDFPage_SetCropBox(raw, *box)

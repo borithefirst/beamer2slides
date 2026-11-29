@@ -42,10 +42,20 @@ their form); `Char.obj`, drawings' and images' `object`, `set_active`, `embedded
 or give ids. No handle, pointer or library object crosses the boundary. That is what lets a
 backend live in another process, container or machine.
 
-Coordinates are PDF points from the top left corner of the crop box, y down, and the page's
-/Rotate is never applied - not to geometry, and not to `render` either, which PDFium would turn
-(`api.render_matrix` hands it the matrix that undoes the turn; before it, a /Rotate 90 page came
-out turned in a bitmap of the unturned size, so crops missed their elements). The methods:
+Coordinates are PDF points from the top left corner of the page **as a viewer shows it**, y
+down: the crop box turned by its /Rotate (`api.PageSpace`; quarter turns folded as PDFium folds
+them, `api.quarter_turns`), its width and height swapped on a quarter turn. Every answer is in
+that space - object matrices (so drawings, images, clips and object bounds), chars (origin, box,
+`ink`, `dir`: an upright word of a page stored turned reads `dir` (1, 0)), links - and `render`
+draws it: PDFium's display matrix already turns the page, so `api.render_matrix` is only the
+zoom and the pixel offset. What goes back into a file is turned back (`PageSpace.user_box`:
+`save`'s boxes), and an image's `rendered` pixels, which PDFium draws in user space, are turned
+as the page shows them (`PageSpace.shown`). Each turn is written out on its own, so an unturned
+page answers the very numbers it did before /Rotate counted. Until 2026-11 /Rotate was never
+applied: a landscape slide stored as a portrait page and turned back by /Rotate 90 (pdflscape,
+`qpdf --rotate`, pdftk, a viewer's "rotate pages") converted as a portrait deck of -90 degree
+lines, its lists lost and a block's words a reversed picture (`tests/test_page_rotation.py`).
+The methods:
 
 - document: `len`, `[i]`, iteration, `metadata`, `label(i)`, `named_dests()`, `save(pages, boxes)
   -> bytes` (a new file with some pages, some cut to an area: `notes.py` writes slides.pdf with it),

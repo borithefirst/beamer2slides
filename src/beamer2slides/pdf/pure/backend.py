@@ -25,7 +25,7 @@ from ..api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_
                    glyph_texts, join_surrogates, joins, mul, pixel_bounds, render_matrix, stretch_across, trace,
                    transform_box)
 from ..api import Drawing, ImageInfo, Matrix, Metadata, Point, Rgb, Segment, add_stroke, draws_stroke, dropped_stroke
-from ..api import fill_drawing, image_digest, line_cap
+from ..api import PageSpace, fill_drawing, image_digest, line_cap, quarter_turns
 from .content import FontCache, Parser, PObj
 from .fonts import Font
 from .render import render_page
@@ -125,13 +125,12 @@ class Page:
         self.box = box
         # CPDF_Page::GetPageRotation: C integer division and remainder
         turn = r(self.dict.get("Rotate"))
-        quarters = math.trunc(turn / 90) if isinstance(turn, (int, float)) and math.isfinite(turn) else 0
-        rot = int(math.fmod(quarters, 4))
-        self.rotation = rot + 4 if rot < 0 else rot
+        self.rotation = quarter_turns(turn) if isinstance(turn, (int, float)) else 0
         left, bottom, right, top = box
-        self.left, self.top = left, top
-        self.width, self.height = right - left, top - bottom
-        self.to_page = (1.0, 0.0, 0.0, -1.0, -left, top)
+        # PDF user space (y up) -> page space (y down, the crop box as /Rotate shows it)
+        self.space = PageSpace(left=left, bottom=bottom, right=right, top=top, turn=self.rotation)
+        self.width, self.height = self.space.width, self.space.height
+        self.to_page = self.space.to_page
         self._pobjs: list[PObj] | None = None
         self._objects: list[PageObject] | None = None
         self._ids: dict[int, int] = {}           # id(PObj) -> object id, once objects() ran
@@ -148,7 +147,7 @@ class Page:
         return 0.0, 0.0, self.width, self.height
 
     def point(self, x: float, y: float) -> tuple[float, float]:
-        return x - self.left, self.top - y
+        return self.space.point(x, y)
 
     # ------------------------------------------------------------------ objects
 
@@ -270,18 +269,18 @@ class Page:
                 text = chr(0xFFFD)
             m = ci.matrix
             size = ci.font_size * math.sqrt(abs(m[0] * m[3] - m[1] * m[2]))
-            norm = math.hypot(m[0], m[1]) or 1.0
-            ux, uy = m[0] / norm, -m[1] / norm
+            ux, uy = self.space.direction(m[0], m[1])
             ox, oy = self.point(*ci.origin)
             ll, lb, lr, lt = ci.loose
             gl, gb, gr, gt = ci.box  # (FPDFText_GetCharBox)
-            ink = (*self.point(gl, gt), *self.point(gr, gb))
-            advance = loose_advance = abs((lr - ll) * ux) + abs((lt - lb) * uy)
+            ink = self.space.box(gl, gb, gr, gt)
+            advance = loose_advance = (abs((lr - ll) * ux) + abs((lt - lb) * uy) if self.space.turn % 2 == 0
+                                       else abs((lt - lb) * ux) + abs((lr - ll) * uy))
             exact = True
             # (FPDFFont_GetGlyphWidth looks a Unicode value up: a character without one keeps its box,
             # as does a joined letter, which that width does not measure: api.joins)
-            if ux > 0.999 and ci.type != NOT_UNICODE and not joins(u) and ci.box[2] >= lr - 0.01 \
-                    and font is not None:
+            if ux > 0.999 and ci.type != NOT_UNICODE and not joins(u) \
+                    and self.space.ends_together(ci.box, ci.loose) and font is not None:
                 width = font.glyph_width(u, size)
                 if width > 0:
                     advance, exact = width * stretch_across(m[0], m[1], m[2], m[3]), False
@@ -572,7 +571,7 @@ class Page:
             match = (ma, 0.0, 0.0, md, float32(-float32(l * ma)), float32(-float32(bt * md)))
             status.process_clip(o.clip_paths, R.concat(match, flip), o.clip_texts)
         draw(status, o, m)
-        return dev.bgra[..., [2, 1, 0, 3]].copy()
+        return self.space.shown(dev.bgra[..., [2, 1, 0, 3]].copy())  # (drawn in user space: pdfium_backend)
 
     # ------------------------------------------------------------------ links
 
@@ -596,7 +595,7 @@ class Page:
     def render(self, zoom: float, clip: Box | None, transparent: bool) -> Pixels:
         """FPDF_RenderPageBitmapWithMatrix as pdfium_backend calls it (render.py)."""
         ix0, iy0, w, h = pixel_bounds(zoom, clip if clip is not None else self.rect)
-        fs = render_matrix(zoom, ix0, iy0, self.rotation, self.width, self.height)
+        fs = render_matrix(zoom, ix0, iy0)
         from .render_transparency import Context
         pdf = self.doc.pdf
         group = pdf.resolve(self.dict.get("Group"))
@@ -668,11 +667,8 @@ class Document:
 
     def save(self, *, pages: Sequence[int] | None, boxes: Mapping[int, Box] | None) -> bytes:
         keep = list(range(len(self))) if pages is None else sorted(set(pages))
-        user: dict[int, Box] = {}
-        for index, (x0, y0, x1, y1) in (boxes or {}).items():
-            page = self[index]
-            user[index] = (page.left + x0, page.top - y1, page.left + x1, page.top - y0)
-        return write_file(self.pdf, keep, user)
+        user = {index: self[index].space.user_box(area) for index, area in (boxes or {}).items()}
+        return write_file(self.pdf, keep, user)  # (each page keeps its /Rotate)
 
     def close(self) -> None:
         # FPDF_CloseDocument destroys CPDF_DocPageData, and with it the document's fonts and the

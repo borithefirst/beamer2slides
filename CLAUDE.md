@@ -56,7 +56,9 @@ decorations) is a picture, or baked into a per-slide background picture.
   by id. `api.py` is the contract, `pdfium_backend.py` the reference, `sandbox.py` runs any backend
   in a worker process, `pdf/pure/` is a from-scratch Python port of the PDFium parts we use,
   byte-identical on every test page (docs/pdf-from-scratch.md). Pick with `pdf.set_backend` or
-  `$B2S_PDF_BACKEND`. The contract is typed (api's `Metadata`/`Link`/`ImageInfo`, `DrawingKind`;
+  `$B2S_PDF_BACKEND`. Page space is the page as a viewer shows it, /Rotate turning it
+  (`api.PageSpace`, every backend, render too: a pdflscape slide stored portrait reads landscape;
+  `save`'s boxes go back by `user_box`). The contract is typed (api's `Metadata`/`Link`/`ImageInfo`, `DrawingKind`;
   sandbox ops Literals, `wire.Reader`/`Writer` parse at the boundary, a malformed answer is a
   `PdfError`); pure's content parser starts every graphics state from `content.initial_state()`
   (`State` has no defaults), a different one being its `dataclasses.replace`. The render
