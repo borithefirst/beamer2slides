@@ -1022,6 +1022,11 @@ class ParagraphsMixin(LinesMixin):
             # (or the item of a label too wide for the list's label column, which starts left of
             # the column, beside the list's tabbed items: `over_wide_label`)
             tabbed = tabbed or any(over_wide_label(par.first, p.first) or over_wide_label(p.first, par.first) for p in box)
+            # (or the text of the item just above, starting under its words after its tab: a wrap
+            # nothing beside a \column{0.6\textwidth} said was one, 'descent' under 'SGD<TAB>
+            # stochastic gradient', is that item's line, no box of its own; hunt academic-6)
+            tabbed = tabbed or not par.bullet and par.first.tab is None and last.first.tab is not None \
+                and abs(par.x0 - last.first.tab.rect.x0) <= 1.5
             if not tabbed and not flush and not (box_rect.x0 - 1.5 <= x <= max(p.x0 for p in box) + 2 * par.size):
                 return False
             if not (par.rect.x0 < box_rect.x1 and box_rect.x0 < par.rect.x1):

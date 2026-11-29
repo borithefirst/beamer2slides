@@ -37,6 +37,7 @@ GUTTER_WIDE_EM = 0.8
 GUTTER_KERN_EM = 0.1
 GUTTER_SHRUNK_EM = 0.2
 LABEL_REACH_EM = 2.0  # the words before a gap's left word are its line's within this (build_lines' join)
+LABEL_COLUMN_WORDS = 3  # a label in a column of its own (`join_label_column`): an acronym, a short term
 # A trailing comment's opening, the words right of an aligned code column's spaces
 COMMENT_RE = re.compile(r"(#|//|--|%|;|/\*|\(\*|<!--)")
 DELIMITERS = set("|‖∣∥()[]{}⟨⟩⌊⌋⌈⌉")
@@ -357,7 +358,131 @@ class LinesMixin(GraphicsMixin):
         for i, s in enumerate(spans):
             groups.setdefault(find(i), []).append(s)
         lines = sorted((new_line(g) for g in groups.values()), key=lambda l: (l.baseline, l.rect.x0))
-        return self.join_line_labels(lines)
+        return self.join_line_labels(self.join_label_column(lines))
+
+    def join_label_column(self, lines: list[Line]) -> list[Line]:
+        """Items whose labels stand in a column wider than any of them (the acronym package's
+        list, a description with a wide \\labelwidth): each label a line of its own, more than
+        the 2 em build_lines joins at before its text (\\acro{SGD}'s 3.6 em, SVRG's 2.9 em), in a
+        look its text lacks (bold structure colour on black). Two or more such labels starting
+        (or ending) together, their texts starting together, each item a line pitch or its own
+        wrapped lines (starting under its text) from the next, are a list: each label and its
+        text one line, the text after a tab. Read as lines apart, the labels were one text box
+        and the descriptions another, or three rows of a plain table whose wrapped 'gradient'
+        stayed a text box of its own (hunt academic-6). A tabular is no such column: its first
+        column ends 2\\tabcolsep after its widest cell, so one row of it is a line already - and
+        a row of label and text set as one line in the stack keeps every row apart."""
+        def look(s: Span) -> tuple[str, str]:
+            return s.color, s.font
+
+        def plain(l: Line) -> bool:
+            return l.tab is None and all(s.horizontal for s in l.spans) and not is_mono(l.spans) \
+                and l.spans[0].text.strip() not in BULLET_GLYPHS
+
+        def label_like(l: Line) -> bool:
+            return plain(l) and len(l.spans) <= LABEL_COLUMN_WORDS and len({look(s) for s in l.spans}) == 1 \
+                and any(ch.isalnum() for s in l.spans for ch in s.text) and not LINE_LABEL_RE.match(l.text.strip())
+
+        # (read once: a diagram's page has hundreds of lines, and every question below scans a
+        # few em of baselines, not the page)
+        order = sorted(lines, key=lambda l: l.baseline)
+        bases = [l.baseline for l in order]
+        baseline = {id(l): b for l, b in zip(order, bases)}
+        size = {id(l): l.size for l in order}
+        rect = {id(l): l.rect for l in order}
+
+        def near(lo: float, hi: float) -> list[Line]:
+            """The lines whose baselines lie in [lo, hi], top down."""
+            return order[bisect_left(bases, lo):bisect_right(bases, hi)]
+
+        def base(l: Line) -> float:
+            return baseline[id(l)]
+
+        def leading(l: Line) -> Span:
+            return min(l.spans, key=lambda s: s.rect.x0)
+
+        def text_of(label: Line) -> Line | None:
+            """The words `label` hangs: the next on its row, a word first. A label starts its
+            row: the middle column of a booktabs table, 'Ann' 2.1 em before '[icon] done', has
+            'Parser' before it (codereview3 t4), whose next words are 'Ann', not 'done'."""
+            em, r = size[id(label)], rect[id(label)]
+            row = [l for l in near(base(label) - 0.2 * em, base(label) + 0.2 * em)
+                   if l is not label and abs(size[id(l)] - em) <= 0.5]
+            if any(0 <= r.x0 - rect[id(l)].x1 <= 8 * em for l in row):
+                return None
+            right = [l for l in row if 0 <= rect[id(l)].x0 - r.x1 <= 8 * em]
+            if not right:
+                return None
+            text = min(right, key=lambda l: rect[id(l)].x0)  # (the next words on the row, not a later cell's)
+            ok = rect[id(text)].x0 - r.x1 > 2.0 * em and plain(text) and any(ch.isalnum() for ch in leading(text).text) \
+                and look(leading(text)) != look(label.spans[0]) and self.panel_of(rect[id(text)]) == self.panel_of(r) \
+                and self.artwork_of(rect[id(text)]) == self.artwork_of(r)
+            return text if ok else None
+
+        pairs = [(label, text) for label in order if label_like(label) and (text := text_of(label)) is not None]
+        if len(pairs) < 2:
+            return lines
+
+        def same_column(a: tuple[Line, Line], b: tuple[Line, Line]) -> bool:
+            (la, ta), (lb, tb) = a, b
+            return look(la.spans[0]) == look(lb.spans[0]) and abs(rect[id(ta)].x0 - rect[id(tb)].x0) <= 0.6 \
+                and (abs(rect[id(la)].x0 - rect[id(lb)].x0) <= 0.6 or abs(rect[id(la)].x1 - rect[id(lb)].x1) <= 0.6)
+
+        def wrapped_under(label: Line, text: Line) -> list[Line]:
+            """The lines `text` wraps onto: each a line pitch under the last, starting under it."""
+            out: list[Line] = []
+            last, em, r = base(text), size[id(text)], rect[id(text)]
+            for l in near(last, float("inf")):
+                b = base(l)
+                if b <= last or l is text or l is label:
+                    continue
+                if b - last > 2.5 * em:
+                    break
+                lr = rect[id(l)]
+                if lr.x1 <= rect[id(label)].x0 or lr.x0 >= r.x1 + 2 * em:
+                    continue  # (another column's line)
+                if abs(l.x0 - r.x0) > 1.5 or abs(size[id(l)] - em) > 0.5:
+                    break
+                out.append(l)
+                last = b
+            return out
+
+        taken: set[int] = set()
+        for first in pairs:
+            if id(first[0]) in taken:
+                continue
+            stack = [first]
+            while True:
+                label, text = stack[-1]
+                em = size[id(text)]
+                # (below the label too: a text set a little above its label is no next item)
+                bottom = max(base(label), base((wrapped_under(label, text) or [text])[-1]))
+                nxt = [p for p in pairs if id(p[0]) not in taken and same_column(first, p)
+                       and 0 < base(p[0]) - bottom <= 2.5 * em]
+                if not nxt:
+                    break
+                p = min(nxt, key=lambda p: base(p[0]))
+                if any(bottom < base(l) < base(p[0]) and rect[id(l)].x1 > rect[id(label)].x0
+                       and rect[id(l)].x0 < rect[id(text)].x1 for l in near(bottom, base(p[0]))):
+                    break  # (a line between them that is neither: no list's)
+                stack.append(p)
+            if len(stack) < 2:
+                continue
+            mine = {id(l) for pair in stack for l in pair}
+            x0, x_text = rect[id(first[0])].x0, rect[id(first[1])].x0
+            end_label, end = stack[-1]
+            top = base(first[0]) - 2.5 * size[id(first[0])]
+            low = base((wrapped_under(end_label, end) or [end])[-1]) + 2.5 * size[id(end)]
+            if any(id(l) not in mine and id(l) not in taken and abs(rect[id(l)].x0 - x0) <= 0.6
+                   and any(abs(s.rect.x0 - x_text) <= 0.6 for s in l.spans) for l in near(top, low)):
+                continue  # a label and its text one line: a tabular's widest row
+            for label, text in stack:
+                label.spans = sorted(label.spans + text.spans, key=lambda s: s.rect.x0)
+                label.tab = min(text.spans, key=lambda s: s.rect.x0)
+                taken.add(id(label))
+                taken.add(id(text))
+        joined = {id(t) for l, t in pairs if id(l) in taken}
+        return [l for l in lines if id(l) not in joined]
 
     @staticmethod
     def comment_column(a: Span, b: Span) -> bool:
