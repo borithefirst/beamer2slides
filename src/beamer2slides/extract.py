@@ -16,7 +16,7 @@ from . import bidi, type3
 from .cjk_glue import CJK_GLUE, boundary, chinese_or_japanese, in_glue
 from .fonts import font_info
 from .pdf import NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Char, Document, Page, PdfDocument, PdfError, char_box
-from .pdf.api import Drawing, Link, fill_drawing, font_metrics, stretch_across
+from .pdf.api import Drawing, Link, clip_cuts, clipped_box, fill_drawing, font_metrics, stretch_across
 from .raw_types import (
     DrawingType, PathItem, RawColor, RawDoc, RawDrawing, RawImage, RawLink, RawMark, RawPage, RawSpan,
 )
@@ -1011,9 +1011,7 @@ class Visibility:
         self._opaque: dict[int, bool] = {}
 
     def _cut(self, obj: int, rect: Box) -> bool:
-        clip = self.clips.get(obj)
-        return clip is not None and not (clip[0] <= rect[0] + 0.5 and clip[1] <= rect[1] + 0.5
-                                         and clip[2] >= rect[2] - 0.5 and clip[3] >= rect[3] - 0.5)
+        return clip_cuts(rect, self.clips.get(obj))
 
     def _image_opaque(self, obj: int) -> bool:
         """An image paints over what is under it when nothing in it is see-through and no clip
@@ -1566,18 +1564,33 @@ def _image(image_id: str, bbox: Iterable[float], px: list[float], marks: Marks |
     return image
 
 
-def _drawing(drawing_id: str, d: Drawing, shown: DrawingType, marks: Marks | None) -> RawDrawing:
+def _drawing(drawing_id: str, d: Drawing, shown: DrawingType, marks: Marks | None,
+             clip: Box | None) -> RawDrawing | None:
+    """A drawing as raw.json writes it, its box what its clip (`PageObject.clip`) lets show; None
+    when the clip lets nothing of it show. A TikZ `\\clip`'s fill and the page of a PDF figure
+    included with trim and clip reach past what shows: read at their paths' boxes, the fill of
+    a 3 x 2 cm clip beside an itemize was a panel 0.25 W wide past the page's left edge
+    ([-32.7, 46.8, 194.1, 188.5] for [24, 117, 109, 175] shown), over the list's bullets. A cut
+    drawing says so (`clipped`): its path's points still lie where the path goes."""
+    rect, cut = d["rect"], False
+    if clip is not None and clip_cuts(rect, clip):
+        within = clipped_box(rect, clip)
+        if within is None:
+            return None
+        rect, cut = within, True
     width = d.get("width")
     out: RawDrawing = {
         "id": drawing_id, "type": shown, "items": "".join(item[0] for item in d["items"]),
-        "bbox": _r(d["rect"], 2), "fill": _hex(d.get("fill")), "stroke": _hex(d.get("color")),
+        "bbox": _r(rect, 2), "fill": _hex(d.get("fill")), "stroke": _hex(d.get("color")),
         "width": round(width, 2) if width else None,
         "fill_opacity": round(_opacity(d.get("fill_opacity")), 3),
         "stroke_opacity": round(_opacity(d.get("stroke_opacity")), 3),
         "soft_mask": bool(d.get("soft_mask")),  # a soft mask or a blend mode (multiply)
-        "corners": _rounded_corners(d),
+        "corners": {} if cut else _rounded_corners(d),  # (the bbox's corners are the clip's)
         "path": _path(d),
     }
+    if cut:
+        out["clipped"] = True
     dash = d.get("dash", ())
     if "s" in shown and any(v > 0 for v in dash):
         out["dash"] = [round(v, 2) for v in dash]
@@ -1612,13 +1625,25 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
     chars, decoded = read
     marks = page_marks(page)
 
+    def shown_box(s: PageSpan) -> Box:
+        """The span's box, cut to what the clip of its glyphs lets show: a glyph of a PDF figure
+        included with trim and clip reaches past it by its font's loose box (example-image-a's
+        98 pt 'A', [54.6, 46.1, 115.8, 189.5] for the figure's [24, 76.1, 146.5, 174.1]), and the
+        figure grown to it ran over the caption under it as an overlay. (The glyphs that show
+        are the ones read: `Visibility.hidden`.)"""
+        clips = {visibility.clips.get(ch.obj) for ch in s.chars if not ch.synthetic}
+        clip = clips.pop() if len(clips) == 1 else None
+        if clip is not None and clip_cuts(s.bbox, clip):
+            return clipped_box(s.bbox, clip) or s.bbox
+        return s.bbox
+
     def span_json(s: PageSpan, sid: str) -> RawSpan:
         span: RawSpan = {
             # Ligature code points (xelatex/lualatex text layers) as plain letters, so the
             # text stays searchable and spell-checkable in Slides.
             "id": sid, "text": readable(s.text, s.font), "font": s.font,
             "size": round(s.size, 3), "color": f"#{s.color:06x}", "alpha": s.alpha,
-            "origin": _r(s.origin, 2), "bbox": _r(s.bbox, 2), "dir": _r(s.dir, 3),
+            "origin": _r(s.origin, 2), "bbox": _r(shown_box(s), 2), "dir": _r(s.dir, 3),
             # (a TeX bitmap font's small caps are a font of their own: ECCC1095)
             "smallcaps": s.chars[0].font_id not in decoded and _small_caps(page, list(s.chars)),
         }
@@ -1639,10 +1664,11 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
                for i, b in enumerate(_shadow_pieces(page_drawings))]
 
     # ids are indices into page.drawings() (render.crop_overlay finds the objects by them), so a
-    # drawing that does not show leaves a gap
-    drawings = [_drawing(f"p{n}d{i}", ruled, ruled["type"], marks.get(d["object"]))
-                for i, d in enumerate(page_drawings) if (shown := _visible(d)) is not None
-                for ruled in [_rule_box(shown[0])]]
+    # drawing that does not show, or that its clip leaves nothing of, leaves a gap
+    drawings = [raw for i, d in enumerate(page_drawings) if (shown := _visible(d)) is not None
+                for ruled in [_rule_box(shown[0])]
+                if (raw := _drawing(f"p{n}d{i}", ruled, ruled["type"], marks.get(d["object"]),
+                                    visibility.clips.get(d["object"]))) is not None]
 
     links = [_link(link) for link in page.links()]
 

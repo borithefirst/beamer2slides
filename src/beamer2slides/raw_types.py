@@ -98,6 +98,10 @@ class _RawDrawingKeys(TypedDict):
 
 class RawDrawing(_RawDrawingKeys, total=False):
     marks: list[RawMark]
+    clipped: bool
+    """True when its clip cuts it: `bbox` is what the clip's box lets show, and the path's points
+    reach past it. Absent when nothing cuts it, and in a raw.json older than it (whose `bbox` is
+    the path's)."""
     dash: list[float]
     """A dashed stroke's on and off lengths, page pt (the PDF's dash array as drawn); absent for a
     solid one, and in a raw.json older than it."""
@@ -307,7 +311,9 @@ def parse_drawing(v: Json, where: str) -> RawDrawing:
         "corners": _corners(o["corners"], f"{where}.corners"),
         "path": None if path is None else _list(path, f"{where}.path", _path_item),
     }
-    if "dash" in o:  # (before the marks, as extract writes them)
+    if "clipped" in o:  # (before the dash and the marks, as extract writes them)
+        drawing["clipped"] = _bool(o["clipped"], f"{where}.clipped")
+    if "dash" in o:
         drawing["dash"] = _numbers(o["dash"], f"{where}.dash")
     if "marks" in o:
         drawing["marks"] = _list(o["marks"], f"{where}.marks", parse_mark)

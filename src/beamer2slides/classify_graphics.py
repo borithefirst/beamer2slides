@@ -815,7 +815,9 @@ class GraphicsMixin(TablesMixin):
             if r.w * r.h >= 0.95 * self.W * self.H:
                 continue  # page background
             fill_only = d["type"] == "f" and set(d["items"]) <= set("relcq")
-            panel = fill_only and r.w >= 0.25 * self.W and r.h >= 3
+            # (a fill its clip cuts is no panel: what shows of it is known by the clip's box only,
+            # and its path's points lie past it: `extract._drawing`)
+            panel = fill_only and r.w >= 0.25 * self.W and r.h >= 3 and not d.get("clipped", False)
             if self.is_decoration(r) and not (panel and box_outline(d, r)) and d["id"] not in table_rules \
                     and not arrow_shaft(d, drawings) and not box_edge(r, uprights):
                 self.decorations.append(r)

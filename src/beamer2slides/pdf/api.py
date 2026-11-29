@@ -535,6 +535,28 @@ def transform_box(box: Box, m: Matrix) -> Box:
     return min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)
 
 
+# How far a box may reach past its clip and count as whole: clip boxes are float32 points, and a
+# clip drawn around a box (pgf's bounding box, a form's /BBox) meets it within a rounding.
+CLIP_SLACK = 0.5  # pt
+
+
+def clip_cuts(box: Box, clip: Box | None) -> bool:
+    """Whether `clip` (`PageObject.clip`) cuts `box` (the object's, page space): some of the box
+    lies outside it by more than CLIP_SLACK."""
+    return clip is not None and not (clip[0] <= box[0] + CLIP_SLACK and clip[1] <= box[1] + CLIP_SLACK
+                                     and clip[2] >= box[2] - CLIP_SLACK and clip[3] >= box[3] - CLIP_SLACK)
+
+
+def clipped_box(box: Box, clip: Box) -> Box | None:
+    """What of `box` the clip's box lets show; None when nothing does: an empty clip, or one beside
+    the box. (A clip path is known by its box only: what shows may be less. A line along an axis has
+    a box of no width, which shows.)"""
+    if clip[2] <= clip[0] or clip[3] <= clip[1]:
+        return None
+    x0, y0, x1, y1 = max(box[0], clip[0]), max(box[1], clip[1]), min(box[2], clip[2]), min(box[3], clip[3])
+    return (x0, y0, x1, y1) if x1 >= x0 and y1 >= y0 else None
+
+
 # What `_commands` makes of a path's segments, told apart by their first element.
 _Move = tuple[Literal["m"], Point]
 _LineTo = tuple[Literal["l"], Point]

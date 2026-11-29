@@ -25,6 +25,7 @@ Refusal = Literal[
     "other_text",           # text inside that is none of its labels
     "unreadable_path",      # a drawing whose path extract could not read
     "see_through",          # opacity or a soft mask (a shadow)
+    "clipped",              # a drawing its clip cuts: its path reaches past what shows (extract._drawing)
     "curve",                # a stroked line with Bezier segments (bend, in/out, loops, braces)
     "unknown_shape",        # a closed path that is no node shape we know
     "rotated_node",         # a turned node whose words stand level (shape border rotate) or a turned card
@@ -41,7 +42,7 @@ Refusal = Literal[
 ]
 """Why a figure cluster did not become a native diagram (`DiagramRefusal`)."""
 REFUSALS: tuple[Refusal, ...] = (
-    "too_large", "over_text", "image_inside", "other_text", "unreadable_path", "see_through", "curve",
+    "too_large", "over_text", "image_inside", "other_text", "unreadable_path", "see_through", "clipped", "curve",
     "unknown_shape", "rotated_node", "no_nodes", "nodes_cross", "loose_arrow_tip", "math_label", "icon_label",
     "rotated_label", "too_many_rectangles", "splits_cells", "at_words")
 """Every `Refusal`, to read one back from JSON (`tests/test_diagram_score.py` holds them equal)."""

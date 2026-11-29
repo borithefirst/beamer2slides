@@ -182,7 +182,8 @@ def on_rim(rect: Rect, end: Sequence[float], other: Sequence[float]) -> bool:
 
 
 def path_points(d: RawDrawing) -> list[Sequence[float]]:
-    """A drawing's line ends, corners and curve ends: where it may meet words."""
+    """A drawing's line ends, corners and curve ends: where it may meet words. Of a drawing its
+    clip cuts, only those that show (`clipped`): the others lie where nothing of it is drawn."""
     out: list[Sequence[float]] = []
     for op, pts in d.get("path") or []:
         if op == "re":
@@ -190,6 +191,9 @@ def path_points(d: RawDrawing) -> list[Sequence[float]]:
             out += [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
         else:
             out += [pts[0], pts[-1]] if op == "c" else pts
+    if d.get("clipped", False):
+        shown = Rect.of(d["bbox"]).expand(0.5)
+        return [p for p in out if shown.contains(p[0], p[1])]
     return out
 
 
@@ -822,7 +826,7 @@ class FiguresMixin(ParagraphsMixin):
             axis_aligned = d["items"] == "re" or (set(d["items"]) == {"l"} and points and all(
                 min(abs(x - r.x0), abs(x - r.x1)) < 0.05 and min(abs(y - r.y0), abs(y - r.y1)) < 0.05 for x, y in points))
             if not box.contains_rect(r, tol=0.5) or d["type"] != "f" or not axis_aligned or not d["fill"] \
-                    or d.get("fill_opacity", 1.0) < 0.99:
+                    or d.get("fill_opacity", 1.0) < 0.99 or d.get("clipped", False):
                 return []
             out.append({"id": f"p{self.raw['index']}r{index + len(out)}", "kind": "shape", "role": "rule",
                         "bbox": r.as_list(), "fill": d["fill"], "shape": "RECTANGLE", "flip": False,
@@ -969,6 +973,10 @@ class FiguresMixin(ParagraphsMixin):
                 # A see-through node or line (opacity=0.3 on the steps still to come, a
                 # multiplied fill): native shapes came out opaque, the dimmed step drawn in full.
                 return refused("see_through", d["id"])
+            if d.get("clipped", False):
+                # (a \clip's fill: a node of its path's box reached past what shows, the line drawn
+                # to its points ended outside the picture)
+                return refused("clipped", d["id"])
             ops = "".join(op for op, _ in path)
             placed = head_on(k, path, r, lines, drawn)
             if max(r.w, r.h) > TIP_SIZE and placed is not None:

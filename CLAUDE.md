@@ -169,6 +169,10 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   a limit line nearer another line's big operator is that one's (`limit_gap`).
   Text the PDF hides (off the page, outside its clip, under a later opaque fill or image, alpha 0:
   5 of 9 samples) is dropped at extract (`extract.Visibility`, `PageObject.clip`, raw `hidden_text`).
+  A drawing's and a span's box is what its clip's box lets show, a drawing it leaves nothing of
+  dropped (`extract._drawing`, `api.clip_cuts`); a cut drawing is raw `clipped` (its path still
+  where it goes): no panel, plain rectangle or diagram node (refusal `clipped`), its points
+  outside meet no words (`path_points`): a \clip's fill was a panel past the page over a list.
   Side-by-side text is split only with evidence (`gutter`: `GUTTER_PROSE_EM` plus an edge aligned
   on another line; `column_edge`; asked from `GUTTER_ASK_EM` between prose words, abutting
   [onlytextwidth] columns, and under a shrunk word space, `GUTTER_KERN_EM`-`GUTTER_SHRUNK_EM`,
