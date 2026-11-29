@@ -304,9 +304,32 @@ def test_a_picture_relinked_in_slides_is_an_edit() -> None:
         assert found["counts"] == {"shape_style": 1}
         assert jat(found, "slides", 0, "edits") == [{"element": "image/figure/0", "field": "shape_style",
                                                      "objects": ["b2s_s000_f0"]}]
-    # (a base recorded before pictures carried links reads an unlinked picture as it did)
-    read = jobj(snapshot.read_presentation(as_presentation(presentation())), "slides", 0, "objects", "b2s_s000_f0")
-    assert read["shape_style"] == {"outline": None}
+    # an unlinked picture reads as one ("link": None), so a link the person gave it is an edit too
+    plain = presentation()
+    read = jobj(snapshot.read_presentation(as_presentation(plain)), "slides", 0, "objects", "b2s_s000_f0")
+    assert read["shape_style"] == {"outline": None, "link": None}
+    found = surveyed(base_of(plain), pres, True, None)
+    assert found["counts"] == {"shape_style": 1}
+
+
+def test_a_base_recorded_before_picture_links_sees_no_relink() -> None:
+    # A base recorded before pictures' links were read (79ed43a: every adopt base, convert bases
+    # with 9fb05c4's links) has no "link" in a picture's style, linked or not. Hashed with the live
+    # link, a linked picture read as relinked by the person: the guard refused every rebuild, and
+    # sync kept the deck's picture with a conflict whenever the source changed it. It is compared
+    # without the live link: a link change it cannot see (as before 79ed43a), but none invented.
+    pres = presentation()
+    jobj(find(pres, "b2s_s000_f0"), "image")["imageProperties"] = {"link": {"url": "https://example.org"}}
+    old = made_bases.before_picture_links(base_of(pres))
+    assert jobj(old, "slides", 0, "elements", 2, "readback", "b2s_s000_f0", "shape_style") == {"outline": None}
+    assert surveyed(old, pres, True, None)["edited"] is False
+    assert surveyed(made_bases.before_picture_links(base_of(presentation())), presentation(), True,
+                    None)["edited"] is False  # (an unlinked picture, read "link": None now)
+    outlined = copy.deepcopy(pres)
+    outlined["revisionId"] = "rev2"
+    jobj(find(outlined, "b2s_s000_f0"), "image", "imageProperties")["outline"] = {
+        "outlineFill": {"solidFill": {"color": {"rgbColor": {"red": 1}}}}, "weight": pt(2)}
+    assert surveyed(old, outlined, True, None)["counts"] == {"shape_style": 1}  # (the rest it still sees)
 
 
 def test_added_object_deleted_object_notes_and_background() -> None:

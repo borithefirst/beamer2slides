@@ -1752,6 +1752,35 @@ def test_a_picture_relinked_in_the_deck_is_kept_and_said():
     assert [c["field"] for c in jobjs(mplan, "report", "conflicts")] == ["shape_style"]
 
 
+def test_a_linked_picture_of_a_base_recorded_before_links_takes_the_source_change():
+    # A base recorded before pictures' links were read (79ed43a) has no "link" in a picture's
+    # style: hashed with the live link, the untouched linked picture read as relinked by the
+    # person, and the source's resize was refused with a shape_style conflict. Compared without
+    # the live link (`snapshot.style_hash_against`), it is no edit and takes the resize.
+    base = three_slides()
+    pic: JsonObject = {"id": "p1f0", "kind": "image", "role": "figure", "bbox": [200, 60, 300, 160], "file": None,
+                       "link": "https://example.org"}
+    el = entry("image/figure/0", pic, "b2s_s001_f2")
+    old_style: JsonObject = {"outline": None}
+    jobj(el, "readback")["b2s_s001_f2"] = {**image_readback([400, 120, 600, 320], "aaa"), "shape_style": old_style,
+                                           "shape_style_hash": snapshot.style_hash(old_style)}
+    jarr(base, "slides", 1, "elements").append(el)
+    ours, theirs = triple(base)
+    jarr(ours, "slides", 1, "elements")[2] = ours_entry("image/figure/0", {**pic, "bbox": [200, 60, 320, 160]})
+    linked: JsonObject = {"outline": None, "link": "https://example.org"}
+    live_pic = jobj(theirs, "slides", 1, "objects", "b2s_s001_f2")
+    live_pic["shape_style"], live_pic["shape_style_hash"] = linked, snapshot.style_hash(linked)
+    assert object_changes(jobj(el, "readback", "b2s_s001_f2"), live_pic) == set()
+    mplan = merge.plan_merge(base, ours, theirs)
+    assert unit(mplan, "results", "image/figure/0")["action"] != "keep"
+    assert jobjs(mplan, "report", "conflicts") == []
+    # (a base that read the link sees the person's: an unlinked picture's is "link": None)
+    unlinked: JsonObject = {"outline": None, "link": None}
+    new_base = {**jobj(el, "readback", "b2s_s001_f2"), "shape_style": unlinked,
+                "shape_style_hash": snapshot.style_hash(unlinked)}
+    assert object_changes(new_base, live_pic) == {"shape_style"}
+
+
 # ---------------------------------------------------------------- slides
 
 def test_slide_added_deleted_and_reordered():

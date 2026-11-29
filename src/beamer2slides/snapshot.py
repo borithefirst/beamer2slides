@@ -221,17 +221,33 @@ def shape_style(e: PageElement) -> JsonObject:
                 "dash": props.get("dashStyle"), "arrows": [props.get("startArrow"), props.get("endArrow")]}
     if image is not None:
         props = part(image.get("imageProperties"), "image.imageProperties")
-        out: JsonObject = {"outline": _outline(part(props.get("outline"), "imageProperties.outline"))}
         # A picture's link (emit's `updateImageProperties`, ir `link`), read as a run's is: a person
         # who relinked a button or a linked figure edited it, and a sync rewriting the picture put
-        # the source's link back without a word. (Only a picture with a link has the key, so a base
-        # recorded before pictures carried links reads its unlinked pictures as unchanged.)
+        # the source's link back without a word. Every picture has the key, None when unlinked, so
+        # a link the person gave an unlinked picture is an edit too; a base recorded before links
+        # were read has none, and `style_hash_against` leaves the live link out for it.
         link = part(props.get("link"), "imageProperties.link")
-        if link:
-            out["link"] = link.get("url") or link.get("pageObjectId") or link.get("relativeLink") or \
-                str(link.get("slideIndex"))
-        return out
+        return {"outline": _outline(part(props.get("outline"), "imageProperties.outline")),
+                "link": (link.get("url") or link.get("pageObjectId") or link.get("relativeLink")
+                         or str(link.get("slideIndex"))) if link else None}
     return {}
+
+
+def style_hash(style: JsonObject) -> str:
+    """A read-back's `shape_style_hash`: its style as sorted JSON, hashed."""
+    return identity.sha1(json.dumps(style, sort_keys=True))[:12]
+
+
+def style_hash_against(base: ReadBack, live: ReadBack) -> str:
+    """The live object's `shape_style_hash` as the base's can be compared with it. A base recorded
+    before pictures' links were read (79ed43a; adopt bases of any release, convert bases since
+    9fb05c4's links) has no "link" in a picture's style, whatever the picture's link was: hashed
+    with it, every linked picture read as relinked by the person, the rebuild guard refused and
+    sync kept the deck's picture with a conflict whenever the source changed it. Such a base is
+    compared without the live link: a link change it cannot see, as before, but none invented."""
+    if "link" in base.shape_style or "link" not in live.shape_style:
+        return live.shape_style_hash
+    return style_hash({k: v for k, v in live.shape_style.items() if k != "link"})
 
 
 def image_hash(url: str | None) -> str | None:
@@ -634,7 +650,7 @@ def read_object(e: PageElement, parent: list[float], parent_group: ObjectId | No
         run_spans=tuple(spans),
         text_style_hash=identity.sha1(json.dumps([sorted(json.dumps(s, sort_keys=True) for s in runs),
                                                   sorted(json.dumps(s, sort_keys=True) for s in paras)]))[:12],
-        shape_style=style, shape_style_hash=identity.sha1(json.dumps(style, sort_keys=True))[:12],
+        shape_style=style, shape_style_hash=style_hash(style),
         image=None if image is None else ImageRead(
             content_hash=image_hash(as_optional_str(image.get("contentUrl"), "image.contentUrl")),
             source_url=as_optional_str(image.get("sourceUrl"), "image.sourceUrl"), signature=None, unchecked=False),

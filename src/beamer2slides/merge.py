@@ -503,7 +503,7 @@ def object_changes_of(b: ReadBack, t: ReadBack) -> set[Edit]:
         out.add("text")
     if b.text_style_hash != t.text_style_hash:
         out.add("text_style")
-    if b.shape_style_hash != t.shape_style_hash:
+    if b.shape_style_hash != snapshot.style_hash_against(b, t):
         out.add("shape_style")
     if not _same_image(b.image, t.image):
         out.add("image")

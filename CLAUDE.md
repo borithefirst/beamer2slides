@@ -304,7 +304,7 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   nothing (`render.crop_ground` `in_place`, `clear_in_place`): the footline shows through it.
   Links: a picture a link fills (each half the other), or one as wide holds (its line's height), carries it (ir `link`,
   `classify_model.picture_link`; emit's `updateImageProperties`, deck_ir's `TargetImage.link`; read back in its
-  `snapshot.shape_style`, so a relink is a deck edit), a
+  `snapshot.shape_style`, so a relink is a deck edit; a base with no link read compares none, `style_hash_against`), a
   hole and its run its glyphs' (`common_link`); a cluster whose pieces each lie in a link is one
   picture per link (`link_pieces`: stacked beamer buttons), and one under `PICTURE_MIN_PT` a link
   fills is no background; a diagram node whose words share a link has it on its shape and label.

@@ -11,13 +11,13 @@ A picture's file is never read: its element hashes its IR alone, as an image who
 does."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from beamer2slides import identity, snapshot
+from beamer2slides import identity, snapshot, sync_model
 from beamer2slides.google_types import Presentation
 from beamer2slides.json_types import JsonObject
-from beamer2slides.sync_model import Base, ElementKey, ObjectId, SlideKey, base_json
+from beamer2slides.sync_model import Base, ElementEntry, ElementKey, ObjectId, ReadBack, SlideKey, base_json
 
 NOWHERE = Path("made-bases-read-no-files")
 
@@ -69,3 +69,24 @@ def made_base(pres: Presentation, slides: Sequence[MadeSlide], pdf: str, generat
         page_size=(720, 405), deck_page_size=read.page_size, master_background=snapshot.master_key(deck, NOWHERE),
         master_readback=read.master_background, slides=tuple(attached), theme=None, pending=None, cleanup=None,
         origin=None, adopt=None))
+
+
+def before_picture_links(base: JsonObject) -> JsonObject:
+    """`base` as a reader before 79ed43a recorded it: every picture's read-back style (and its
+    hash) without the "link" key, whatever the picture's link was."""
+    parsed = sync_model.base(base)
+    slides = tuple(replace(s, elements=tuple(_unlinked_entry(e) for e in s.elements)) for s in parsed.slides)
+    return base_json(replace(parsed, slides=slides))
+
+
+def _unlinked_entry(e: ElementEntry) -> ElementEntry:
+    if e.tied is None:
+        return e
+    return replace(e, tied=replace(e.tied, readback={oid: _unlinked(rb) for oid, rb in e.tied.readback.items()}))
+
+
+def _unlinked(rb: ReadBack) -> ReadBack:
+    if rb.kind != "image":
+        return rb
+    style = {k: v for k, v in rb.shape_style.items() if k != "link"}
+    return replace(rb, shape_style=style, shape_style_hash=snapshot.style_hash(style))

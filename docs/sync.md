@@ -194,7 +194,7 @@ make sync do less than it should, never lose what the deck holds. Offline tests:
 `tests/test_base_storage.py` (Drive over cache, refusals, the warning, save and repoint).
 
 ## Deck edits detected (per object, per field)
-geometry (box within 0.05 pt, scale within 1e-3), text content, text style, shape fill/outline (a picture's outline and link),
+geometry (box within 0.05 pt, scale within 1e-3), text content, text style, shape fill/outline (a picture's outline and link; a base recorded before links were read compares without the live link, `snapshot.style_hash_against`),
 image replaced, deleted (all or part of a unit), regrouped/ungrouped; user-added objects (no base
 object, or a copied tag); slides added, deleted, reordered; speaker notes; slide background.
 Z-order changes are not detected.
