@@ -9,7 +9,7 @@ import pytest
 from beamer2slides.classify import (PageClassifier, Rect, compose_accents, math_family, math_pieces, math_text,
                                     negate, new_line, new_paragraph, new_span, type3_symbol)
 from beamer2slides.classify_model import extension_font
-from beamer2slides.fonts import font_info, google_font, plain_face
+from beamer2slides.fonts import font_info, google_font, plain_face, written_face
 from beamer2slides.ir import Run
 from beamer2slides.raw_types import RawSpan
 
@@ -94,6 +94,18 @@ def test_kpfonts_extension_is_an_extension_font() -> None:
 def test_math_letters_of_the_new_math_fonts_slant_as_their_font_does(font: str, italic: bool) -> None:
     # firanewtx (fonts-7): newtxsf's θ η λ were upright PT Serif text among Fira Sans words
     assert math_text(font, "θ") == ("θ", italic)
+
+
+def test_stix_calligraphic_private_use_capitals_are_script_capitals() -> None:
+    # fonts-3: \mathcal with the stix or libertinust1math package, whose STIXMathCalligraphy names
+    # its capitals uniE22D-uniE246 (bold uniE247-uniE260): 'The loss \ue238 over the set \ue230'
+    assert math_text("ABCDEF+STIXMathCalligraphy-Regular", " \ue238") == (" ℒ", False)
+    assert math_text("STIXMathCalligraphy-Regular", "\ue22d\ue230\ue246") == ("𝒜𝒟𝒵", False)
+    assert math_text("STIXMathCalligraphy-Bold", "\ue247\ue260") == ("𝓐𝓩", False)
+    # written in the calligraphic face (fonts.letter_face), as CMSY's are
+    assert written_face("ℒ", "STIXMathCalligraphy-Regular") == "STIX Two Math"
+    # another font's Private Use characters are not its capitals
+    assert math_text("STIXGeneral-Regular", "\ue238")[0] == "\ue238"
 
 
 def test_stand_ins_set_the_pdfs_widths():

@@ -181,6 +181,25 @@ FRAKTUR = {"C": "ℭ", "H": "ℌ", "I": "ℑ", "R": "ℜ", "Z": "ℨ"}
 DOUBLE_STRUCK_FONTS = ("MSBM", "TXSYB", "PXSYB", "TXSYM", "TXBSYB", "PXBSYB", "TXBSYM")
 SCRIPT_FONTS = ("CMSY", "CMBSY", "LMMATHSYMBOLS", "RSFS", "EUSM", "EUSB", "TXSY", "PXSY", "NTXSY", "TXBSY", "PXBSY")
 FRAKTUR_FONTS = ("EUFM", "EUFB")
+# STIX 1.x's calligraphic capitals (\mathcal of the stix and libertinust1math packages, fonts
+# STIXMathCalligraphy-Regular and -Bold) are glyphs named for Private Use codes, uniE22D-uniE246
+# for A-Z and uniE247-uniE260 for bold A-Z (stix-mathcal.pfb, stix-mathcal-bold.pfb), which is
+# what their ToUnicode says: 'The loss \ue238 over the set \ue230 is small.' came out in no face.
+# They are Unicode's script capitals, as STIX Two names them.
+STIX_CALLIGRAPHIC_FONTS = ("STIXMATHCALLIGRAPHY",)
+STIX_CALLIGRAPHIC, STIX_BOLD_CALLIGRAPHIC = 0xE22D, 0xE247  # (A)
+
+
+def stix_calligraphic(c: str) -> str:
+    """A STIX 1.x calligraphic capital (`STIX_CALLIGRAPHIC`) as its script capital; any other
+    character as it is."""
+    k = ord(c) - STIX_CALLIGRAPHIC
+    if 0 <= k < 26:
+        return SCRIPT.get(chr(ord("A") + k), chr(0x1D49C + k))
+    k = ord(c) - STIX_BOLD_CALLIGRAPHIC
+    return chr(0x1D4D0 + k) if 0 <= k < 26 else c
+
+
 # Unicode math letters (unicode-math, OpenType math fonts) that are plain letters set italic.
 MATH_ITALIC_NAMES = ("MATHEMATICAL ITALIC ", "PLANCK CONSTANT")  # ℎ is the italic h
 # Characters no Slides text face has, drawn by a fallback font slanted and ~1 em wide (norm bars
@@ -339,7 +358,9 @@ def math_pieces(font: str, text: str) -> list[tuple[str, bool]]:
     if key.startswith(DOUBLE_STRUCK_FONTS):  # \mathbb
         return [("".join(DOUBLE_STRUCK.get(c, chr(0x1D538 + ord(c) - 65) if "A" <= c <= "Z" else c)
                          for c in text), False)]
-    if key.startswith(SCRIPT_FONTS):  # \mathcal, \mathscr
+    if key.startswith(STIX_CALLIGRAPHIC_FONTS):  # STIX 1.x's \mathcal
+        text = "".join(stix_calligraphic(c) for c in text)
+    elif key.startswith(SCRIPT_FONTS):  # \mathcal, \mathscr
         text = "".join(SCRIPT.get(c, chr(0x1D49C + ord(c) - 65)) if "A" <= c <= "Z" else c for c in text)
     elif key.startswith(FRAKTUR_FONTS):  # \mathfrak
         text = "".join(FRAKTUR.get(c, chr(0x1D504 + ord(c) - 65)) if "A" <= c <= "Z" else
