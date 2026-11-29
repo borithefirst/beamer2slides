@@ -4,6 +4,7 @@ theme, and which stay text.
 
 import re
 import statistics
+import unicodedata
 
 from .classify_model import (
     ACCENTS, SMALL_IMAGE_PT, Fraction, Line, Rect, Span, cluster_rects, extension_font, overlap, reads_rtl, union_all,
@@ -70,6 +71,38 @@ def drawn_mark(line: Line) -> Rect | None:
     if b["kind"] == "icon" or (b["kind"] == "number" or b["kind"] == "shape") and b.get("patch"):
         return Rect.of(b["bbox"])
     return None
+
+
+def stacked_pieces(spans: list[Span], line: Line) -> list[list[Span]]:
+    """Glyphs of a formula set one over the other that Slides' runs would set side by side, as
+    groups for holes (`math_kind`): a mark 0.3 em or more off the line's baseline over a glyph
+    standing on it, overlapping it by half the narrower one or more (\\overset{!}{=}'s "!",
+    \\stackrel{\\text{def}}{=}'s "def", \\doteq's dot: 0.57 em over the =), and a lone combining
+    mark with what it lies over (CMMI's \\vec arrow, U+20D7, set before its v). Not a spacing
+    accent (compose_accents makes x̄, â of it), TeX's \\not slash or pieces that compose (≠, ∉):
+    those are one character of the line's runs."""
+    size = line.size
+
+    def overlap_x(a: Span, b: Span) -> float:
+        return min(a.rect.x1, b.rect.x1) - max(a.rect.x0, b.rect.x0)
+
+    groups: list[list[Span]] = []
+    for m in spans:
+        t = m.text.strip()
+        if not t or t[:1] in ACCENTS or t[-1:] in ACCENTS or NEGATION in t or m.rect.w <= 0:
+            continue
+        combining = all(unicodedata.combining(c) for c in t)
+        raised = abs(m.baseline - line.baseline) >= 0.3 * size
+        if not (combining or raised):
+            continue
+        for n in spans:
+            u = n.text.strip()
+            if n is m or not u or n.rect.w <= 0 or abs(n.baseline - line.baseline) > 0.1 * size or \
+                    {(t[-1:], u[:1]), (u[-1:], t[:1])} & COMPOSED.keys():
+                continue
+            if overlap_x(m, n) >= 0.5 * min(m.rect.w, n.rect.w):
+                groups.append(sorted([m, n], key=spans.index))  # (in reading order: x0 ties)
+    return groups
 
 
 class ReasonsMixin(FiguresMixin):
@@ -671,6 +704,11 @@ class ReasonsMixin(FiguresMixin):
         arrows = long_arrow_groups(line.content)
         if arrows:
             line.add_holes(arrows)
+        if formula_like:
+            # (an item's formula, let through above, with a mark stacked on a glyph: as runs
+            # `\item $a \overset{!}{=} b$` read "a =! b", \doteq "c =. d", \vec{v} a lone arrow
+            # before its v; the pieces are a hole, the bullet and the rest of the item text)
+            line.add_holes(stacked_pieces(spans, line))
         return "inline"
 
     def assign_reasons(self, lines: list[Line]) -> None:

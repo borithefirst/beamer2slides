@@ -205,3 +205,36 @@ def test_list_numbers_set_off_by_labelsep_or_by_hand_are_still_labels():
                      ("it", "CMSS10", BODY, 73.64, 80.0, 176.5, 185.02)], "#000000")
     slide = classify_page(page(enumerate + by_hand), BODY)
     assert all(label for label in labels(slide)) and len(labels(slide)) == 4
+
+
+def test_an_item_formula_with_a_mark_stacked_on_a_glyph_keeps_that_glyph_in_a_hole():
+    # \item $a \overset{!}{=} b$ \item $c \doteq d$ \item $\hat{a} = \tilde{b}$ \item $\bar{x} = \vec{v}$:
+    # the item exemption let them through as runs, "a =! b", "c =. d" and a lone combining arrow
+    # before its v; the mark and its glyph are a hole, the bullet and the rest stay text
+    black = "#000000"
+    words = [bullet(84.43)] + spans([("a", "CMSSI10", BODY, 50.16, 55.4, 88.05, 96.58),
+                                     ("!", "CMSS8", 7.97, 61.44, 64.12, 84.13, 90.36),
+                                     ("=", "CMSS10", BODY, 58.54, 67.02, 88.05, 96.58),
+                                     (" b", "CMSSI10", BODY, 67.02, 75.69, 88.05, 96.58)], black) + \
+        [bullet(117.5)] + spans([("c", "CMSSI10", BODY, 50.16, 55.01, 121.13, 129.66),
+                                 (".", "CMMI10", BODY, 61.68, 64.7, 114.91, 123.44),
+                                 ("=", "CMSS10", BODY, 58.95, 67.43, 121.13, 129.66),
+                                 (" d", "CMSSI10", BODY, 67.43, 76.1, 121.13, 129.66)], black) + \
+        [bullet(150.58)] + spans([("ˆ", "CMSS10", BODY, 50.98, 56.44, 154.21, 162.73),
+                                  ("a", "CMSSI10", BODY, 50.16, 55.4, 154.21, 162.73),
+                                  (" =", "CMSS10", BODY, 55.4, 67.02, 154.21, 162.73),
+                                  ("˜", "CMSS10", BODY, 70.86, 76.32, 151.48, 160.0),
+                                  ("b", "CMSSI10", BODY, 70.06, 75.69, 154.21, 162.73)], black) + \
+        [bullet(167.12)] + spans([("¯", "CMSS10", BODY, 50.89, 56.34, 170.74, 179.27),
+                                  ("x", "CMSSI10", BODY, 50.16, 55.19, 170.74, 179.27),
+                                  ("=", "CMSS10", BODY, 59.23, 67.7, 170.74, 179.27),
+                                  (" ⃗", "CMMI10", BODY, 67.7, 70.72, 170.74, 179.27),
+                                  (" v", "CMSSI10", BODY, 67.7, 75.77, 170.74, 179.27)], black)
+    raw = page(words)
+    said = {s["id"]: s["text"] for s in raw["spans"]}
+    slide = classify_page(raw, BODY)
+    held = [sorted(said[sid] for sid in e["spans"]) for e in slide["elements"] if e["kind"] == "image"]
+    assert held == [["!", "="], [".", "="], [" v", " ⃗"]]
+    items = [p for e in slide["elements"] if e["kind"] == "text" for p in e["paragraphs"] if p["bullet"]]
+    words_of = ["".join(r["text"] for r in p["runs"] if not r.get("hole")).replace(" ", " ") for p in items]
+    assert words_of == ["a  b", "c  d", "â = b̃", "x̄ ="]  # (accents a Latin letter takes stay text)
