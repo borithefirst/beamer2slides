@@ -377,3 +377,47 @@ def test_a_footnote_line_ended_by_hand_stays_apart():
     texts = paragraphs(footnote_page(NOTE_MARKED[:4], NOTE_WRAPPED), 10.9)
     assert "1Baker, D. J., Childs," in texts, texts
 
+
+ITEM_FIRST = [("LoRA", 33.41, 59.07), ("(Hu", 62.7, 80.28), ("and", 83.93, 100.42), ("Shen,", 104.06, 129.23),
+              ("2022)", 132.87, 158.92), ("trains", 162.55, 187.85), ("only", 191.49, 210.2)]
+FORMULA_OPENING: list[Word] = [("∆", SS10, 10.909, 33.41, 42.5, 90.75), ("W", SSI10, 10.909, 42.5, 52.8, 90.75),
+                               ("=", SS10, 10.909, 57.59, 66.07, 90.75), (" BA", SSI10, 10.909, 66.07, 83.64, 90.75)]
+ITEM_REST = [("with", 87.29, 106.91), ("rank", 110.54, 130.45)]
+
+
+def formula_item_page(first: list[tuple[str, float, float]], opening: list[Word]) -> RawPage:
+    """Two items in a column beside a picture (Boadilla, 16:9, talks r_mathwrap): the column is as
+    wide as its widest line, the second item's (247.75)."""
+    words = words_of(SS12, 14.346, 21.06, [("Motivation", 8.5, 71.77)])
+    words += words_of(SS10, 10.909, 77.2, first) + opening + words_of(SS10, 10.909, 90.75, ITEM_REST)
+    words += words_of(SS10, 10.909, 107.29, [("But", 33.41, 50.24), ("rank", 53.87, 73.78), ("alone", 77.43, 101.18),
+                                             ("does", 104.82, 125.23), ("not", 128.86, 143.88), ("capture", 147.52, 181.36),
+                                             ("task", 185.0, 203.68), ("structure", 207.31, 247.75)])
+    p = page(WIDE, words, [])
+    p["images"] = [{"id": f"p0i{k}", "bbox": bbox, "px": [px, px]}
+                   for k, (bbox, px) in enumerate((([22.0, 71.0, 28.0, 77.0], 6.0), ([22.0, 101.0, 28.0, 108.0], 6.0),
+                                                   ([260.63, 66.03, 441.96, 190.69], 600.0)))]
+    return p
+
+
+def test_an_item_wrapped_before_an_inline_formula_stays_whole():
+    """'∆W = BA' (50.2 pt) would not have fitted after 'only' (reach 264 pt, the column 247.75):
+    TeX breaks a formula only after its relation, at a penalty a ragged line never pays. '∆W'
+    alone (19.4 pt) seemed to fit, and the item was cut in two."""
+    texts = paragraphs(formula_item_page(ITEM_FIRST, FORMULA_OPENING), 10.9)
+    assert any(t.startswith("LoRA") and t.endswith("BA with rank") for t in texts), texts
+
+
+def test_an_item_ended_by_hand_before_a_formula_that_fitted_stays_apart():
+    """After '2022)' (158.92) the whole of '∆W = BA' would have fitted: the line was ended by hand."""
+    texts = paragraphs(formula_item_page(ITEM_FIRST[:5], FORMULA_OPENING), 10.9)
+    assert "LoRA (Hu and Shen, 2022)" in texts, texts
+
+
+def test_an_arrow_between_words_is_no_formula_to_keep_whole():
+    """'Input → Output' set in text: the arrow stands between word spaces, where TeX may break,
+    and 'Input' alone would have fitted after 'only'."""
+    opening: list[Word] = [("Input", SS10, 10.909, 33.41, 57.0, 90.75), ("→", "CMSY10", 10.909, 60.63, 71.54, 90.75),
+                           ("Output", SS10, 10.909, 75.17, 108.0, 90.75)]
+    texts = paragraphs(formula_item_page(ITEM_FIRST, opening), 10.9)
+    assert "LoRA (Hu and Shen, 2022) trains only" in texts, texts

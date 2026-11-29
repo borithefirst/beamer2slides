@@ -16,7 +16,7 @@ from .classify_text import (
     family_of, first_word_width, footnote_mark, formula_groups, gap_between, glued, is_code, is_mono, last_word_width,
     line_starts, line_word_width, look, math_family, math_pieces, math_text, negate, on_columns, prime_size,
     prose_spaces, raised_mark, reading_order, script_in_script, script_of, script_size, stretched, thick_spaces,
-    thin_span, unscripted_mark,
+    line_break_width, thin_span, unscripted_mark,
     WORD_GAP_MIN_EM, wide_columns, wide_gap, widened, widens_after, with_accent, with_text, word_gap,
 )
 from .classify_lines import LinesMixin, ends_in_leader, leader_line, leader_pitch, overprint_word, prints_over
@@ -280,7 +280,7 @@ class ParagraphsMixin(LinesMixin):
         # (`line` ends ragged, short of the measure: a line centred on the page ends where its own
         # left edge mirrors - a matrix's middle row, centred under its first, set in 2.7 em less,
         # took its own end for the measure and the first row for its \parindent line, math__m1)
-        reach = first.x1 + 0.3 * line.size + line_word_width(line, False)
+        reach = first.x1 + 0.3 * line.size + line_break_width(line)
         centred = abs((first.x0 - line.x0) - (end - first.x1)) <= 1.5
         return first.x1 <= end + 1.5 and reach >= end - 0.5 and not centred and line.x1 < end - 1.5
 
@@ -535,9 +535,10 @@ class ParagraphsMixin(LinesMixin):
                 stack = [l.x1 for l in self.stacked_above(par, line)] + self.column_mates(par, line, side)
                 known += stack
                 col_right = max([col_right] + stack)
-            # (a span's first word; where its spaces are thin, the whole span: "48 000 EUR")
+            # (a span's first word, or a formula the line opens on, whole to its next word space
+            # (`line_break_width`); where its spaces are thin, the whole span: "48 000 EUR")
             head = line.content[0]
-            first_word = head.rect.w if thin_span(head, line, par.lines + [line]) else line_word_width(line, False)
+            first_word = head.rect.w if thin_span(head, line, par.lines + [line]) else line_break_width(line)
             # Chinese and Japanese join with no space between their characters: one more fitted
             # where the line above ends ('…再び' / '外線の番号も…' broken by \\, slide-20250221 s24).
             space = 0.0 if cjk(last.text[-1:]) and cjk(head.text.strip()[:1]) else 0.3 * par.size
@@ -603,7 +604,7 @@ class ParagraphsMixin(LinesMixin):
                 return False  # (flush with the measure: justified prose, wrapped)
             if any(len(p.lines) > 1 and u in p.lines for p in self.built_paragraphs):
                 return False  # (the end of a wrapped paragraph above: prose, paragraph after paragraph)
-            if u.x1 - u.x0 >= 0.5 * (col_right - u.x0) and u.x1 + 0.3 * size + line_word_width(below, False) < col_right - 0.5:
+            if u.x1 - u.x0 >= 0.5 * (col_right - u.x0) and u.x1 + 0.3 * size + line_break_width(below) < col_right - 0.5:
                 return True
             below = u
         return False

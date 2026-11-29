@@ -923,6 +923,37 @@ def line_word_width(line: "Line", hyphens: bool) -> float:
     return x1 - head.rect.x0
 
 
+def line_break_width(line: "Line") -> float:
+    """Width of what `line` opens on up to where TeX could first have broken it: its first word
+    (`line_word_width`), or an inline formula it opens on, whole to its next word space. TeX
+    breaks a formula only after a relation or a binary operator (`BREAKS_AFTER`), at a penalty
+    (\\relpenalty 500, \\binoppenalty 700) a ragged line never pays while a word space breaks
+    free: an item's second line opening on '∆W = BA' was measured by '∆W' alone (19.4 pt of
+    its 50.2), seemed to fit after 'trains only' and cut the item in two (talks r_mathwrap).
+    The glue around a sign is crossed when the span on its other side is a formula's (`mathy`):
+    an arrow between words set in text ('Input → Output') stands between word spaces."""
+    spans = line.content
+    head = spans[0]
+    x1 = head.rect.x0 + first_word_width(head, False)
+    for a, b in zip(spans, spans[1:]):
+        if len(a.text.split()) != 1 or cjk(a.text[-1:]):
+            break  # (the unit ended inside `a`)
+        gap = b.rect.x0 - a.rect.x1
+        word = a.text == a.text.rstrip() and not b.text[:1].isspace() and gap <= 0.1 * line.size
+        sign = a.text.strip()[-1:] in BREAKS_AFTER and mathy(b) or b.text.strip()[:1] in BREAKS_AFTER and mathy(a)
+        if not (word or sign and gap < 0.9 * line.size):
+            break
+        x1 = b.rect.x0 + first_word_width(b, False)
+    return x1 - head.rect.x0
+
+
+def mathy(s: Span) -> bool:
+    """Is `s` a formula's beside a sign: in a math font, no letters (a symbol, a number), or at
+    most two italic letters - beamer's sans math sets its variables in CMSSI ('W', ' BA')."""
+    letters = sum(c.isalpha() for c in s.text)
+    return s.info.family == "math" or letters == 0 or s.info.italic and letters <= 2
+
+
 def last_word_width(span: Span) -> float:
     """Width of a span's last word (first_word_width's other end)."""
     text = span.text.strip()
