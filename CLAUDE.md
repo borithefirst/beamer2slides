@@ -244,7 +244,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   (`thin_span`). Code keeps its columns: spaces from glyph x over the column pitch (`code_pitch`),
   line numbers a right-aligned box of their own (`split_line_numbers`, Line `code_number`; so
   are algorithm2e's beside statements, `LINE_NUMBER_SHARE` smaller and on no ball, and its
-  statements no formulas, `numbered_statement`; a vline on a foot is a `bare_rule`); a
+  statements no formulas, `numbered_statement`, nor an unnumbered algorithm's, a statement a
+  paragraph, by a bold keyword in its block, `pseudocode_statement`; a vline on a foot is a `bare_rule`); a
   mono listing on columns wider than its glyphs (listings' columns=fixed: 0.6 em over CMTT's
   0.525) carries its block's column `pitch` (`classify_text.wide_columns`, `WIDE_COLUMNS`); a
   line's baseline is the one most of its letters stand on (`Line.main`); code lines are never

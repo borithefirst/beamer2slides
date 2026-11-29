@@ -709,10 +709,12 @@ class ReasonsMixin(FiguresMixin):
         # (an item's or a labelled line's formula is no display: `\item $n = 10$`, algpseudocode's
         # "2: while lo ≤ hi do" - 4/5 and 5/12 mathy in beamer's italic sans math - went into one
         # picture with their bullets and numbers, a neighbour's item with them; nor a numbered
-        # statement, `numbered_statement`; its 2-D math still goes complex below, by its
-        # scripts, bars and big operators)
+        # statement, `numbered_statement`, nor one of an unnumbered algorithm,
+        # `pseudocode_statement`; its 2-D math still goes complex below, by its scripts, bars and
+        # big operators)
         if formula_like and not (line.bullet or line.tab is not None or self.continues_prose(line)
-                                 or self.wrapped_formula(line) or self.numbered_statement(line)):
+                                 or self.wrapped_formula(line) or self.numbered_statement(line)
+                                 or self.pseudocode_statement(line)):
             return "complex"
         if any(extension_font(s.font) for s in spans):
             return self.complex_or_item(line, spans)  # big operators, large delimiters

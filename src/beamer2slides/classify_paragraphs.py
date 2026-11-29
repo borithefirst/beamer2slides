@@ -73,6 +73,15 @@ OUTER_PITCH = (1.15, 1.3)
 # hunt, quotation.tex). A line \hfill pushed to the margin starts wherever its words leave it:
 # 2.83 em in ('Draft prepared for ... of March', codereview2 t2/right.tex).
 PARINDENT_EM = 2.2
+# The words algpseudocode, algorithmic and algorithm2e set in bold to open a statement
+# (`pseudocode_statement`), lower-cased.
+PSEUDOCODE_KEYWORDS = frozenset((
+    "while", "do", "end", "for", "foreach", "forall", "if", "then", "else", "elseif", "return", "repeat", "until",
+    "procedure", "function", "loop", "require", "ensure", "input", "output", "data", "result", "break",
+    "continue", "switch", "case", "begin"))
+# The most words a statement of a block of pseudocode holds when it does not open on a keyword
+# ("mid ← lo + 1"): a line of prose is longer.
+STATEMENT_WORDS = 8
 BOX_PAD = " "   # a padded \colorbox's \fboxsep, highlighted (a no-break space: the box never breaks)
 
 
@@ -166,6 +175,13 @@ def opens_on_mark(line: Line) -> bool:
     """Does `line` open on a footnote's raised mark (`footnote_mark`)?"""
     words = line.content
     return len(words) > 1 and footnote_mark(words[0], words[1])
+
+
+def opens_on_keyword(line: Line) -> bool:
+    """Does `line` open on a bold pseudocode keyword ("while", "end", "Require:")?"""
+    first = next((s for s in line.content if s.text.strip()), None)
+    return first is not None and first.info.bold and \
+        first.text.split()[0].lower().rstrip(":") in PSEUDOCODE_KEYWORDS
 
 
 def set_run(r: Run, text: str) -> SetRun:
@@ -491,6 +507,31 @@ class ParagraphsMixin(LinesMixin):
         spaces = [g for a, b in zip(words, words[1:]) if (g := gap_between(a, b)) > 0.1 * line.size]
         return gap < LABEL_SEP_EM * line.size or bool(spaces) and gap <= max(spaces) + 0.05 * line.size
 
+    def pseudocode_statement(self, line: Line) -> bool:
+        """A statement of an unnumbered algorithm (algpseudocode without line numbers): the
+        line is one of a block of short lines of its size (`STATEMENT_WORDS`, or opening on a
+        keyword), each a line pitch (0.8-1.6 em) from the next and starting within 3 em of its
+        edge (a loop's body indented, its end not), and a line of the block opens on a bold
+        keyword (`opens_on_keyword`). Without line numbers no tab or number says so: "lo ← 0"
+        (3/4 italic letters and operators) went complex (`math_kind`), "while lo ≤ hi do" and
+        "end while" into its picture, one picture of the algorithm. A display formula is no
+        line of such a block, nor are hand-broken formula lines (`$n = 10$\\\\ $m = 20$`)."""
+        size = line.size
+        near = [o for o in self.all_lines if o.spans[0].horizontal and o.content
+                and o.reason not in ("theme", "figure", "rotated") and abs(o.size - size) <= 0.2 * size
+                and (opens_on_keyword(o) or len(o.text.split()) <= STATEMENT_WORDS)]
+        if not any(o is line for o in near):
+            return False
+        block, todo = [line], [line]
+        while todo:
+            m = todo.pop()
+            for o in near:
+                if not any(o is b for b in block) and 0.8 * size <= abs(o.baseline - m.baseline) <= 1.6 * size \
+                        and abs(o.x0 - m.x0) <= 3 * size:
+                    block.append(o)
+                    todo.append(o)
+        return any(opens_on_keyword(o) for o in block)
+
     def continues(self, par: Paragraph, line: Line) -> Align | None:
         """How `line` continues `par` ('left' | 'center' | 'right'), or None. `join_indent`
         says how far a first line was set in, when that is how it continues."""
@@ -512,6 +553,11 @@ class ParagraphsMixin(LinesMixin):
             # A leader's glue fills its row to the measure: TeX ended the row there, so a row of
             # dots under it is another line, not a wrap (three \dotline rows ran on as one
             # paragraph that Slides wrapped at its own width, real_defense-defense 8 and 28).
+            return None
+        if (opens_on_keyword(last) or opens_on_keyword(line)) and self.pseudocode_statement(line):
+            # Pseudocode is a statement a line, broken by hand: an unnumbered loop's "while lo ≤ hi
+            # do" ran on into its body's "mid ← lo + 1" (ending 1.4 pt apart, a right-aligned
+            # pair) and "end while", one paragraph Slides set on one line.
             return None
         pitch = line.baseline - last.baseline
         # (Google themes use line spacing 1.15: 1.38 em.) Lines smaller than the body may stand

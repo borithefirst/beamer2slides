@@ -5,7 +5,9 @@ words they do not own, on pages taken from pdflatex PDFs of the review's reprodu
   under that, by the chain, went into the photo's picture (review layout-1, team.tex);
 - algorithm2e's [vlined,linesnumbered] block: its vline ends on a 5.5 pt foot, a region 5.7 pt
   wide, no bare rule, so the statements were its labels; as text, the numbers 2 em left of them
-  were lines of their own and "i ← j − 1;" a display formula (review code-3, r2_alg2e_vlined).
+  were lines of their own and "i ← j − 1;" a display formula (review code-3, r2_alg2e_vlined);
+- algpseudocode without line numbers: "lo ← 0" a display, its loop in its picture, and as text
+  "while lo ≤ hi do" ran on into its body and its end (`pseudocode_statement`).
 
 And what they must not change: a raster with drawn axes keeps its label, a y-axis's ticks are
 no foot, a table's rank column in its rows' size and the numbers on enumerate's balls are no
@@ -237,3 +239,36 @@ def test_numbers_on_balls_are_list_labels_not_line_numbers():
     items = [p for p in paragraphs(slide) if said(p).endswith("on")]
     assert [said(p) for p in items] == ["One on", "Two on", "Three on"]
     assert all(p["bullet"] is not None for p in items)
+
+
+def unnumbered_loop(bold: bool) -> RawPage:
+    """algpseudocode without line numbers: \\State $lo \\gets 0$, \\While{$lo \\le hi$} \\State
+    $mid \\gets lo + 1$ \\EndWhile (review variations-8). `bold`: the keywords in CMSSBX10, as
+    algpseudocode sets them, or in the text face."""
+    key = "CMSSBX10" if bold else "CMSS10"
+    return page(spans([("Pseudocode", "CMSS12", 14.35, 8.5, 77.94, 9.84, 21.06),
+                       ("lo", "CMSSI10", BODY, 39.26, 47.31, 104.71, 113.24), ("←", "CMSY10", BODY, 51.07, 61.98, 104.57, 113.24),
+                       (" 0", "CMSS10", BODY, 61.98, 70.46, 104.71, 113.24),
+                       ("while", key, BODY, 39.26, 64.63, 118.26, 126.79), ("lo", "CMSSI10", BODY, 68.29, 76.34, 118.26, 126.79),
+                       ("≤", "CMSY10", BODY, 80.1, 88.57, 118.12, 126.79), (" hi", "CMSSI10", BODY, 88.57, 99.84, 118.26, 126.79),
+                       ("do", key, BODY, 104.55, 116.67, 118.26, 126.79),
+                       ("mid", "CMSSI10", BODY, 55.62, 72.51, 131.81, 140.33), ("←", "CMSY10", BODY, 76.59, 87.5, 131.67, 140.33),
+                       (" lo", "CMSSI10", BODY, 87.5, 98.58, 131.81, 140.33), (" + 1", "CMSS10", BODY, 98.58, 118.09, 131.81, 140.33),
+                       ("end", key, BODY, 39.26, 57.07, 145.36, 153.88), ("while", key, BODY, 60.7, 86.08, 145.36, 153.88)]),
+                [], [])
+
+
+def test_an_unnumbered_algorithm_is_its_statements():
+    slide = classify_page(unnumbered_loop(True), BODY)
+    # ("lo ← 0" was a display, "while lo ≤ hi do" and "end while" in its picture)
+    assert [e for e in slide["elements"] if e["kind"] == "image"] == []
+    assert slide["left_in_background"] == []
+    # a statement a paragraph: "while ... do" ran on into its body and its end, one line in Slides
+    assert texts(slide)[1:] == ["lo ← 0", "while lo ≤ hi do", "mid ← lo + 1", "end while"]
+    assert [round(p["text_x0"], 2) for p in paragraphs(slide)[1:]] == [39.26, 39.26, 55.62, 39.26]
+
+
+def test_formula_lines_by_no_keyword_are_as_they_were():
+    # the guard: with no bold keyword the block is no pseudocode, and "lo ← 0" is still a display
+    slide = classify_page(unnumbered_loop(False), BODY)
+    assert any(e["kind"] == "image" and e["role"] == "math" for e in slide["elements"])
