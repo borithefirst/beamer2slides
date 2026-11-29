@@ -886,7 +886,11 @@ class ReasonsMixin(FiguresMixin):
         relation's line, the mark as its limit (the span whole: sans math sets "= 0" as one, and
         the 0 goes into the picture with its relation). A mark is a few characters right over the
         relation glyph (the span's first, an em wide at most), 0.3 to 1 em above its baseline:
-        a line of the paragraph above stands 1.2 em over it."""
+        a line of the paragraph above stands 1.2 em over it. It is set in script size (CMSS8 over
+        CMSS10, 0.73 em) or is a lone punctuation glyph (\\doteq's dot, CMMI10 at the line's size):
+        a bold "Idea" pulled 0.64 em over the "⇒" opening the next line (\\\\[-0.6em]) is its
+        own words, and as a mark it and the arrow became a picture, "follows from the above." an
+        item with no label."""
         for host in lines:
             if host.reason is not None:
                 continue
@@ -896,9 +900,12 @@ class ReasonsMixin(FiguresMixin):
                     continue
                 x0, x1 = r.rect.x0, min(r.rect.x1, r.rect.x0 + 1.2 * size)
                 for l in lines:
+                    mark = l.text.replace(" ", "")
                     if l is host or l.reason is not None or l.bullet or l.tab is not None or l.size > 1.05 * size or \
-                            len(l.text.replace(" ", "")) > 6 or any(l in o.limits for o in lines):
+                            len(mark) > 6 or any(l in o.limits for o in lines):
                         continue
+                    if l.size > 0.85 * size and not (len(mark) == 1 and unicodedata.category(mark)[:1] == "P"):
+                        continue  # (words at the line's size: a heading pulled close over it)
                     if x0 - 0.2 * size <= l.rect.cx <= x1 + 0.2 * size and l.rect.w <= x1 - x0 + size and \
                             0.3 * size <= host.baseline - l.baseline <= 1.0 * size:
                         l.reason = "math"

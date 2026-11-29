@@ -218,3 +218,16 @@ def test_a_short_line_a_line_above_a_relation_is_no_mark():
                    ("holds.", "CMSS10", BODY, 85.0, 113.0, 110.0, 118.62)], "#000000")
     slide = classify_page(page(words, []), BODY)
     assert pictures(slide) == [] and texts(slide)[0].startswith("end.")
+
+
+def test_a_heading_pulled_over_a_line_opening_on_an_arrow_is_no_mark():
+    # the guard too: \textbf{Idea}\\[-0.6em] $\Rightarrow$ follows from the above. - "Idea" at the
+    # line's size, 0.64 em over the arrow's baseline and as wide as it plus 0.9 em
+    words = spans([("Idea", "CMSSBX10", BODY, 28.35, 49.37, 130.06, 138.59),
+                   ("⇒", "CMSY10", BODY, 28.35, 39.26, 136.93, 145.59), ("follows", "CMSS10", BODY, 42.89, 73.64, 137.07, 145.59),
+                   ("from", "CMSS10", BODY, 77.29, 98.44, 137.07, 145.59), ("the", "CMSS10", BODY, 102.08, 116.5, 137.07, 145.59),
+                   ("above.", "CMSS10", BODY, 120.13, 149.65, 137.07, 145.59)], "#000000")
+    slide = classify_page(page(words, []), BODY)
+    assert pictures(slide) == []  # "Idea" and the arrow were a hole picture
+    said = [t.replace("\t", " ") for t in texts(slide)]
+    assert said == ["Idea", "⇒ follows from the above."]
