@@ -171,7 +171,7 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   two words of prose there, one before it, an item's label or the row in a paragraph's flow, `in_sentence`, else
   a display: a display's \text words are none); an item that is all formula is one hole after its
   bullet, whatever italic words (`dx`) it holds: an item is never a display (`complex_or_item`);
-  an item of icons alone (`\item \faStar`) is its bullet and the icons as holes (`icon_only`, `icon_item`);
+  an item of icons alone (`\item \faStar`) is its bullet and the icons as holes (`icon_only`, `icon_item`: a bullet no icon of theirs, a free row of icons no item);
   a limit line nearer another line's big operator is that one's (`limit_gap`).
   Text the PDF hides (off the page, outside its clip, under a later opaque fill or image, alpha 0:
   5 of 9 samples) is dropped at extract (`extract.Visibility`, `PageObject.clip`, raw `hidden_text`).

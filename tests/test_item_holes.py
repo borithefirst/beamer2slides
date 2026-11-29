@@ -462,3 +462,31 @@ def test_icons_on_lines_of_their_own_with_no_bullet_are_no_items():
     slide = classify_page(icon_only_items("none"), BODY)
     assert "" not in [words(p) for p in paragraphs(slide)]
     assert [e for e in slide["elements"] if e["kind"] == "image" and e["role"] == "math"] == []
+
+
+BIG = 14.35
+BRANDS = "FontAwesome5Brands-Regular"
+
+
+def test_a_free_row_of_icons_is_no_item():
+    # review 6: under a list ending on `\item \faCheck\ \faTimes`, a row `\faArrowRight\ \faArrowRight\
+    # \faArrowRight`; over a paragraph, a centred `{\Large \faGithub\quad \faTwitter\quad ...}` row.
+    # detect_bullet took each row's first icon for an icon bullet: a bulleted box holding the rest
+    # as a hole. They stay what they were: figures, no item
+    raw = page(spans([
+        ("�", BRANDS, BIG, 132.78, 146.68, 99.4, 113.74), ("�", BRANDS, BIG, 160.71, 175.06, 99.4, 113.74),
+        ("�", BRANDS, BIG, 189.11, 201.66, 99.4, 113.74), ("�", ICON, BIG, 215.71, 230.05, 101.2, 113.74),
+        ("Some", "CMSS10", BODY, 28.35, 53.36, 127.73, 136.26), ("words", "CMSS10", BODY, 56.99, 82.83, 127.73, 136.26),
+        ("under", "CMSS10", BODY, 86.46, 111.91, 127.73, 136.26), ("the", "CMSS10", BODY, 115.54, 129.95, 127.73, 136.26),
+        ("row.", "CMSS10", BODY, 133.6, 152.12, 127.73, 136.26),
+        ("▶", "MSAM10", BODY, 36.22, 44.7, 140.0, 150.91), ("Words", "CMSS10", BODY, 50.16, 78.83, 142.45, 150.97),
+        ("after", "CMSS10", BODY, 82.48, 103.54, 142.45, 150.97), ("it", "CMSS10", BODY, 107.18, 113.71, 142.45, 150.97),
+        ("▶", "MSAM10", BODY, 36.22, 44.7, 156.54, 167.45), ("✓", ICON, BODY, 50.16, 61.07, 158.0, 167.53),
+        ("�", ICON, BODY, 64.71, 72.34, 158.0, 167.53),
+        ("�", ICON, BODY, 28.35, 37.94, 185.44, 194.98), ("�", ICON, BODY, 41.52, 51.11, 185.44, 194.98),
+        ("�", ICON, BODY, 54.71, 64.3, 185.44, 194.98)]), [])
+    slide = classify_page(raw, BODY)
+    assert sorted(words(p) for p in paragraphs(slide)) == ["", "Some words under the row.", "Words after it"]
+    assert [words(p) for p in paragraphs(slide) if p["bullet"] is not None] == ["Words after it", ""]
+    holes = [e for e in slide["elements"] if e["kind"] == "image" and e["role"] == "math"]
+    assert [round(e["bbox"][0]) for e in holes] == [49]  # the ✓ and its neighbour: one hole of the item

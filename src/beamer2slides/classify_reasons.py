@@ -147,9 +147,14 @@ class ReasonsMixin(FiguresMixin):
         the icon, an enumerate's \\faCheck a number on its ball and the icon: all three a figure
         by their characters, under PICTURE_MIN_PT and so left in the background, the item and its
         bullet lost from the text. The plain enumerate's "3." outnumbers its icon: the item was
-        written, its ✓ left in the background, "unsure".)"""
+        written, its ✓ left in the background, "unsure".)
+        The bullet is a mark set before the icons - a glyph, a number, a ball - never an icon of
+        theirs: a free row of icons (a centred `\\faGithub\\quad \\faTwitter` contact row, three
+        `\\faArrowRight` under a list) has its first icon as detect_bullet's icon bullet, and was
+        made a bulleted box holding the others as a hole."""
         icons = [s for s in line.spans if s.text.strip() and s.info.family == "icon" and s not in line.bullet_spans]
-        if line.bullet is None or not icons or \
+        if line.bullet is None or not icons or line.bullet["kind"] == "icon" or \
+                any(s.info.family == "icon" for s in line.bullet_spans) or \
                 any(s.text.strip() and s not in line.bullet_spans and s not in icons for s in line.spans):
             if figure:
                 line.bullet, line.tab, line.reason = None, None, "figure"

@@ -605,7 +605,10 @@ def hole_problems(d: Emitted) -> list[str]:
     """Each hole of a text element is a range of no-break spaces in HOLE_FONT as wide as the hole,
     no taller than its line and no narrower than its picture. Ranges are UTF-16 units of the
     replayed text (`u16_slice`): read as code points, a hole after an astral 𝔼 ran into the word
-    after it and was missed (review hunt emit-5)."""
+    after it and was missed (review hunt emit-5). Ranges one after the other at one size are one
+    hole: a bulleted item that is all hole is styled in two requests, its last unit apart, so that
+    none covers the whole item and restyles its bullet (`emit_text.kept_bullet`; counted apart,
+    `\\item \\faCheck\\ \\faTimes` items read "2 holes, 4 runs" in review 6)."""
     found: list[str] = []
     scale = d.plan.scale
     for slide_id, page, parts, element_ids in d.result["slides"]:
@@ -619,10 +622,17 @@ def hole_problems(d: Emitted) -> list[str]:
             styled = [jobj(r, "updateTextStyle") for r in reqs if "updateTextStyle" in r
                       and jobj(r, "updateTextStyle", "style").get("fontFamily") == HOLE_FONT
                       and jat(r, "updateTextStyle", "textRange", "type") == "FIXED_RANGE"]
-            gaps = [(jint(s, "textRange", "endIndex") - jint(s, "textRange", "startIndex"),
-                     jnum(s, "style", "fontSize", "magnitude"))
-                    for s in styled
-                    if set(u16_slice(text, jint(s, "textRange", "startIndex"), jint(s, "textRange", "endIndex"))) == {NBSP}]
+            ranges = sorted((jint(s, "textRange", "startIndex"), jint(s, "textRange", "endIndex"),
+                             jnum(s, "style", "fontSize", "magnitude"))
+                            for s in styled
+                            if set(u16_slice(text, jint(s, "textRange", "startIndex"), jint(s, "textRange", "endIndex"))) == {NBSP})
+            joined: list[tuple[int, int, float]] = []
+            for start, end, size in ranges:
+                if joined and joined[-1][1] == start and joined[-1][2] == size:
+                    joined[-1] = (joined[-1][0], end, size)
+                else:
+                    joined.append((start, end, size))
+            gaps = [(end - start, size) for start, end, size in joined]
             if len(gaps) != len(holes):
                 found.append(f"{d.name} {slide_id} {el['id']}: {len(holes)} holes, {len(gaps)} runs of no-break spaces")
                 continue
@@ -974,6 +984,38 @@ def test_the_bullet_invariant_sees_one_request_over_a_whole_item_past_an_astral_
     assert [p for p in bullet_problems(d) if "whole item" in p] == [
         f"doctored b2s_s000 p0t0: one style request over the whole item "
         f"{{'type': 'FIXED_RANGE', 'startIndex': {start}, 'endIndex': {start + u16(second)}}}"]
+
+
+def icon_item_list() -> JsonObject:
+    """Madrid's `\\item Words after it` and `\\item \\faCheck\\ \\faTimes`: a ball each, the second
+    item all hole (classify's icon_item), its picture anchored to the box."""
+    def item(baseline: float, x1: float, runs: list[Json]) -> Json:
+        mark: JsonObject = {"kind": "image", "image": "p0i0", "text": "", "label": None,
+                            "bbox": [22.0, baseline - 5.78, 28.0, baseline + 0.22]}
+        return {"align": "left", "level": 0, "bullet": mark, "size": BODY, "text_x0": 32.73, "tab_x0": None,
+                "wrap_limit": None, "lines": [{"baseline": baseline, "x0": 32.73, "x1": x1}], "runs": runs}
+
+    words = d1_run("Words after it", BODY, "CMSS10", "sans", False)
+    hole = text_run(NBSP, BODY, hole=24.25, hole_x0=32.73, before=[], next_x0=None, script=None,
+                    underline=False, highlight=None)
+    picture: JsonObject = {"id": "p0h0", "kind": "image", "role": "math", "bbox": [31.73, 120.42, 57.98, 133.33],
+                           "spans": [], "anchor": "p0t0", "alt": "✓ ✗"}
+    text: JsonObject = {"id": "p0t0", "kind": "text", "role": "body", "bbox": [22.0, 95.87, 120.0, 135.0],
+                        "panel": None, "code": False, "spans": [], "strokes": [],
+                        "paragraphs": [item(106.78, 98.6, [words]), item(131.86, 56.98, [hole])]}
+    return {"source": {"pdf": "icons.pdf"}, "slides": [{"page": 0, "size": [362.83, 272.13], "elements": [picture, text]}]}
+
+
+def test_the_hole_invariant_reads_a_hole_styled_around_its_bullet_as_one() -> None:
+    # (review 6: an item that is all hole is styled in two requests, the last unit apart, so that
+    # no request covers the whole item; each read as a hole of its own, "1 holes, 2 runs")
+    d = Emitted("icons", icon_item_list())
+    oid = box_of_list(d)
+    hole_ranges = [r for _, _, parts, _ in d.result["slides"] for _, reqs in parts for r in map(slides_json, reqs)
+                   if "updateTextStyle" in r and jstr(r, "updateTextStyle", "objectId") == oid
+                   and jobj(r, "updateTextStyle", "style").get("fontFamily") == HOLE_FONT]
+    assert len(hole_ranges) == 2, hole_ranges  # what the invariant must read as one hole
+    assert hole_problems(d) == []
 
 
 def test_the_text_invariant_reads_only_a_word_joiner_as_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
