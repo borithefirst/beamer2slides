@@ -437,3 +437,78 @@ def test_a_gap_a_bigskip_away_is_no_evidence_of_a_gutter() -> None:
     another paragraph's, no column beside the upper one's 1.67 em (hunt figures-3)."""
     found = lines(ICON_LINES)
     assert ["Click", "the", "button", "to", "open", "the", "menu."] in found, found
+
+
+SPACED_ITEMS: list[Word] = [
+    ('▶', 36.22, 44.70, 107.52, 118.43, 118.43, 10.91, 'MSAM10'),
+    ('Throughput', 50.16, 104.30, 111.15, 122.06, 119.68, 10.91, 'CMSS10'),
+    ('grew', 107.93, 129.40, 111.15, 122.06, 119.68, 10.91, 'CMSS10'),
+    ('by', 133.03, 143.39, 111.15, 122.06, 119.68, 10.91, 'CMSS10'),
+    ('a', 147.03, 152.26, 111.15, 122.06, 119.68, 10.91, 'CMSS10'),
+    ('third', 155.90, 177.41, 111.15, 122.06, 119.68, 10.91, 'CMSS10'),
+    ('▶', 36.22, 44.70, 137.43, 148.34, 148.34, 10.91, 'MSAM10'),
+    ('Latency', 50.16, 85.59, 141.06, 151.97, 149.59, 10.91, 'CMSS10'),
+    ('fell', 89.22, 102.58, 141.06, 151.97, 149.59, 10.91, 'CMSS10'),
+    ('in', 106.23, 114.45, 141.06, 151.97, 149.59, 10.91, 'CMSS10'),
+    ('all', 118.08, 128.51, 141.06, 151.97, 149.59, 10.91, 'CMSS10'),
+    ('regions', 132.15, 164.02, 141.06, 151.97, 149.59, 10.91, 'CMSS10'),
+    ('▶', 189.30, 197.77, 107.52, 118.43, 118.43, 10.91, 'MSAM10'),
+    ('Costs', 203.24, 227.94, 111.15, 122.06, 119.68, 10.91, 'CMSS10'),
+    ('stayed', 231.58, 259.83, 111.15, 122.06, 119.68, 10.91, 'CMSS10'),
+    ('completely', 263.46, 311.90, 111.15, 122.06, 119.68, 10.91, 'CMSS10'),
+    ('flat', 315.55, 330.57, 111.15, 122.06, 119.68, 10.91, 'CMSS10'),
+    ('▶', 189.30, 197.77, 137.43, 148.34, 148.34, 10.91, 'MSAM10'),
+    ('Errors', 203.24, 230.24, 141.06, 151.97, 149.59, 10.91, 'CMSS10'),
+    ('were', 233.87, 254.43, 141.06, 151.97, 149.59, 10.91, 'CMSS10'),
+    ('rare', 258.07, 275.28, 141.06, 151.97, 149.59, 10.91, 'CMSS10'),
+    ('and', 278.92, 295.42, 141.06, 151.97, 149.59, 10.91, 'CMSS10'),
+    ('short', 299.05, 321.67, 141.06, 151.97, 149.59, 10.91, 'CMSS10'),
+]
+
+
+def test_columns_of_items_an_itemsep_apart_stay_apart() -> None:
+    """[T,onlytextwidth] columns of items \\setlength\\itemsep{1.5em} apart: 'third' ends 1.09 em
+    before the next column's ▶, and the rows, 19 pt of empty height apart, are blocks of their
+    own - but the row under it starts its column at the same ▶ (189.30), the next column's edge
+    (codereview2 t4/cols.tex slide 2, where 'Throughput grew by a third ▶ Costs stayed
+    completely flat' was one line)."""
+    found = lines(SPACED_ITEMS)
+    assert not together(found, "third", "Costs"), found
+    assert not together(found, "regions", "Errors"), found
+
+
+SPACED_LINES: list[Word] = [
+    ('Throughput', 28.35, 82.48, 109.36, 120.26, 117.88, 10.91, 'CMSS10'),
+    ('grew', 86.11, 107.58, 109.36, 120.26, 117.88, 10.91, 'CMSS10'),
+    ('by', 111.22, 121.58, 109.36, 120.26, 117.88, 10.91, 'CMSS10'),
+    ('a', 125.21, 130.44, 109.36, 120.26, 117.88, 10.91, 'CMSS10'),
+    ('third', 134.08, 155.59, 109.36, 120.26, 117.88, 10.91, 'CMSS10'),
+    ('here', 159.23, 178.27, 109.36, 120.26, 117.88, 10.91, 'CMSS10'),
+    ('Latency', 28.35, 63.77, 139.27, 150.18, 147.79, 10.91, 'CMSS10'),
+    ('fell', 67.40, 80.76, 139.27, 150.18, 147.79, 10.91, 'CMSS10'),
+    ('in', 84.41, 92.63, 139.27, 150.18, 147.79, 10.91, 'CMSS10'),
+    ('all', 96.27, 106.70, 139.27, 150.18, 147.79, 10.91, 'CMSS10'),
+    ('the', 110.33, 124.74, 139.27, 150.18, 147.79, 10.91, 'CMSS10'),
+    ('regions', 128.38, 160.26, 139.27, 150.18, 147.79, 10.91, 'CMSS10'),
+    ('Costs', 181.42, 206.13, 109.36, 120.26, 117.88, 10.91, 'CMSS10'),
+    ('stayed', 209.76, 238.01, 109.36, 120.26, 117.88, 10.91, 'CMSS10'),
+    ('completely', 241.65, 290.08, 109.36, 120.26, 117.88, 10.91, 'CMSS10'),
+    ('flat', 293.73, 308.75, 109.36, 120.26, 117.88, 10.91, 'CMSS10'),
+    ('now', 312.38, 330.61, 109.36, 120.26, 117.88, 10.91, 'CMSS10'),
+    ('Errors', 181.42, 208.42, 139.27, 150.18, 147.79, 10.91, 'CMSS10'),
+    ('were', 212.06, 232.61, 139.27, 150.18, 147.79, 10.91, 'CMSS10'),
+    ('rare', 236.25, 253.46, 139.27, 150.18, 147.79, 10.91, 'CMSS10'),
+    ('and', 257.10, 273.60, 139.27, 150.18, 147.79, 10.91, 'CMSS10'),
+    ('transient', 277.23, 316.94, 139.27, 150.18, 147.79, 10.91, 'CMSS10'),
+]
+
+
+def test_a_ragged_line_a_vspace_away_shows_the_next_columns_edge() -> None:
+    """Two [onlytextwidth] columns of lines \\vspace{1.5em} apart: 'regions' ends 1.94 em before
+    'Errors', and the row above, another block, has its 'here' across that gap's middle, ending
+    only 0.29 em before 'Costs' - which starts where 'Errors' does, the next column's edge
+    (codereview2 t4/cols.tex slide 3). The upper row cannot be told from prose; the lower one is
+    two lines."""
+    found = lines(SPACED_LINES)
+    assert not together(found, "regions", "Errors"), found
+    assert ["Latency", "fell", "in", "all", "the", "regions"] in found, found

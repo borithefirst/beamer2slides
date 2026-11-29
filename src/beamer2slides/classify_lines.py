@@ -953,6 +953,27 @@ class LinesMixin(GraphicsMixin):
             if r.rect.x0 - l.rect.x1 > 0.8 * size and \
                     (abs(r.rect.x0 - right.rect.x0) <= 1 or abs(l.rect.x1 - left.rect.x1) <= 1):
                 pairs.append((l, r))
+        # But a row of another block with a word starting where this row's right word does is the
+        # next column's edge, whatever its own gap: abutting [onlytextwidth] columns leave a line's
+        # ragged end, as little as 0.29 em ('here' before 'Costs' over a \vspace{1.5em}, 'here'
+        # across the middle of 'regions' to 'Errors', 1.94 em), and their items or lines \itemsep
+        # or \vspace apart are blocks of their own (codereview2 t4). TeX starts a column's lines at
+        # one x (0.00 pt apart there); a chance edge is a word: 'every' 0.47 pt from the 'are'
+        # after an icon's 1.87 em (figures-3), so both rows run on like a column's lines on both
+        # sides, wider than 'Builds marked' (5.9 em), and its words are a word space off the edge.
+        if right.rect.x0 - left.rect.x1 > GUTTER_WIDE_EM * size \
+                and min(run(left, -1), run(right, 1)) >= GUTTER_PROSE_EM * size:
+            mine = {id(s) for s in block}
+            for e in band:
+                if id(e) in mine or same_line(e, right) or abs(e.rect.x0 - right.rect.x0) > 0.5:
+                    continue
+                before_e = [s for s in band if s is not e and same_line(s, e) and s.rect.x1 <= e.rect.x0]
+                if not before_e:
+                    continue
+                p = max(before_e, key=lambda s: s.rect.x1)
+                if e.rect.x0 - p.rect.x1 >= GUTTER_SHRUNK_EM * size \
+                        and min(run(p, -1), run(e, 1)) >= GUTTER_PROSE_EM * size:
+                    pairs.append((p, e))
         return bool(pairs) and max(max(run(l, -1), run(r, 1)) for l, r in pairs + [(left, right)]) >= GUTTER_PROSE_EM * size
 
     @staticmethod
