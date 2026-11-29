@@ -287,6 +287,71 @@ def test_a_display_matrix_with_text_words_stays_a_display():
     assert slide["left_in_background"] == []
 
 
+def matrix_row(name: str, entries: str, y: float, x0: float, x: float) -> list[Word]:
+    """`name = (entries)` as pdflatex sets it on the baseline `y`, the name from `x0`, its `=` ending at `x`: the
+    delimiters hang 15.4 pt above it, the rows 6.8 pt over and under it."""
+    a, b, c, d = entries
+    return [(name, "CMSSI10", BODY, x0, x0 + 7.27, y - 8.53, y), ("=", "CMSS10", BODY, x - 8.48, x, y - 8.53, y),
+            ("\ufffd", "CMEX10", BODY, x + 3.04, x + 11.07, y - 16.07, y - 15.39),
+            (a, "CMSS10", BODY, x + 11.07, x + 16.52, y - 15.32, y - 6.8), (b, "CMSS10", BODY, x + 26.48, x + 31.94, y - 15.32, y - 6.8),
+            (c, "CMSS10", BODY, x + 11.07, x + 16.52, y - 1.77, y + 6.75), (d, "CMSS10", BODY, x + 26.48, x + 31.94, y - 1.77, y + 6.75),
+            ("\ufffd", "CMEX10", BODY, x + 31.94, x + 39.97, y - 16.07, y - 15.39)]
+
+
+def matrix_items() -> RawPage:
+    # \item $B = \begin{pmatrix} 1 & 0 \\ 0 & 1 \end{pmatrix}$ is the identity / \item $C = ...$
+    # swaps the axes / \item $D = ...$ doubles lengths (review codereview4 m2 s1)
+    out: list[Word] = []
+    for (name, entries, said), y in zip((("B", "1001", "is the identity"), ("C", "0110", "swaps the axes"),
+                                         ("D", "2002", "doubles lengths")), (102.7, 133.78, 164.86)):
+        out += [("▶", "MSAM10", BODY, 36.22, 44.7, y - 12.16, y - 1.25)] + matrix_row(name, entries, y, 50.16, 69.85)
+        x = 113.46
+        for w in said.split():
+            out.append((w, "CMSS10", BODY, x, x + 5.0 * len(w), y - 8.53, y))
+            x += 5.0 * len(w) + 3.64
+    return page(spans(out), [])
+
+
+def matrix_paragraph() -> RawPage:
+    # $A = \begin{pmatrix} 1 & 2 \\ 2 & 1 \end{pmatrix}$ is symmetric and has two real
+    # eigenvalues. / \bigskip / Some unrelated words follow here. (review codereview4 m2 s2)
+    row = [("is", 90.73, 97.51), ("symmetric", 101.14, 147.62), ("and", 151.26, 167.75), ("has", 171.38, 186.43),
+           ("two", 190.06, 206.3), ("real", 209.94, 226.33), ("eigenvalues.", 229.98, 283.88)]
+    after = [("Some", 28.35, 53.36), ("unrelated", 56.99, 99.06), ("words", 102.7, 128.52), ("follow", 132.16, 158.74),
+             ("here.", 162.38, 184.43)]
+    return page(spans(matrix_row("A", "1221", 118.75, 28.35, 47.13)
+                      + [(t, "CMSS10", BODY, x0, x1, 110.23, 118.75) for t, x0, x1 in row]
+                      + [(t, "CMSS10", BODY, x0, x1, 141.58, 150.1) for t, x0, x1 in after]), [])
+
+
+def test_an_item_opening_on_an_inline_matrix_is_one_item_with_its_hole():
+    # an item's row 31 pt (2.85 em) from its siblings, as far as the matrix pushes them: no flush
+    # line within 2.2 em, the item split into "B =" with the bullet, the matrix and a bulletless
+    # "is the identity", and the three matrices were one picture over all three items
+    slide = classify_page(matrix_items(), BODY)
+    items = paragraphs(slide)
+    assert [" ".join(words(p).split()) for p in items] == ["is the identity", "swaps the axes", "doubles lengths"]
+    assert all(p["bullet"] is not None for p in items)
+    assert all(any(r.get("hole") for r in p["runs"]) for p in items)
+    holes = [e for e in slide["elements"] if e["kind"] == "image"]
+    assert [e["role"] for e in holes] == ["math"] * 3
+    assert all(e["bbox"][3] - e["bbox"][1] <= 30 for e in holes)  # (one item's row each)
+    assert slide["left_in_background"] == []
+
+
+def test_a_paragraph_opening_on_an_inline_matrix_keeps_its_words():
+    # its next line 31 pt below, after a \bigskip, flush with it at the margin: the paragraph's
+    # flow (was "A = (M)" a picture and the words a box beside it)
+    slide = classify_page(matrix_paragraph(), BODY)
+    said = [" ".join(words(p).split()) for p in paragraphs(slide)]
+    assert said == ["is symmetric and has two real eigenvalues.", "Some unrelated words follow here."]
+    assert any(r.get("hole") for r in paragraphs(slide)[0]["runs"])
+    holes = [e for e in slide["elements"] if e["kind"] == "image"]
+    assert [e["role"] for e in holes] == ["math"]
+    assert 26 <= holes[0]["bbox"][0] and holes[0]["bbox"][2] <= 89  # "A =" and the matrix
+    assert slide["left_in_background"] == []
+
+
 def test_a_sentence_opening_on_an_inline_matrix_keeps_its_words():
     slide = classify_page(matrix_sentence(True), BODY)
     # (was one display picture of the whole sentence)

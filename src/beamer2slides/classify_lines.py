@@ -640,19 +640,29 @@ class LinesMixin(GraphicsMixin):
     def in_sentence(host: Line, box: Rect, gone: list[Line], lines: list[Line]) -> bool:
         """Whether the matrix in `box` after a word of `host` is in a sentence (`matrix_joined`),
         `gone` the lines that would join it: a word of prose before it on its row ("For A =",
-        "... is the matrix B ="), or its row flush with a line of words a line pitch or two above
-        or below (a paragraph's line opening on its formula, "A = (M) is symmetric"). Not a
-        display's \\text words after it (`\\[ M = (M) \\quad\\text{for all real numbers } a, b \\]`):
-        its row has no word before the matrix and is centred, 28 and 30 pt from the paragraph
-        lines around it, which start 61 pt left of it; joined, the display became a centred box
-        of its words with the matrix a hole in it."""
+        "... is the matrix B ="), an item's label opening the row (`\\item $B = (M)$ is the
+        identity`: an item is never a display), or its row flush with a line of words a line
+        pitch or two above or below, plus how far the matrix reaches past a line's depth (a
+        paragraph's line opening on its formula, "A = (M) is symmetric", 31 pt from the next
+        line after a \\bigskip: 2.9 em, the matrix 1.5 em under its baseline, 1.2 em past a
+        line's). Not a display's \\text words after it (`\\[ M = (M) \\quad\\text{for all real
+        numbers } a, b \\]`): its row has no word before the matrix, no label, and is centred,
+        starting 61 pt right of the paragraph lines 28 and 30 pt around it; joined, the display
+        became a centred box of its words with the matrix a hole in it. (With only a flush line
+        within 2.2 em, 818f84e split items 31 pt apart into "B =" with the bullet, the matrix and
+        a bulletless "is the identity", three such items' matrices one picture over them all.)"""
         lead = [s for s in host.spans if s.rect.x1 <= box.x0 + 0.5 and LinesMixin.prose_word(s)
                 and any(w not in OPERATOR_NAMES for w in WORD_RE.findall(s.text))]
         if lead:
             return True
+        first = min(host.spans, key=lambda s: s.rect.x0)
+        label = first.text.strip()
+        if first.rect.x1 <= box.x0 + 0.5 and len(host.spans) > 1 and (label in BULLET_GLYPHS or ENUM_RE.match(label)):
+            return True
         size = host.size
+        reach = max(0.0, host.baseline - box.y0 - 0.3 * size)  # (box is centred on the baseline: its depth past 0.3 em)
         return any(o is not host and not any(o is g for g in gone) and abs(o.x0 - host.x0) <= 1.5
-                   and 0.8 * size <= abs(o.baseline - host.baseline) <= 2.2 * size
+                   and 0.8 * size <= abs(o.baseline - host.baseline) <= 2.2 * size + reach
                    and any(LinesMixin.prose_word(s) and WORD_RE.search(s.text) for s in o.spans) for o in lines)
 
     @staticmethod

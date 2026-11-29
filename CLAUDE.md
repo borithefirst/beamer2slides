@@ -151,7 +151,7 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   under it no label (`wrapped_end` counts the bullet); a CMEX glyph hangs from its origin, so an inline `\sum` between words
   is joined to their line (`join_hanging_operators`) and becomes part of its formula hole, as
   an inline matrix's delimiters and rows do with the words of its row (`join_inline_matrices`:
-  two words of prose there, one before it or the row in a paragraph's flow, `in_sentence`, else
+  two words of prose there, one before it, an item's label or the row in a paragraph's flow, `in_sentence`, else
   a display: a display's \text words are none); an item that is all formula is one hole after its
   bullet, whatever italic words (`dx`) it holds: an item is never a display (`complex_or_item`);
   a limit line nearer another line's big operator is that one's (`limit_gap`).
