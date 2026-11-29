@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
 from .classify import classify
-from .debug import render_debug
+from .debug import clear_debug, render_debug
 from .extract import Reading, extract, extract_read, overlay_steps, select_overlays
 from .ir import deck_json
 from .notes import Prepared, notes_from_source, prepare_read, source_beside
@@ -109,7 +109,7 @@ def classify_pdf(pdf: Path, out: Path, overlays: str, check: str, tex: Path | No
                  debug: bool) -> "tuple[Path, RawDoc, JsonObject]":
     """raw.json and deck.json under `out`; `debug`: the debug overlays too (debug/slide-NNN.png:
     each page at 3 px/pt with classify's boxes drawn on it, 10-20% of an offline convert's
-    time, which convert spends only when asked: `--debug`)."""
+    time, which convert spends only when asked: `--debug`), else an earlier run's removed."""
     out.mkdir(parents=True, exist_ok=True)
     with Reading(pdf) as reading:
         prepared = notes_of(reading, out, tex)
@@ -128,6 +128,8 @@ def classify_pdf(pdf: Path, out: Path, overlays: str, check: str, tex: Path | No
     (out / "deck.json").write_text(json.dumps(deck, indent=1, ensure_ascii=False), encoding="utf-8")
     if debug:
         render_debug(pdf, classified, out / "debug", 3.0)
+    else:
+        clear_debug(out / "debug", ())   # (an earlier run's overlays are not this one's)
     s = classified["stats"]
     print(f"{pdf.name}: {len(classified['slides'])} slides, {s['chars_native']}/{s['chars']} chars native "
           f"({s['native_share']:.0%}) -> {out}")

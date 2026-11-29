@@ -1,7 +1,8 @@
 """Draw classification decisions on top of the PDF pages, for eyeballing."""
 
 import functools
-from collections.abc import Sequence
+import re
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -24,6 +25,9 @@ NATIVE: Rgb = (0.0, 0.65, 0.2)
 FIGURE: Rgb = (0.0, 0.55, 0.75)
 PANEL: Rgb = (0.9, 0.75, 0.0)
 UNKNOWN_REASON: Rgb = (0.0, 0.0, 0.0)
+
+DRAWN_NAME = re.compile(r"slide-\d{3,}\.png")
+"""What `render_debug` names a page's picture: the only files `clear_debug` ever removes."""
 
 
 class Canvas:
@@ -119,14 +123,33 @@ def _draw_element(page: Canvas, el: ir.Element) -> None:
 
 def render_debug(pdf: Path, deck: ir.Deck, out_dir: Path, zoom: float) -> list[Path]:
     """One picture per slide under `out_dir`: the page at `zoom` pixels per point with what
-    classify decided drawn over it."""
+    classify decided drawn over it; an earlier run's pictures of pages this deck has not are
+    removed (`clear_debug`)."""
     writer = PngWriter(PNG_WRITERS)  # (the pictures are written while the next page is drawn)
     try:
         paths = _render_debug(pdf, deck, out_dir, zoom, writer)
         writer.finish()
     finally:
         writer.close()
+    clear_debug(out_dir, {p.name for p in paths})
     return paths
+
+
+def clear_debug(out_dir: Path, drawn: Collection[str]) -> None:
+    """An earlier run's debug pictures in `out_dir` removed: each `DRAWN_NAME` file directly in it
+    that is not one of `drawn` (this run's names), and `out_dir` itself when that leaves it empty.
+    A convert without --debug (`drawn` empty) into a folder an earlier classify or --debug run drew
+    in left that run's overlays there, which the playground's page and the visual hunt's archive
+    show as this run's; a run of fewer pages left the pages after its last. Nothing else is
+    touched: no other file, no sub-folder, and nothing through a link (`out_dir` itself one, or a
+    picture that is)."""
+    if out_dir.is_symlink() or not out_dir.is_dir():
+        return
+    for f in out_dir.iterdir():
+        if f.name not in drawn and DRAWN_NAME.fullmatch(f.name) and not f.is_symlink() and f.is_file():
+            f.unlink()
+    if not drawn and not any(out_dir.iterdir()):
+        out_dir.rmdir()
 
 
 def _render_debug(pdf: Path, deck: ir.Deck, out_dir: Path, zoom: float, writer: PngWriter) -> list[Path]:

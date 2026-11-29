@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from beamer2slides import __main__ as cli
+from beamer2slides.debug import clear_debug
 
 from .test_page_release import PAGES, deck_pdf
 
@@ -43,3 +44,64 @@ def test_convert_asks_for_debug_overlays_by_its_flag_and_classify_always(
     with pytest.raises(SystemExit):
         cli.main()
     assert asked == [debug]
+
+
+def test_a_run_without_overlays_takes_an_earlier_runs_away(tmp_path: Path) -> None:
+    """A convert without --debug into a folder an earlier classify drew in left that run's
+    overlays, which the playground and the visual hunt show as this run's."""
+    path = tmp_path / "deck.pdf"
+    path.write_bytes(deck_pdf())
+    out = tmp_path / "out"
+    cli.classify_pdf(path, out, "last", "off", None, True)
+    assert len(list((out / "debug").glob("slide-*.png"))) == PAGES
+    cli.classify_pdf(path, out, "last", "off", None, False)
+    assert not (out / "debug").exists()
+
+
+def test_a_debug_run_of_fewer_pages_leaves_none_of_the_earlier_runs_after_them(tmp_path: Path) -> None:
+    path = tmp_path / "deck.pdf"
+    path.write_bytes(deck_pdf())
+    out = tmp_path / "out"
+    (out / "debug").mkdir(parents=True)
+    (out / "debug" / f"slide-{PAGES + 5:03}.png").write_bytes(b"an earlier, longer deck's page")
+    cli.classify_pdf(path, out, "last", "off", None, True)
+    assert sorted(p.name for p in (out / "debug").iterdir()) == [f"slide-{k + 1:03}.png" for k in range(PAGES)]
+
+
+def test_only_the_debug_pictures_are_ever_removed(tmp_path: Path) -> None:
+    """What the person keeps in debug/ stays, and so does the folder holding it."""
+    debug = tmp_path / "out" / "debug"
+    (debug / "notes").mkdir(parents=True)
+    for name in ("slide-001.png", "slide-2.png", "notes.txt", "page-001.png"):
+        (debug / name).write_bytes(b"x")
+    clear_debug(debug, ())
+    assert sorted(p.name for p in debug.iterdir()) == ["notes", "notes.txt", "page-001.png", "slide-2.png"]
+
+
+def test_nothing_is_removed_through_a_link(tmp_path: Path) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "slide-001.png").write_bytes(b"not ours")
+    debug = tmp_path / "out" / "debug"
+    debug.mkdir(parents=True)
+    linked = tmp_path / "linked"
+    try:
+        (debug / "slide-002.png").symlink_to(elsewhere / "slide-001.png")
+        linked.symlink_to(elsewhere, target_is_directory=True)
+    except OSError:
+        pytest.skip("this system makes no symbolic links (Windows without the privilege)")
+    clear_debug(debug, ())
+    assert [p.name for p in debug.iterdir()] == ["slide-002.png"]
+    clear_debug(linked, ())
+    assert (elsewhere / "slide-001.png").read_bytes() == b"not ours"
+
+
+def test_the_agents_inspect_without_debug_images_takes_an_earlier_runs_away(tmp_path: Path) -> None:
+    from beamer2slides.agent import AgentContext
+    from beamer2slides.agent.deck_tools import deck_inspect
+
+    (tmp_path / "talk.pdf").write_bytes(deck_pdf())
+    drawn = deck_inspect(AgentContext.offline(tmp_path), pdf="talk.pdf", checks=False, debug_images=True)
+    assert drawn.ok and len(list((tmp_path / "out" / "talk" / "debug").glob("slide-*.png"))) == PAGES
+    again = deck_inspect(AgentContext.offline(tmp_path), pdf="talk.pdf", checks=False, debug_images=False)
+    assert again.ok and not (tmp_path / "out" / "talk" / "debug").exists()

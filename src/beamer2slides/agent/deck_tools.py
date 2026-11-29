@@ -125,6 +125,9 @@ def _classify_into(j: Job, source: Path, out: Path, overlays: str,
         from ..debug import render_debug
         render_debug(pdf, classified, out / "debug", 3.0)
         j.artifact(out / "debug", "folder", "one PNG per slide with the classified boxes drawn on it")
+    else:
+        from ..debug import clear_debug
+        clear_debug(out / "debug", ())   # (an earlier run's overlays are not this one's)
     j.artifact(out / "raw.json", "json", "spans, images and drawings as the PDF gives them")
     j.artifact(out / "deck.json", "json", "the intermediate representation the deck is built from")
     facts: JsonObject = {
