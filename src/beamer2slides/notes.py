@@ -38,7 +38,8 @@ from typing import Literal
 
 from .classify_text import BULLET_GLYPHS, ENUM_RE, RAISED_MARKS, compose_accents, math_text
 from .extract import (JOIN_GAP, PageSpan, Reading, StepView, ViewSpan, _label, extract, extract_read,
-                      navigation_frame, page_chars, page_marks, readable, same_frame, shown_spans, step_view)
+                      alone_in_number, navigation_frame, page_chars, page_marks, readable, same_frame, shown_spans,
+                      step_view)
 from .fonts import font_info
 from .pdf import Char, Document, Drawing, Page, PdfDocument
 from .raw_types import RawDoc
@@ -590,9 +591,11 @@ def carried(notes: dict[int, str], labels: list[str], views: dict[int, StepView]
     question), as `select_overlays` does: a noframenumbering outline after a frame took that
     frame's note."""
     out = dict(notes)
+    alone = alone_in_number(labels, [view.title if (view := views.get(k)) is not None else None
+                                     for k in range(len(labels))])
     for k in range(len(labels) - 1):
         if k in out and labels[k] == labels[k + 1] and k in views and k + 1 in views \
-                and same_frame(views[k], views[k + 1]):
+                and same_frame(views[k], views[k + 1], alone[k]):
             out[k + 1] = union(out[k], out[k + 1]) if k + 1 in out else out[k]
     return out
 
@@ -706,10 +709,11 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
                 text = read_note(page, screens[page.index].note, header, screens[page.index])
                 if text:
                     notes[page.index] = text
-        # The pages' labels count pgfpages' sheets, not frames: a frame is a run of steps.
+        # The pages' labels count pgfpages' sheets, not frames: a frame is a run of steps (no
+        # number shared with another frame says otherwise, `same_frame`'s `alone`).
         labels: list[str] = []
         for k in everything:
-            same = k > 0 and same_frame(views[k - 1], views[k])
+            same = k > 0 and same_frame(views[k - 1], views[k], True)
             labels.append(labels[-1] if same else str(len(set(labels)) + 1))
         # keep the slide's half
         path.write_bytes(doc.save(pages=None, boxes={k: s.slide for k, s in screens.items()}))

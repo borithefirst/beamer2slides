@@ -1765,39 +1765,64 @@ def _body_words(view: StepView) -> set[str]:
         | {w for t in view.hidden for w in t.split()}
 
 
-def same_frame(a: StepView, b: StepView) -> bool:
+def same_frame(a: StepView, b: StepView, alone: bool) -> bool:
     """Whether page `b` is the overlay step after `a` of one frame (the caller sees that they share
-    the frame number). Where the navigation symbols say each page's frame, two frames are two
-    (`navigation_frame`). Otherwise steps share the title or nearly all of their text (a later
-    step shows what the earlier one did). Themes that don't count some frames (title and section
-    pages, noframenumbering ones) share numbers too, but neither their title nor their text. With
-    another title, only a step that keeps nearly all of its own words ("Quiz" -> "Quiz: answer"),
-    its title and the header and footer it shares with every frame left out, and keeps them
-    outside the next one's title and bands (`_body_words`): a figure-only frame under Madrid's
-    footline shared 10 of its 11 words with the outline after it, all but its title, a title
-    page all 7 of its own with that outline's footline, and \\frametitle<1>{Question}
-    \\frametitle<2>{Answer} over "Two plus two? \\pause Four." kept 3 of its 4 (0.75), the title
-    being the one lost. With the title the same,
-    \\only<n> may swap most of the words (a block's title and body, an image's caption): a third
-    is enough, title and footline included. Where the navigation symbols put both pages in one
-    frame and the titles open on other words, that is the frame's \\frametitle<n> changing: one
-    frame whatever its words. (The pages of a frame with allowframebreaks share their number,
-    their navigation frame too under noframenumbering, but beamer's continuation text ("I", "II",
-    "(cont.)") ends the same title, and their words differ; one set to nothing makes them one
-    frame.)"""
+    the frame number; `alone`: no page of another title shares it before them, `alone_in_number`).
+    Where the navigation symbols say each page's frame, two frames are two (`navigation_frame`),
+    and one frame under one title is one whatever \\only swapped. Otherwise steps share the title
+    or nearly all of their text (a later step shows what the earlier one did). Themes that don't
+    count some frames (title and section pages, noframenumbering ones) share numbers too, but
+    neither their title nor their text. With another title, only a step that keeps nearly all of
+    its own words ("Quiz" -> "Quiz: answer"), its title and the header and footer it shares with
+    every frame left out, and keeps them outside the next one's title and bands (`_body_words`): a
+    figure-only frame under Madrid's footline shared 10 of its 11 words with the outline after it,
+    all but its title, a title page all 7 of its own with that outline's footline, and
+    \\frametitle<1>{Question}\\frametitle<2>{Answer} over "Two plus two? \\pause Four." kept 3 of
+    its 4 (0.75), the title being the one lost. With the title the same, \\only<n> may swap most of
+    the words (a block's title and body, an image's caption): a third is enough, title and footline
+    included, where the pages hold their number alone. Where an uncounted frame of another title
+    shares it before them, the pages may be uncounted frames themselves, and a third of a step's
+    own words must recur in the next one's body: under Madrid with navigation symbols off, two
+    [noframenumbering] backups titled "Backup" after "Latency", tables "A 1 B 2" and "C 3 D 4",
+    shared 12 of their 15 words, all title and footline, and the first was lost (variations-5).
+    An \\only swap of a whole body there is two slides: both shown beats one lost unsaid; a step
+    with no words of its own (an image swapped) is still a step. Where the navigation symbols put
+    both pages in one frame and the titles open on other words, that is the frame's
+    \\frametitle<n> changing: one frame whatever its words. (The pages of a frame with
+    allowframebreaks share their number, their navigation frame too under noframenumbering, but
+    beamer's continuation text ("I", "II", "(cont.)") ends the same title, and their words differ;
+    one set to nothing makes them one frame.)"""
     if a.frame is not None and b.frame is not None and a.frame != b.frame:
         return False
-    wa, wb = _step_words(a), set(_step_words(b))
+    wa = _step_words(a)
     if not wa:
         return a.title == b.title
-    if a.title == b.title:
-        return sum(w in wb for w in wa) / len(wa) >= 0.3
-    if a.frame is not None and a.frame == b.frame and a.title.split()[:1] != b.title.split()[:1]:
+    if a.title == b.title and a.frame is not None and a.frame == b.frame:
         return True
+    if a.title == b.title and alone:
+        wb = set(_step_words(b))
+        return sum(w in wb for w in wa) / len(wa) >= 0.3
     own = [w for s in a.spans if s not in a.heading and not _repeated_furniture(s, a, b) for w in s.text.split()] \
         + [w for t in a.hidden for w in t.split()]
     body = _body_words(b)
+    if a.title == b.title:
+        return not own or sum(w in body for w in own) / len(own) >= 0.3
+    if a.frame is not None and a.frame == b.frame and a.title.split()[:1] != b.title.split()[:1]:
+        return True
     return bool(own) and sum(w in body for w in own) / len(own) >= 0.8
+
+
+def alone_in_number(labels: Sequence[str], titles: Sequence[str | None]) -> list[bool]:
+    """Per page, whether every page from the first of its label's run to it bears its title
+    (`titles`: None for a page not looked at): beamer numbers a frame's steps alike, and a frame
+    of another title before them in the run is an uncounted one ([noframenumbering] backups after
+    the frame they share their number with), so the number no longer says the pages are one frame
+    (`same_frame`'s `alone`)."""
+    out: list[bool] = []
+    for k, (label, title) in enumerate(zip(labels, titles)):
+        out.append(title is not None and (k == 0 or labels[k - 1] != label
+                                          or (out[-1] and titles[k - 1] == title)))
+    return out
 
 
 def select_overlays(raw: RawDoc, mode: str) -> RawDoc:
@@ -1808,8 +1833,9 @@ def select_overlays(raw: RawDoc, mode: str) -> RawDoc:
         return raw
     pages = raw["pages"]
     views = [raw_step_view(p, len(pages) - 1) for p in pages]
+    alone = alone_in_number([p["label"] for p in pages], [v.title for v in views])
     kept = [p for i, p in enumerate(pages) if i + 1 == len(pages)
-            or p["label"] != pages[i + 1]["label"] or not same_frame(views[i], views[i + 1])]
+            or p["label"] != pages[i + 1]["label"] or not same_frame(views[i], views[i + 1], alone[i])]
     return {**raw, "pages": kept, "overlays": {"mode": mode, "dropped": len(pages) - len(kept)}}
 
 

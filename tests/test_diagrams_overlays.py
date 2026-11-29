@@ -187,6 +187,48 @@ def test_a_title_page_before_an_uncounted_outline_is_no_step_of_it():
     assert kept(quiz, answer) == [1]
 
 
+def backup(index: int, title: str, rows: tuple[str, ...]) -> Page:
+    """A page of v5_backups (Madrid, navigation symbols off, label "1" on every page): its title,
+    its `rows` of a centred table, the footline."""
+    page = Page(index, "1")
+    page.words(title, 8.5, 20.1, size=TITLE_SIZE)
+    for k, row in enumerate(rows):
+        page.words(row, 169.1, 121.2 + 13.6 * k)
+    madrid_footline(page, "1 / 1")
+    return page
+
+
+def test_uncounted_backups_titled_alike_are_two_frames():
+    """variations-5: two [noframenumbering] backups titled "Backup" after the counted "Latency",
+    navigation symbols off: all three pages are labelled "1", and the backups' tables "A 1 B 2" and
+    "C 3 D 4" shared 12 of their 15 words, title and footline: the first backup was lost."""
+    latency = backup(0, "Latency", ("Median latency drops by a third.",)).raw()
+    a = backup(1, "Backup", ("A 1", "B 2")).raw()
+    b = backup(2, "Backup", ("C 3", "D 4")).raw()
+    assert kept(latency, a, b) == [0, 1, 2]
+    # a \pause in such a frame still is a step of it, and so is a step with no words of its own
+    # (an image \only swapped); a third image-only backup after them would be taken for one
+    assert kept(latency, backup(1, "Backup", ("A 1",)).raw(), backup(2, "Backup", ("A 1", "B 2")).raw()) == [0, 2]
+    assert kept(latency, backup(1, "Backup", ()).raw(), backup(2, "Backup", ()).raw()) == [0, 2]
+    # an \only swapping its whole body there is two slides, both shown rather than one lost
+    alpha = backup(1, "Backup", ("Alpha body one two three",)).raw()
+    beta = backup(2, "Backup", ("Beta copy four five six",)).raw()
+    assert kept(latency, alpha, beta) == [0, 1, 2]
+    # where the navigation symbols put both in one frame, they are one
+    frames = ((0, 0), (1, 2), (1, 2))
+    assert kept(*(navigated(p, f, 2) for p, f in zip((latency, alpha, beta), frames))) == [0, 2]
+    # in a frame that holds its number alone, the swap is one frame as before (t1's "Results"
+    # \only<1>{x}\only<2>{y}: the title and the footline are a third of its words)
+    before = backup(0, "Latency", ("Median latency drops by a third.",))
+    before.label = "12"
+    x, y = Page(1, "13"), Page(2, "13")
+    for page, word in ((x, "x"), (y, "y")):
+        page.words("Results", 8.5, 20.1, size=TITLE_SIZE)
+        page.words(word, 30.0, 121.2)
+        madrid_footline(page, "13 / 14")
+    assert kept(before.raw(), x.raw(), y.raw()) == [0, 2]
+
+
 def test_the_pages_of_an_uncounted_frame_with_breaks_stay_apart():
     """[allowframebreaks,noframenumbering] references under Madrid: both pages share the frame
     number and link to one frame, but beamer's continuation ends the same title ("References I",

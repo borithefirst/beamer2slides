@@ -328,6 +328,10 @@ def test_a_frames_last_step_carries_every_steps_note() -> None:
         figure, outline = frame_view("Architecture", "", first), frame_view("Outline", "1 Introduction", then)
         assert notes.carried({0: "Explain the three tiers."}, ["1", "1"], {0: figure, 1: outline}) == \
             {0: "Explain the three tiers."}
+    # v5_backups: uncounted backups titled alike after "Latency" share its number, not a frame
+    latency, a, b = frame_view("Latency", "Median latency", None), frame_view("Backup", "A 1 B 2", None), \
+        frame_view("Backup", "C 3 D 4", None)
+    assert notes.carried({1: "The first table."}, ["1", "1", "1"], {0: latency, 1: a, 2: b}) == {1: "The first table."}
 
 
 def test_pages_pair_in_order_or_frame_by_frame() -> None:
