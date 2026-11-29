@@ -580,8 +580,12 @@ def furniture(raw: RawDoc, body: float) -> dict[int, frozenset[str]]:
     block's. Nor in a sidebar set at \\small or larger (PaloAlto's sections at 9.96 pt of a
     10.91 pt body, over the 0.78 share `assign_reasons` takes as theme: 'Background | Field |
     trial | Conclusion' was a body box on every slide; at \\normalsize the sidebar's 'Edge
-    caching | M. Okafor' was the title page's title). The current section's highlight changes
-    only its colour, which the key leaves out. (`body_size` counts the same text as furniture.)
+    caching | M. Okafor' was the title page's title). A band's run may change its colour (the
+    current section's highlight), which the key leaves out; a sidebar's is furniture only on
+    every page in one colour, the layout's text: theme text that changes from slide to slide
+    is baked into each slide's background, and the sidebar's section list - the current one
+    highlighted, its subsections shown - was editable words in the release, a box of its own
+    beside the frame's. (`body_size` counts the same text as furniture.)
     What repeats is a run of words - spans of one size on one baseline, no more than 1.5 em
     apart - whole: one word that recurs in frame titles ("CMYK and greyscale", "Alpha and
     palette") is no furniture. "The same place" is within half an em across: centred furniture
@@ -594,12 +598,30 @@ def furniture(raw: RawDoc, body: float) -> dict[int, frozenset[str]]:
     def in_band(s: RawSpan, height: float) -> bool:
         return s["bbox"][3] <= FURNITURE_BAND * height or s["bbox"][1] >= (1 - FURNITURE_BAND) * height
 
-    def placed(page: RawPage) -> list[RawSpan]:
-        """The page's words furniture may be: no larger than the body, in a band or on a side's artwork."""
+    def banded(page: RawPage) -> list[RawSpan]:
+        """The page's words no larger than the body in its header or footer band."""
+        return [s for s in page["spans"] if s["size"] <= body + 0.05 and in_band(s, page["size"][1])]
+
+    def on_side(page: RawPage) -> list[RawSpan]:
+        """The page's words no larger than the body on a side's artwork, out of its bands."""
         sides = side_artwork(page)
-        return [s for s in page["spans"] if s["size"] <= body + 0.05 and (in_band(s, page["size"][1]) or any(
+        return [s for s in page["spans"] if s["size"] <= body + 0.05 and not in_band(s, page["size"][1]) and any(
             x0 <= 0.5 * (s["bbox"][0] + s["bbox"][2]) <= x1 and y0 <= 0.5 * (s["bbox"][1] + s["bbox"][3]) <= y1
-            for x0, y0, x1, y1 in sides))]
+            for x0, y0, x1, y1 in sides)]
+
+    def steady(runs_of: dict[int, list[WordRun]], found: dict[int, frozenset[str]]) -> dict[int, frozenset[str]]:
+        """Of the runs `found` repeated, those on every page in one colour: the layout's."""
+        colours: dict[FurnitureKey, set[tuple[str, ...]]] = {}
+        pages: dict[FurnitureKey, list[int]] = {}
+        for page in raw["pages"]:
+            for key, _, run in runs_of[page["index"]]:
+                if all(s["id"] in found[page["index"]] for s in run):
+                    colours.setdefault(key, set()).add(tuple(s["color"] for s in run))
+                    pages.setdefault(key, []).append(page["index"])
+        kept = {key for key, ps in pages.items() if len(colours[key]) == 1
+                and sorted(ps) == sorted(page["index"] for page in raw["pages"])}
+        return {page["index"]: frozenset(s["id"] for key, _, run in runs_of[page["index"]] if key in kept for s in run)
+                for page in raw["pages"]}
 
     def repeated(runs_of: dict[int, list[WordRun]]) -> dict[int, frozenset[str]]:
         """Page index -> the spans of its runs found at one place on half the frames and three."""
@@ -618,7 +640,10 @@ def furniture(raw: RawDoc, body: float) -> dict[int, frozenset[str]]:
     frames = len({page.get("label") for page in raw["pages"]})
     if frames < 3:
         return {}
-    found = repeated({page["index"]: word_runs(placed(page)) for page in raw["pages"]})
+    band = repeated({page["index"]: word_runs(banded(page)) for page in raw["pages"]})
+    side_runs = {page["index"]: word_runs(on_side(page)) for page in raw["pages"]}
+    side = steady(side_runs, repeated(side_runs))
+    found = {page["index"]: band[page["index"]] | side[page["index"]] for page in raw["pages"]}
     under = underlay(raw, body, found, repeated({page["index"]: word_runs(page["spans"]) for page in raw["pages"]}))
     return {page["index"]: found[page["index"]] | under[page["index"]] for page in raw["pages"]}
 

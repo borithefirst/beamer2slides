@@ -74,17 +74,19 @@ def layout_words(d: JsonObject) -> list[str]:
 
 # ---------------------------------------------------------------- a sidebar at \small
 
-def sidebar_frame(n: int, current: int, sections: list[str], panel: bool) -> tuple[Page, list[str]]:
-    """A PaloAlto frame: the sidebar's sections at 9.96 pt (the current one white, the others
-    pale), then the frame's title and two body lines; returns the page and its sidebar's span
-    ids. With no `panel` the same sections stand in the body area: a
-    \\tableofcontents[currentsection] repeated on section pages."""
+def sidebar_frame(n: int, current: int, sections: list[str], panel: bool) -> tuple[Page, list[str], list[str]]:
+    """A PaloAlto frame: the sidebar's short title at the body size in white, its sections at
+    9.96 pt (the current one white, the others pale), then the frame's title and two body
+    lines; returns the page, its sidebar title's span ids and its sections'. With no `panel`
+    the same words stand in the body area: a \\tableofcontents[currentsection] repeated on
+    section pages."""
     page = Page(n)
     page.fill((0.0, 0.0, W, H), "#ffffff")
     page.fill((0.0, 0.0, W, 44.8), "#3333b3")
     x = 3.0 if panel else 120.0
     if panel:
         page.fill(SIDEBAR, "#3333b3")
+    short = [s["id"] for s in page.words("Edge caching", x, 66.0, BODY, "#ffffff")]
     side: list[str] = []
     for k, section in enumerate(sections):
         color = "#ffffff" if k == current else "#8585d1"
@@ -92,34 +94,40 @@ def sidebar_frame(n: int, current: int, sections: list[str], panel: bool) -> tup
     page.words(f"Frame number {n + 1}", 53.0, 26.0, 14.35, "#ffffff")
     page.words("Twelve base stations in two cities, one cache each.", 59.0 if panel else 30.0, 190.0, BODY, "#000000")
     page.words("The hit ratio was about one half of all requests.", 59.0 if panel else 30.0, 204.0, BODY, "#000000")
-    return page, side
+    return page, short, side
 
 
-def test_sidebar_sections_as_large_as_small_are_furniture() -> None:
-    # (9.96 / 10.91 = 0.913, over the 0.78 theme share: 'Background | Field trial | Conclusion'
-    # was a body box on every slide, the current section's white the only difference)
+def test_a_sidebars_steady_words_are_furniture_and_its_changing_ones_a_box_of_their_own() -> None:
+    # (a \normalsize sidebar's 'Edge caching', the same on every slide, was the title page's
+    # title: it is the layout's. The sections at 9.96 / 10.91 = 0.913, over the 0.78 theme share,
+    # change with the current one's highlight: theme text that changes is baked, so they stay
+    # the slide's words - in a box of their own, not the frame's body or title)
     built = [sidebar_frame(n, min(n, 2), SECTIONS, True) for n in range(4)]
-    found = C.furniture(doc([p for p, _ in built]), BODY)
-    for n, (_, side) in enumerate(built):
-        assert set(side) <= found[n], n
-    d = deck_json(C.classify(doc([p for p, _ in built])))
-    for n, (_, side) in enumerate(built):
+    found = C.furniture(doc([p for p, _, _ in built]), BODY)
+    for n, (_, short, side) in enumerate(built):
+        assert set(short) <= found[n] and not set(side) & found[n], n
+    d = deck_json(C.classify(doc([p for p, _, _ in built])))
+    assert "Edge caching" in layout_words(d)
+    for n, (_, short, side) in enumerate(built):
         els = texts(d, n)
-        assert not any(sid in e["spans"] for e in els for sid in side), [words_of(e) for e in els]
-        assert any("Twelve base stations" in words_of(e) for e in els)
+        assert not any(sid in e["spans"] for e in els for sid in short), [words_of(e) for e in els]
+        holder = [e for e in els if set(side) & set(e["spans"])]
+        assert len(holder) == 1 and set(side) <= set(holder[0]["spans"]), [words_of(e) for e in els]
+        assert holder[0]["role"] == "body" and "Twelve" not in words_of(holder[0]), words_of(holder[0])
+        assert any(e["role"] == "title" and words_of(e) == f"Frame number {n + 1}" for e in els)
 
 
 def test_sections_repeated_in_the_body_area_are_no_furniture() -> None:
     # (no side artwork under them: a \tableofcontents[currentsection] on each section page stays
     # the page's list)
     built = [sidebar_frame(n, min(n, 2), SECTIONS, False) for n in range(4)]
-    found = C.furniture(doc([p for p, _ in built]), BODY)
-    assert not any(sid in found[n] for n, (_, side) in enumerate(built) for sid in side)
+    found = C.furniture(doc([p for p, _, _ in built]), BODY)
+    assert not any(sid in found[n] for n, (_, short, side) in enumerate(built) for sid in short + side)
 
 
 def test_a_sidebar_on_two_frames_is_no_furniture() -> None:
     built = [sidebar_frame(n, n, SECTIONS, True) for n in range(2)]
-    assert C.furniture(doc([p for p, _ in built]), BODY) == {}
+    assert C.furniture(doc([p for p, _, _ in built]), BODY) == {}
 
 
 # ---------------------------------------------------------------- a background template's watermark
