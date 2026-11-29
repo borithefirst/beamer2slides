@@ -10,6 +10,7 @@ from dataclasses import replace
 from . import bidi
 from .classify_graphics import GraphicsMixin
 from .classify_model import INLINE_PICTURE, Line, PageLink, Rect, Span, extension_font, new_line, new_span
+from .classify_tables import PLAIN_CELL_CHARS
 from .classify_text import (
     BULLET_GLYPHS, DISPLAY_WORD_SHARE, ENUM_RE, ENUM_SEP_EM, LABEL_SEP_EM, MATH_OPERATORS, OPERATOR_NAMES, WORD_RE,
     compose_accents, is_code, is_mono, prose_share, type3_symbol, type3_text_page,
@@ -50,7 +51,8 @@ LABEL_COLUMN_WORDS = 3  # a label in a column of its own (`join_label_column`): 
 # and lines broken by \\, stand one \baselineskip apart, 1.2-1.25 em at every LaTeX size
 # (13.55 pt in a p{2.2cm}l schedule, an l@{\hspace{3em}}l key/value table: codereview6 lab).
 # Items set close (\itemsep=0pt, enumitem's nosep) stand a \baselineskip apart too, and hang their
-# texts only by a label that is the text's own face and colour in bold (`emboldened`).
+# texts only under a label that is the text's own face and colour in bold (`emboldened`), and only
+# when an item is no table cell: wrapped, or longer than `PLAIN_CELL_CHARS`.
 ITEM_STEP_EM = 1.35
 # A trailing comment's opening, the words right of an aligned code column's spaces
 COMMENT_RE = re.compile(r"(#|//|--|%|;|/\*|\(\*|<!--)")
@@ -420,8 +422,9 @@ class LinesMixin(GraphicsMixin):
         list only under labels in bold of their texts' face and colour, as acronym and a
         description set them (`emboldened`): a tabular's keys in a colour of their own
         (\\color{blue}Speed, gray years) or a column of red words beside bold ones
-        (\\column{0.2\\textwidth}) stay rows; its \\textbf column of a p{} width ending more
-        than 2 em before every text, with no head row, reads as a list - nothing tells them apart."""
+        (\\column{0.2\\textwidth}) stay rows. Nor does the bold alone tell a nosep list from a
+        tabular's \\textbf keys: such a stack is a list only by an item no table cell holds (wrapped
+        under its text, or longer than `PLAIN_CELL_CHARS`); else its rows stay plain_tables'."""
         def look(s: Span) -> tuple[str, str]:
             return s.color, s.font
 
@@ -509,6 +512,7 @@ class LinesMixin(GraphicsMixin):
             if id(first[0]) in taken:
                 continue
             stack = [first]
+            tight = False  # (an item closer than ITEM_STEP_EM under the one before)
             while True:
                 label, text = stack[-1]
                 em = size[id(text)]
@@ -523,8 +527,16 @@ class LinesMixin(GraphicsMixin):
                 if any(bottom < base(l) < base(p[0]) and rect[id(l)].x1 > rect[id(label)].x0
                        and rect[id(l)].x0 < rect[id(text)].x1 for l in near(bottom, base(p[0]))):
                     break  # (a line between them that is neither: no list's)
+                tight = tight or base(p[0]) - bottom < ITEM_STEP_EM * em
                 stack.append(p)
             if len(stack) < 2:
+                continue
+            if tight and not any(wrapped_under(l, t) or len("".join(s.text for s in t.spans).strip()) > PLAIN_CELL_CHARS
+                                 for l, t in stack):
+                # Set close, bold keys of the text's face are a tabular's as often (\textbf{Input} &
+                # the raw sensor data, l@{\hspace{3em}}l or p{2.6cm}l: codereview8 lab s1, s2) as a
+                # nosep list's: only an item no table cell holds - wrapped under its text, or longer
+                # than plain_tables' cells - says list; else the rows are left to plain_tables
                 continue
             mine = {id(l) for pair in stack for l in pair}
             x0, x_text = rect[id(first[0])].x0, rect[id(first[1])].x0

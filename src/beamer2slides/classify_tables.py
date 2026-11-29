@@ -479,7 +479,7 @@ class TablesMixin(PageState):
             size = split[i][0][0].size
 
             def ok(r: tuple[list[Line], list[list[Span]]]) -> bool:
-                return len(r[1]) == k >= 2 and all(len("".join(s.text for s in c).strip()) <= 30 for c in r[1]) \
+                return len(r[1]) == k >= 2 and all(len("".join(s.text for s in c).strip()) <= PLAIN_CELL_CHARS for c in r[1]) \
                     and abs(r[0][0].size - size) <= 0.5 and one_baseline(r[1])
             while j + 1 < len(split) and ok(split[i]) and ok(split[j + 1]) and \
                     split[j + 1][0][0].baseline - split[j][0][0].baseline <= 2.0 * size:
@@ -529,6 +529,10 @@ class TablesMixin(PageState):
             })
         return tables
 
+
+PLAIN_CELL_CHARS = 30
+"""The most characters a rule-less table's cell holds (`plain_tables`): a tabular's cells are short,
+words set in columns; longer runs are prose."""
 
 ROW_BASELINE_SLACK = 0.5
 """How far apart (pt) the cells of a rule-less table's row may stand: TeX sets a tabular row's

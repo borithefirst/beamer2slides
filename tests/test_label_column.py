@@ -250,3 +250,51 @@ def test_close_rows_under_labels_in_a_colour_of_their_own_hang_nothing():
                  for t, x0, x1, base, font, _ in acronyms(28.35, 112.14, CLOSE, "CMSSBX10", "CMSS10")]
         slide = classify_page(page(words, []), BODY)
         assert not any("\t" in p for ps in texts(slide) for p in ps)
+
+
+# Tabulars with \textbf keys in the text's colour, rows a \baselineskip apart (codereview8 lab s1,
+# s2): bold keys of the text's face, as a nosep acronym list's, but every text a table cell's.
+def key_rows(keys: list[tuple[str, float]], text_x: float, texts_: list[list[tuple[str, float]]]) -> list[Word]:
+    out: list[Word] = []
+    for k, ((key, x1), words) in enumerate(zip(keys, texts_)):
+        base = 114.75 + 13.55 * k
+        out.append((key, 28.35, x1, base, "CMSSBX10", "#000000"))
+        x = text_x
+        for word, width in words:
+            out.append((word, x, x + width, base, "CMSS10", "#000000"))
+            x += width + 3.64
+    return out
+
+
+def test_bold_keys_of_an_l_tabular_stay_a_table():
+    # \begin{tabular}{@{}l@{\hspace{3em}}l@{}} \textbf{Input} & the raw sensor data \\ ...
+    words = key_rows([("Input", 54.71), ("Output", 64.18), ("Loss", 49.86)], 96.92,
+                     [[("the", 14.41), ("raw", 16.11), ("sensor", 27.7), ("data", 20.03)],
+                      [("the", 14.41), ("predicted", 41.37), ("labels", 25.38)],
+                      [("cross-entropy", 59.95), ("on", 11.08), ("the", 14.41), ("batch", 25.28)]])
+    slide = classify_page(page(words, []), BODY)
+    assert cells(slide) == [[["Input", "the raw sensor data"], ["Output", "the predicted labels"],
+                             ["Loss", "cross-entropy on the batch"]]]
+
+
+def test_bold_days_of_a_p_tabular_stay_a_table():
+    # \begin{tabular}{@{}p{2.6cm}l@{}} \textbf{Monday} & Introduction and logistics \\ ...
+    words = key_rows([("Monday", 68.09), ("Tuesday", 68.6), ("Friday", 58.49)], 114.0,
+                     [[("Introduction", 55.79), ("and", 16.5), ("logistics", 35.84)],
+                      [("Trees", 24.1), ("and", 16.5), ("forests", 29.34)], [("Boosting", 40.28)]])
+    slide = classify_page(page(words, []), BODY)
+    assert cells(slide) == [[["Monday", "Introduction and logistics"], ["Tuesday", "Trees and forests"],
+                             ["Friday", "Boosting"]]]
+
+
+def test_a_close_set_acronym_list_of_short_items_is_a_list_by_its_wrapped_item():
+    # Short descriptions, every one a table cell's length - but the last wraps under its text
+    rows: list[Row] = [(113.4, "SGD", [("stochastic", 45.14), ("gradient", 37.05)]),
+                       (126.95, "SVRG", [("variance", 36.83), ("reduced", 35.14)]),
+                       (140.5, "Adam", [("adaptive", 38.13), ("moment", 37.19)]),
+                       (154.05, None, [("estimation", 47.07)])]
+    words = [(t, x0, x1, base, font, "#000000") for t, x0, x1, base, font, _ in
+             acronyms(28.35, 112.14, rows, "CMSSBX10", "CMSS10")]
+    slide = classify_page(page(words, []), BODY)
+    [box] = texts(slide)
+    assert [p.split("\t")[0] for p in box if "\t" in p] == ["SGD", "SVRG", "Adam"]
