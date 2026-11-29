@@ -256,7 +256,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   picture (`tick_row`, `axis_titles`, `axis_label_column`, `release_stranded_labels`; a label is
   12 columns, an ideograph two, with no 。，、, `short_label`); a caption
   ("Figure:") stays text, and a short line beside a photo is no label (rasters with no drawing
-  within `PHOTO_CLEAR_EM`, `raster_regions`: its labels are its pixels). A legend box is never a
+  within `PHOTO_CLEAR_EM`, `raster_regions`: its labels are its pixels, words with their middle
+  on it; a name above it reaches into it by a \lineskip). A legend box is never a
   highlight; a drawn frame is a panel (`box_outline`); a chart's bar series are not panels. A
   figure box ends at a band drawn after it (`clip_to_bands`). A display formula is one picture
   grown to its glyph ink (`render.grow_to_ink`, CMEX ink hangs an em below its box); a bar as

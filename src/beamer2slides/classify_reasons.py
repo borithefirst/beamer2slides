@@ -817,7 +817,10 @@ class ReasonsMixin(FiguresMixin):
         # (A photo - raster images with no drawing near, `raster_regions` - labels only words
         # printed on it: its own labels are its pixels. "Alice Smith" 5.05 pt under a headshot,
         # within 0.8 em, went into its picture, and "Lead" under that by the chain. pgfplots'
-        # raster plot has drawn axes and keeps its tick labels, as a TikZ icon node its label.)
+        # raster plot has drawn axes and keeps its tick labels, as a TikZ icon node its label.
+        # Printed on it is with the line's middle on it: TeX sets a photo under a name a \lineskip
+        # under its descenders, and "Alice Smith"'s font box ran 1.37 pt into the headshot under it
+        # (baseline 98.46, photo top 99.46): the name went into the photo's picture.)
         # (Nor is the box or circle a list number is drawn on - Berlin's squares, [circle] - or a
         # vector ball: "Steps" 6.9 pt over the first square, under 0.8 em, went into the
         # background as its label, its list native beside it.)
@@ -839,7 +842,7 @@ class ReasonsMixin(FiguresMixin):
                     continue
                 words = [s for s in line.content if s.text.strip() and not TICK_NUMBER_RE.fullmatch(s.text.strip())]
                 nearby = [reg for reg in regions if reg.distance(line.rect) <= 0.8 * line.size] + \
-                    [p for p in photos if p.intersects(line.rect)]
+                    [p for p in photos if p.intersects(line.rect) and p.y0 <= line.rect.cy <= p.y1]
                 if any(id(reg) not in bare for reg in nearby) or (nearby and not words):
                     line.reason = "figure"
                     if any(id(reg) not in bare for reg in nearby):

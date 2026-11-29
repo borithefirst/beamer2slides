@@ -82,6 +82,25 @@ def test_names_under_photos_stay_text():
     assert len(figures) == 3 and all(e["bbox"][3] <= 152 for e in figures)
 
 
+def test_a_name_above_its_photo_stays_text():
+    # variations-3: a minipage's \textbf{Alice Smith}\\ \includegraphics: TeX sets the photo a
+    # \lineskip under the descenders, and the name's font box (bottom 100.84) ran 1.37 pt into
+    # the photo (top 99.46): read as printed on it, the name went into its picture
+    words = spans(TITLE + [("Alice", "CMSSBX10", 10.909, 152.46, 176.91, 89.94, 98.46),
+                           ("Smith", "CMSSBX10", 10.909, 180.92, 210.34, 89.94, 98.46)])
+    slide = classify_page(page(words, [image(0, [153.07, 99.46, 209.76, 167.49])], []), BODY)
+    assert "Alice Smith" in texts(slide)
+    figures = [e for e in slide["elements"] if e["kind"] == "image"]
+    assert len(figures) == 1 and figures[0]["bbox"][1] > 97
+
+
+def test_a_word_printed_on_a_photo_is_its_picture():
+    # and a short label whose letters lie on the photo (a name tag across a headshot) is its pixels
+    words = spans(TITLE + [("Alice", "CMSSBX10", 10.909, 160.0, 184.45, 140.0, 148.52)])
+    slide = classify_page(page(words, [image(0, [153.07, 99.46, 209.76, 167.49])], []), BODY)
+    assert "Alice" not in " ".join(texts(slide))
+
+
 def test_a_raster_with_drawn_axes_keeps_its_label():
     # pgfplots' \addplot graphics: the heatmap a raster, its axis lines drawn: the cluster is
     # mixed, and "Time" under its x-axis is the plot's, as any chart's axis label
