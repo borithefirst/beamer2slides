@@ -22,7 +22,7 @@ from ..arrays import Pixels
 from .api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Box, Char,
                   Drawing, DrawingItem, EmbeddedImage, ImageInfo, Link, Mark, MarkParams, Matrix, Metadata, PageLink,
                   PageObject, PdfError, Point, Segment, UriLink, add_stroke, char_box, fill_drawing, font_metrics,
-                  join_surrogates, joins, mul, pixel_bounds, render_matrix, stretch_across, trace,
+                  glyph_texts, join_surrogates, joins, mul, pixel_bounds, render_matrix, stretch_across, trace,
                   transform_box)
 
 if TYPE_CHECKING:
@@ -187,13 +187,14 @@ def _intersect(box: Box, clip: Box) -> Box:
 
 @dataclass(frozen=True, kw_only=True)
 class _FontInfo:
-    """What chars reads of a font once per page: its page-local id (-1 for no font), base name
-    and api.font_metrics."""
+    """What chars reads of a font once per page: its page-local id (-1 for no font), base name,
+    api.font_metrics and api.glyph_texts."""
 
     font_id: int
     name: str
     ascent: float
     descent: float
+    texts: Mapping[int, str]
 
 
 class Page:
@@ -333,12 +334,14 @@ class Page:
             if font:
                 R.FPDFFont_GetAscent(font, ctypes.c_float(1.0), asc)
                 R.FPDFFont_GetDescent(font, ctypes.c_float(1.0), dsc)
-            ascent, descent = font_metrics(asc.value, dsc.value, _font_program(font) if font else b"")
+            program = _font_program(font) if font else b""
+            ascent, descent = font_metrics(asc.value, dsc.value, program)
             font_id = -1
             if font:
                 font_id = len(self._fonts)
                 self._fonts.append(font)
-            fonts[key] = _FontInfo(font_id=font_id, name=name, ascent=ascent, descent=descent)
+            fonts[key] = _FontInfo(font_id=font_id, name=name, ascent=ascent, descent=descent,
+                                   texts=glyph_texts(program))
         return fonts[key]
 
     def chars(self) -> list[Char]:
@@ -368,6 +371,8 @@ class Page:
             map_error = bool(R.FPDFText_HasUnicodeMapError(tp, i))
             if R.FPDFText_IsHyphen(tp, i):
                 text = "-"  # a hyphen ending a line: the text page reports it as U+0002
+            elif map_error and name != "Type3" and u in info.texts:
+                text = info.texts[u]  # a TeX glyph name PDFium does not know (LuaTeX's MSAM10 ▶)
             elif u == 0 or map_error and name != "Type3":
                 text = chr(0xFFFD)  # no Unicode for the glyph (TeX math extension fonts): not its character code
             R.FPDFText_GetCharOrigin(tp, i, x, y)

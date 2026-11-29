@@ -28,12 +28,14 @@ items follow the conventions the pipeline was tuned on:
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator, Literal, Mapping, Protocol, Sequence, TypedDict, Union, runtime_checkable
 
 from ..arrays import Pixels
 from ..typing_compat import assert_never
+from .tex_glyph_names import TEX_GLYPHS
 
 Point = tuple[float, float]
 Box = tuple[float, float, float, float]
@@ -441,6 +443,37 @@ def font_metrics(ascent: float, descent: float, program: bytes) -> tuple[float, 
         total = ascent - descent
         ascent, descent = ascent / total, descent / total
     return ascent, descent
+
+
+PFB_SEGMENT = b"\x80\x01"  # a .pfb file's first segment header: its 6 bytes stand before the clear text
+TYPE1_ENCODED = re.compile(rb"dup\s+(\d+)\s*/([^\s/\[\]{}()<>%]+)\s+put")
+
+
+def type1_encoding(program: bytes) -> dict[int, str]:
+    """A Type 1 font program's own encoding, code -> glyph name, read from its clear text
+    (`/Encoding 256 array ... dup 73 /trianglerightsld put ... readonly def`); empty for another
+    kind of program and for one encoded by StandardEncoding (what TeX writes into a font the
+    PDF re-encodes with /Differences)."""
+    start = len(PFB_SEGMENT) + 4 if program[:2] == PFB_SEGMENT else 0
+    if program[start:start + 2] != b"%!":
+        return {}
+    end = program.find(b"eexec", start)
+    clear = program[start:end if end >= 0 else len(program)]
+    at = clear.find(b"/Encoding")
+    if at < 0 or clear[at + 9:at + 40].split()[:1] == [b"StandardEncoding"]:
+        return {}
+    return {int(code): name.decode("latin-1") for code, name in TYPE1_ENCODED.findall(clear, at)
+            if int(code) < 256}
+
+
+def glyph_texts(program: bytes) -> dict[int, str]:
+    """Text for the codes of a Type 1 font whose glyph names PDFium's lookup (FreeType's psnames:
+    the Adobe Glyph List) misses, by TeX Live's glyphtounicode.tex (`tex_glyph_names`), code ->
+    text. pdfTeX writes those names into every Type 1 font's ToUnicode (\\pdfgentounicode), LuaTeX
+    writes no ToUnicode: its MSAM10's trianglerightsld, beamer's ▶ item bullet, and
+    greaterorequalslant (⩾) read as U+FFFD, the bullets lost and every ⩾ a formula hole. A backend
+    reads a char with no Unicode (a map error) of a font with this table as its text."""
+    return {code: TEX_GLYPHS[name] for code, name in type1_encoding(program).items() if name in TEX_GLYPHS}
 
 
 def pixel_bounds(zoom: float, box: Box) -> tuple[int, int, int, int]:

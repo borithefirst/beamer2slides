@@ -66,8 +66,10 @@ decorations) is a picture, or baked into a per-slide background picture.
   pixel of the slide shown 1600 px wide (`render.hairline`, `HAIRLINE_SLIDE_PX`): our 8 px/pt
   crops drew 0.1 pt lines that Slides' downscale washed out. A char without Unicode or of a
   joining script (Arabic...) keeps its loose box as its advance, never the font's width
-  (`api.joins`: that is the isolated form's). **PDFium is not thread-safe**: every PDF read stays
-  on the main thread.
+  (`api.joins`: that is the isolated form's). A char without Unicode of a Type 1 font reads its
+  program's glyph name through glyphtounicode.tex (`api.glyph_texts`, `pdf/tex_glyph_names.py` from
+  `tools/tex_glyph_names.py`: lualatex writes no ToUnicode, MSAM10's ▶ bullet was U+FFFD).
+  **PDFium is not thread-safe**: every PDF read stays on the main thread.
 - **No public links**: pictures reach Slides inside the imported .pptx, never as shared Drive files.
 - **Fidelity is measured on Google's own renderer** (`getThumbnail` vs the PDF page), never a local
   preview. Font substitutes are calibrated (`tools/calibrate.py`, `calibration/fonts.json`,

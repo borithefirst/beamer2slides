@@ -207,6 +207,15 @@ Each of these was a diff against PDFium until it was ported:
     `api.joins`) keeps its loose box too: the font's width for its Unicode value is the first code
     the ToUnicode maps back, the isolated form, while the glyph drawn is the joined one (LuaTeX's
     medial yeh, 3.5 pt drawn, was given 10.91; `test_a_joined_letter_keeps_its_own_width`).
+  - A char with no Unicode of a Type 1 font reads as the text TeX Live's glyphtounicode.tex gives
+    the glyph name its program's own /Encoding says for its code (`api.glyph_texts`, the 351 names
+    FreeType's psnames misses in `pdf/tex_glyph_names.py`, written by `tools/tex_glyph_names.py`).
+    pdfTeX writes those names into a ToUnicode (\pdfgentounicode), lualatex writes none, so its
+    MSAM10's trianglerightsld (beamer's ▶ item bullet) and greaterorequalslant (⩾) are U+FFFD on
+    PDFium's text page: the bullets were lost and every ⩾ a formula hole. Only the program's encoding is read: neither backend sees a
+    /Differences there, which a font re-encoded by a map's .enc (lualatex, T1, lmodern) has; the
+    table holds no AGL name, so such a code is wrong only where both name a TeX-only glyph
+    (`test_a_tex_glyph_name_without_tounicode_reads_as_pdftex_maps_it`).
   - A stroked text object (Tr 1, 2, 5, 6) has its box inflated by half the line width, in floats
     (CFX_FloatRect::Inflate). A Type 3 text object keeps the real Tr for that: only its glyphs are
     forced to fill. A Tr outside 0..7 is ignored (`SetTextRenderingModeFromInt`). Found by reading

@@ -13,6 +13,7 @@ embedded font programs - fontTools."""
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterator, Mapping, Sequence
 
@@ -21,7 +22,7 @@ import numpy as np
 from ...arrays import Pixels, RGBA
 from ..api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Box, Char,
                    EmbeddedImage, Link, PageLink, PageObject, PdfError, UriLink, char_box, font_metrics,
-                   join_surrogates, joins, mul, pixel_bounds, render_matrix, stretch_across, trace,
+                   glyph_texts, join_surrogates, joins, mul, pixel_bounds, render_matrix, stretch_across, trace,
                    transform_box)
 from ..api import Drawing, ImageInfo, Matrix, Metadata, Rgb, Segment, add_stroke, fill_drawing
 from .content import FontCache, Parser, PObj
@@ -39,7 +40,20 @@ if TYPE_CHECKING:
 _CS_ABBREVIATIONS = {"G": "DeviceGray", "RGB": "DeviceRGB", "CMYK": "DeviceCMYK", "I": "Indexed"}
 _CS_CODES = {name: code for code, name in COLOR_SPACES.items()}
 
-FontInfo = tuple[int, str, float, float]  # (font_id, name, ascent, descent)
+
+@dataclass(frozen=True, kw_only=True)
+class FontInfo:
+    """What chars reads of a font once per page, as pdfium_backend._FontInfo: its page-local id,
+    base name, api.font_metrics and api.glyph_texts."""
+
+    font_id: int
+    name: str
+    ascent: float
+    descent: float
+    texts: Mapping[int, str]
+
+
+NO_FONT = FontInfo(font_id=-1, name="", ascent=0.9, descent=-0.1, texts={})
 
 
 def _direction_r2l(pdf: PdfFile) -> bool:
@@ -122,7 +136,7 @@ class Page:
         self._bounds: list[Box] | None = None
         self._textpage: TextPage | None = None
         self._fonts: list[Font] = []             # font_id -> Font
-        self._font_info: dict[int, FontInfo] = {}   # id(Font) -> (font_id, name, ascent, descent)
+        self._font_info: dict[int, FontInfo] = {}   # id(Font) -> what chars reads of it
         # CPDF_PageImageCache lives as long as the page: a JPEG decoded smaller stays so
         self._image_cache: ImageCache = {}
         self._hairline = 0.0    # pt: the thinnest stroke `render` draws (set_hairline)
@@ -226,7 +240,8 @@ class Page:
                                            font.program_data or b"")
             font_id = len(self._fonts)
             self._fonts.append(font)
-            self._font_info[key] = (font_id, name, ascent, descent)
+            self._font_info[key] = FontInfo(font_id=font_id, name=name, ascent=ascent, descent=descent,
+                                            texts=glyph_texts(font.program_data or b""))
         return self._font_info[key]
 
     def chars(self) -> list[Char]:
@@ -238,14 +253,14 @@ class Page:
                 continue
             obj = ci.obj
             font = obj.font if obj is not None else None
-            if font is not None:
-                font_id, name, ascent, descent = self._font(font)
-            else:
-                font_id, name, ascent, descent = -1, "", 0.9, -0.1
+            info = self._font(font) if font is not None else NO_FONT
+            font_id, name, ascent, descent = info.font_id, info.name, info.ascent, info.descent
             u = ci.unicode
             text = chr(u) if u < 0x110000 else chr(0xFFFD)
             if ci.type == HYPHEN:
                 text = "-"
+            elif ci.type == NOT_UNICODE and name != "Type3" and u in info.texts:
+                text = info.texts[u]  # a TeX glyph name PDFium does not know (api.glyph_texts)
             elif u == 0 or ci.type == NOT_UNICODE and name != "Type3":
                 text = chr(0xFFFD)
             m = ci.matrix

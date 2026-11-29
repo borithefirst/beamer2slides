@@ -288,6 +288,97 @@ def test_a_joined_letter_keeps_its_own_width(backend: PdfBackend) -> None:
         doc.close()
 
 
+def type1_program(encoding: dict[int, str], widths: dict[str, int]) -> tuple[bytes, int]:
+    """A Type 1 font program as LuaTeX embeds a subset of MSAM10: its own encoding vector naming
+    `encoding`'s codes, a triangle for every glyph of `widths` (name -> advance, 1000 em). Returns
+    the program and the length of its clear text (/Length1)."""
+    from fontTools.misc import eexec
+    from fontTools.misc.psCharStrings import T1CharString
+
+    def charstring(program: T1CharString) -> bytes:
+        program.compile()
+        code = program.bytecode
+        assert isinstance(code, bytes)  # (what compile made)
+        encrypted, _ = eexec.encrypt(b"\0\0\0\0" + code, 4330)
+        return encrypted
+
+    vector = b"".join(b"dup %d /%s put\n" % (code, name.encode()) for code, name in sorted(encoding.items()))
+    clear = (b"%!PS-AdobeFont-1.0: MSAM10 003.002\n11 dict begin\n/FontType 1 def\n/FontName /ABCDEF+MSAM10 def\n"
+             b"/PaintType 0 def\n/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n/FontBBox {0 -200 1000 800} readonly def\n"
+             b"/Encoding 256 array\n0 1 255 {1 index exch /.notdef put} for\n" + vector + b"readonly def\n"
+             b"currentdict end\ncurrentfile eexec\n")
+    glyphs = {".notdef": 500, **widths}
+    strings = b"".join(b"/%s %d RD " % (name.encode(), len(cs)) + cs + b" ND\n" for name, cs in (
+        (n, charstring(T1CharString(program=[0, w, "hsbw", 50, 0, "rmoveto", 0, 700, "rlineto", w - 100, -350,
+                                             "rlineto", "closepath", "endchar"]))) for n, w in glyphs.items()))
+    subr = charstring(T1CharString(program=["return"]))
+    private = (b"dup /Private 8 dict dup begin\n/RD{string currentfile exch readstring pop}executeonly def\n"
+               b"/ND{noaccess def}executeonly def\n/NP{noaccess put}executeonly def\n/lenIV 4 def\n"
+               b"/MinFeature{16 16} def\n/password 5839 def\n/BlueValues [] def\n"
+               b"/Subrs 1 array\ndup 0 %d RD " % len(subr) + subr + b" NP\nND\n"
+               b"2 index /CharStrings %d dict dup begin\n" % len(glyphs) + strings +
+               b"end\nend\nreadonly put\nnoaccess put\ndup /FontName get exch definefont pop\n"
+               b"mark currentfile closefile\n")
+    binary, _ = eexec.encrypt(b"\0\0\0\0" + private, 55665)
+    trailer = (b"0" * 64 + b"\n") * 8 + b"cleartomark\n"
+    return clear + binary + trailer, len(clear)
+
+
+def no_tounicode_pdf() -> bytes:
+    """A page of MSAM10 as lualatex embeds it: a Type 1 subset with no /ToUnicode (latex.ltx sets
+    \\pdfgentounicode for pdfTeX only) and no /Encoding, its glyph names its own: code 0x49
+    trianglerightsld (beamer's item bullet), 0x3E greaterorequalslant, 0x41 an AGL name (A) and
+    0x42 a name nobody knows."""
+    from beamer2slides.devtools import render_torture_text as T
+
+    encoding = {0x3E: "greaterorequalslant", 0x41: "A", 0x42: "unheardof", 0x49: "trianglerightsld"}
+    data, clear = type1_program(encoding, {"greaterorequalslant": 778, "A": 722, "unheardof": 500,
+                                           "trianglerightsld": 778})
+    widths = b" ".join(b"%d" % {0x3E: 778, 0x41: 722, 0x42: 500, 0x49: 778}.get(code, 0) for code in range(0x3E, 0x4A))
+    font = (b"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+MSAM10 /FirstChar 62 /LastChar 73"
+            b" /Widths [%s] /FontDescriptor @1@ >>" % widths)
+    desc = (b"<< /Type /FontDescriptor /FontName /ABCDEF+MSAM10 /Flags 4 /FontBBox [0 -200 1000 800]"
+            b" /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 40 /FontFile @2@ >>")
+    program = (b"<< /Length %d /Length1 %d /Length2 %d /Length3 0 >>\nstream\n" % (len(data), clear, len(data) - clear)
+               + data + b"\nendstream")
+    spec = T.FontSpec(name="msam", kind="type1", objects=[font, desc, program], codes=list(encoding),
+                      two_byte=False)
+    return T.pdf_bytes(b"BT /F0 10.9091 Tf 20 100 Td <49> Tj ET BT /F0 10.9091 Tf 20 80 Td <3E> Tj ET"
+                       b" BT /F0 10.9091 Tf 20 60 Td <41> Tj ET BT /F0 10.9091 Tf 20 40 Td <42> Tj ET", [spec])
+
+
+def test_a_tex_glyph_name_without_tounicode_reads_as_pdftex_maps_it(backend: PdfBackend) -> None:
+    """lualatex writes no ToUnicode for a Type 1 font, so PDFium reads its glyph names, through
+    FreeType's Adobe Glyph List. MSAM10's are TeX's own: beamer's ▶ item bullet (trianglerightsld)
+    and ⩾ (greaterorequalslant) read as U+FFFD under lualatex, as ▶ and ⩾ under pdflatex (whose
+    ToUnicode glyphtounicode.tex writes): every lualatex deck's default items lost their bullets
+    and every ⩾ became a formula hole. Both read through glyphtounicode.tex now (api.glyph_texts);
+    an AGL name reads as before, a name nobody knows stays U+FFFD, and the advance stays the loose
+    box of a char without Unicode."""
+    doc = backend.open(no_tounicode_pdf())
+    try:
+        chars = sorted(doc[0].chars(), key=lambda c: c.origin[1])
+        assert [c.c for c in chars] == ["▶", "⩾", "A", "�"]
+        assert {c.font for c in chars} == {"MSAM10"}
+        bullet = chars[0]
+        assert bullet.exact_advance
+    finally:
+        doc.close()
+
+
+def test_a_type1_programs_own_encoding_names_its_codes() -> None:
+    """Its clear text's `dup code /name put` lines; nothing for StandardEncoding (TeX's for a font
+    the PDF re-encodes) or for a program of another kind."""
+    program, _ = type1_program({0x49: "trianglerightsld", 0x41: "A"}, {"trianglerightsld": 778, "A": 722})
+    assert api.type1_encoding(program) == {0x41: "A", 0x49: "trianglerightsld"}
+    assert api.glyph_texts(program) == {0x49: "▶"}
+    standard = program.replace(program[program.index(b"/Encoding"):program.index(b"currentdict end")],
+                               b"/Encoding StandardEncoding def\n")
+    assert api.type1_encoding(standard) == {}
+    assert api.type1_encoding(b"\x80\x01\x10\x00\x00\x00" + program) == {0x41: "A", 0x49: "trianglerightsld"}
+    assert api.type1_encoding(b"\x01\x00\x04\x04 a CFF program") == {}
+
+
 def test_joining_scripts_are_named_by_their_blocks() -> None:
     """Arabic (its presentation forms too), Syriac, N'Ko and Mongolian join; Hebrew, Thaana, Latin
     and the CJK compatibility forms beside Arabic's presentation forms do not."""
