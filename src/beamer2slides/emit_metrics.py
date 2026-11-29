@@ -370,16 +370,25 @@ def text_regular(font: str) -> tuple[str, CmFace] | None:
     return f"{family}/regular", TEXT_ADVANCES[family]["regular"]
 
 
-def mono_pitch(run: SetRun, design: float) -> float:
+def mono_pitch(run: SetRun) -> float:
     """The advance (em of the run's size) a monospaced run's columns have in the PDF, which its
-    Roboto Mono (ROBOTO_MONO_ADVANCE_EM) is sized to: a listing's grid pitch when the PDF set code
-    on a column grid in a proportional face (`pitch`, classify's `span.grid`), a monospaced
-    TEXT_ADVANCES face's one advance (Inconsolata's 0.5 em), else CMTT's at its optical size."""
+    Roboto Mono (ROBOTO_MONO_ADVANCE_EM) is sized to: the run's `pitch` where classify says one (a
+    listing's grid in a proportional face, `span.grid`; listings' columns=fixed, `wide_columns`;
+    a face nobody measured, `classify_text.own_pitches`), else its face's `assumed_pitch`."""
     if run.pitch is not None and run.pitch > 0:
         return run.pitch
-    face = text_face_of(run)
+    return assumed_pitch(run.font)
+
+
+def assumed_pitch(font: str) -> float:
+    """The advance (em) emit sets a monospaced font's runs to when they say no `pitch`: a
+    monospaced TEXT_ADVANCES face's one advance (Inconsolata's 0.5 em), else CMTT's at the font's
+    optical size (10 pt where it has none)."""
+    face = text_face(font)
     pitch = None if face is None else monospaced_pitch(face[1])
-    return pitch if pitch is not None else CMTT_ADVANCE_EM * design_width(DESIGN_WIDTH["mono"], design)
+    design = font_info(font).design_size
+    return pitch if pitch is not None else CMTT_ADVANCE_EM * design_width(DESIGN_WIDTH["mono"],
+                                                                          10 if design is None else design)
 
 
 def monospaced_pitch(face: CmFace) -> float | None:
@@ -550,7 +559,7 @@ class FontMapper:
         text_ratios = None if run.family == "mono" or info.design_size is not None else \
             self.text_ratios(run.font, run.family, run.bold, run.italic)
         if run.family == "mono":
-            factor = ROBOTO_MONO_ADVANCE_EM / mono_pitch(run, design)
+            factor = ROBOTO_MONO_ADVANCE_EM / mono_pitch(run)
         elif text_ratios is not None:
             # A TeX text face other than Computer Modern (Libertine, Bera, DejaVu, Palatino...): its
             # factor is what its own advances predict for the calibration sentences in the substitute,

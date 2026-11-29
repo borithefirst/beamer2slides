@@ -8,8 +8,10 @@ from beamer2slides import extract
 from beamer2slides.classify import PageClassifier
 from beamer2slides.classify_model import Span, new_line, new_paragraph
 from beamer2slides.classify_tables import numbered_listing
+from beamer2slides.classify_paragraphs import set_run
+from beamer2slides.emit_metrics import FontMapper
 from beamer2slides.fonts import font_info
-from beamer2slides.ir import TextElement
+from beamer2slides.ir import Run, TextElement
 from beamer2slides.pdf import Char, char_box
 from beamer2slides.raw_types import RawSpan
 
@@ -185,3 +187,49 @@ def test_an_algorithm_between_rules_is_no_table() -> None:
     assert not numbered_listing(rows(row(1, "a", 20.0, "1:"), row(2, "b", 20.0, "3:"), row(3, "c", 20.0, "4:")))
     assert not numbered_listing(rows(row(1, "Condition", 20.0, "1"), row(2, "Action", 20.0, "2"),
                                      row(3, "Rule", 20.0, "3")))
+
+
+def libertinus_line(mono: str, advance_em: float) -> list[RawSpan]:
+    """libertinus (fonts-6) p0: 'Code lives in train_lora.py and sans words inside.', its code in a
+    9.273 pt monospaced face of `advance_em` (Libertinus Mono's is 0.640 em); the first code word
+    carries the word space before it, as the PDF's does, and the underscore between is a rule."""
+    size = 9.273
+    adv = advance_em * size
+
+    def span(i: int, text: str, font: str, x0: float, x1: float, at: float) -> RawSpan:
+        return {"id": f"p0s{i}", "text": text, "font": font, "size": at, "color": "#000000", "alpha": 255,
+                "origin": [x0, 158.78], "bbox": [x0, 158.78 - 0.75 * at, x1, 158.78 + 0.25 * at],
+                "dir": [1.0, 0.0], "smallcaps": False}
+    train = 107.78 + 2.73 + 5 * adv
+    lora = train + 3.33
+    end = lora + 7 * adv
+    return [span(0, "Code lives in", "LibertinusSans-Regular", 50.16, 107.78, 10.909),
+            span(1, " train", mono, 107.78, train, size),
+            span(2, "lora.py", mono, lora, end, size),
+            span(3, " and sans words inside.", "LibertinusSans-Regular", end, end + 103.6, 10.909)]
+
+
+def mono_runs(spans: list[RawSpan]) -> list[Run]:
+    return [r for box in text_boxes(spans) for p in box["paragraphs"] for r in p["runs"] if r["family"] == "mono"]
+
+
+def test_a_mono_face_nobody_measured_is_sized_to_its_own_advance() -> None:
+    # fonts-6: Libertinus Mono (0.640 em) was sized as CMTT (0.525 em), Roboto Mono 8.1 pt for
+    # 9.27: 18% small. Its runs say the advance its words show, which emit sizes Roboto Mono to.
+    runs = mono_runs(libertinus_line("LibertinusMono-Regular", 0.640))
+    assert runs and {r.get("pitch") for r in runs} == {0.64}
+    assert {FontMapper().size_of(set_run(r, r["text"]), 1.0) for r in runs} == {("Roboto Mono", 9.9)}
+
+
+def test_a_cmtt_like_or_unmeasurable_mono_face_keeps_cmtt_s_advance() -> None:
+    # a 0.525 em face nobody measured (txtt, CM Bright's HFTL) is CMTT-like: no pitch, as before
+    assert all(r.get("pitch") is None for r in mono_runs(libertinus_line("txtt", 0.525)))
+    # a face named mono whose words are not one advance per letter says none
+    spans = libertinus_line("LibertinusMono-Regular", 0.640)
+    spans[1]["text"], spans[1]["bbox"][0] = "train", spans[1]["bbox"][0] + 2.73
+    spans[2]["bbox"][2] = spans[2]["bbox"][0] + 7 * 0.5 * 9.273
+    assert all(r.get("pitch") is None for r in mono_runs(spans))
+    # nor does a face emit knows the advance of: Computer Modern's (CMTT8), a Google face (DejaVu
+    # Sans Mono), a TEXT_ADVANCES one (Inconsolata), whatever the page gives it
+    for font in ("CMTT8", "DejaVuSansMono", "Inconsolatazi4-Regular"):
+        assert all(r.get("pitch") is None for r in mono_runs(libertinus_line(font, 0.640))), font

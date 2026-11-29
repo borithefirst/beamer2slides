@@ -10,8 +10,9 @@ from typing import Literal, Protocol, TypedDict
 
 from . import bidi
 from .classify_model import ACCENTS, OUTLINE_MIN, Line, Paragraph, Rect, Span, column_x0
+from .emit_metrics import assumed_pitch
 from .extract import FURNITURE_BAND, JOIN_GAP
-from .fonts import MATH_ITALIC_RE, font_info, google_font, written_advance
+from .fonts import MATH_ITALIC_RE, font_info, google_font, metrics_family, written_advance
 from .ir import BulletShape, CardBox, Family, Label, Script
 from .ir import Paragraph as ParagraphJson
 from .ir import Run
@@ -1559,6 +1560,43 @@ def on_columns(runs: list[Run], pitch: float) -> list[Run]:
     return [{**r, "pitch": round(pitch / r["size"], 4)}
             if r["family"] == "mono" and r.get("pitch") is None and not r.get("hole") and r["size"] > 0 else r
             for r in runs]
+
+
+# How far off the advance emit assumes for it (`emit_metrics.assumed_pitch`: CMTT's 0.525 em) the
+# PDF's advance of a monospaced face nobody measured may be before its runs say the PDF's
+# (`own_pitches`). Libertinus Mono's is 0.640 em: sized as CMTT, its Roboto Mono came out 18%
+# small (8.1 pt for 9.27). kpfonts' Tt-Kp (0.530), CM Bright's HFTL (0.525) and txtt (0.525)
+# stay as they were.
+OWN_PITCH_TOL = 0.03
+
+
+def own_pitches(spans: list[Span]) -> dict[str, float]:
+    """The advance (em) the PDF gives the glyphs of each monospaced font of `spans` that emit has
+    no measure of (no Computer Modern optical size, no TEXT_ADVANCES face, no Google face of its
+    own), where its words show one and it is more than OWN_PITCH_TOL off `assumed_pitch`. A word's
+    width over its letters is the advance where glyphs fill their columns: every word's within
+    WIDE_COLUMNS of the narrowest's (listings' columns=fixed spreads longer words 11-18% wider,
+    `wide_columns`, and a proportional face named mono varies more; neither says one)."""
+    ems: dict[str, list[float]] = {}
+    for s in spans:
+        if s.info.family == "mono" and s.info.design_size is None and s.grid is None and s.size > 0 \
+                and len(s.text) >= 2 and " " not in s.text and s.text == s.text.strip() and google_font(s.font) is None \
+                and metrics_family(s.font) is None:
+            ems.setdefault(s.font, []).append(s.rect.w / len(s.text) / s.size)
+    out: dict[str, float] = {}
+    for font, widths in ems.items():
+        pitch = statistics.median(widths)
+        if max(widths) <= WIDE_COLUMNS * min(widths) and abs(pitch / assumed_pitch(font) - 1) > OWN_PITCH_TOL:
+            out[font] = round(pitch, 4)
+    return out
+
+
+def with_own_pitches(runs: list[Run], pitches: dict[str, float]) -> None:
+    """Gives the monospaced runs of a font of `pitches` (`own_pitches`) that say no pitch of their
+    own that one, which emit sizes their Roboto Mono to (emit_metrics.mono_pitch)."""
+    for r in runs:
+        if r["family"] == "mono" and r.get("pitch") is None and not r.get("hole") and r["font"] in pitches:
+            r["pitch"] = pitches[r["font"]]
 
 
 def code_indent(par: Paragraph, box_x0: float, pitch: float | None) -> str:

@@ -21,6 +21,7 @@ element emit cannot take fails the checker. `ir.deck_json` is the same deck as J
 import re
 import statistics
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import replace
 
 from . import ir
@@ -31,7 +32,7 @@ from .classify_model import Paragraph, box_outline, new_span, upright_ellipse  #
 from .classify_graphics import without_page_frame
 from .classify_paragraphs import FURNITURE_BAND, TITLE_STEP
 from .classify_reasons import ReasonsMixin
-from .classify_text import TITLE_BAND, body_size, math_text
+from .classify_text import TITLE_BAND, body_size, math_text, own_pitches, with_own_pitches
 from .classify_text import (  # noqa: F401 (callers take these from here)
     bullet_shape, card_text, compose_accents, first_word_width, gap_between, hyphen_cut, label_of, math_family,
     math_pieces, negate, span_runs, type3_symbol,
@@ -287,6 +288,12 @@ class PageClassifier(ReasonsMixin):
 
         chars_total = sum(len(s["text"].strip()) for s in self.raw["spans"])
         chars_native = sum(len(s["text"].strip()) for s in self.raw["spans"] if s["id"] in text_spans)
+        # A monospaced face nobody measured is sized to the advance the PDF gives it (own_pitches).
+        pitches = own_pitches(spans)
+        if pitches:
+            for runs in run_lists(elements, theme_texts):
+                with_own_pitches(runs, pitches)
+
         # Span ids name page objects (render switches them off, checks look them up): a character
         # the page draws as a rule has none, and is in the text through its runs alone.
         drawn = {s.id for s in spans if s.drawn} | set(self.inline_pictures)
@@ -305,6 +312,22 @@ class PageClassifier(ReasonsMixin):
             "figure_regions": [r.as_list() for r in self.regions],
             "stats": {"chars": chars_total, "chars_native": chars_native},
         }
+
+
+def run_lists(elements: list[ir.Element], theme_texts: list[ir.ThemeText]) -> Iterator[list[ir.Run]]:
+    """Every list of runs a slide's elements and theme texts hold: paragraphs, table cells,
+    diagram labels and the text boxes of their cards."""
+    for t in theme_texts:
+        yield from (p["runs"] for p in t["paragraphs"])
+    for e in elements:
+        if e["kind"] == "text":
+            yield from (p["runs"] for p in e["paragraphs"])
+        elif e["kind"] == "table":
+            yield from (cell for row in e["cells"] for cell in row)
+        elif e["kind"] == "diagram":
+            for node in e["nodes"]:
+                yield from node["paragraphs"]
+                yield from (p["runs"] for box in node["text"] or [] for p in box["paragraphs"])
 
 
 def ball_number(bullet: ir.Bullet, label: ir.Label) -> str:

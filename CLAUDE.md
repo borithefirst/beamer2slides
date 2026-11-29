@@ -281,7 +281,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   statements no formulas, `numbered_statement`, nor an unnumbered algorithm's, a statement a
   paragraph, by a bold keyword in its block, `pseudocode_statement`; a vline on a foot is a `bare_rule`); a
   mono listing on columns wider than its glyphs (listings' columns=fixed: 0.6 em over CMTT's
-  0.525) carries its block's column `pitch` (`classify_text.wide_columns`, `WIDE_COLUMNS`); a
+  0.525) carries its block's column `pitch` (`classify_text.wide_columns`, `WIDE_COLUMNS`), a
+  mono face nobody measured the advance its words show (`own_pitches`: Libertinus Mono 0.64); a
   line's baseline is the one most of its letters stand on (`Line.main`); code lines are never
   formulas. A prose line wrapped onto all-\texttt/\url words keeps them (only a code paragraph or
   a listing's first line, `opens_listing`, refuses; a \url wrapped on, one link across its lines, opens none); a code box takes only lines starting within
