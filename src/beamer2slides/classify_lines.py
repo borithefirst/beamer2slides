@@ -27,6 +27,15 @@ NUMBERING_RE = re.compile(r"^\(?(\d{1,2}(\.\d{1,2}){0,3}|[a-z]|[ivx]{1,4})[.)]?$
 CODE_LABEL_RE = re.compile(r"^[A-Z]{1,3}\d{1,2}[a-z]?[.:)]?$")
 GUTTER_PROSE_EM = 8.0  # a column's line beside a gutter is wider than this; ticks and table cells are not
 CODE_GAP_EM = 6.0  # monospaced words this far apart on a row are one code line, aligned by spaces
+# One listing's aligned columns (R's anova() and str() in a bare verbatim) leave at most this many
+# advances clear through its rows: a right-aligned column's one space, str's 'num  3' two. Two
+# listings side by side leave their columns' separation and the left one's ragged end (`listing_columns`).
+LISTING_CHANNEL_ADV = 2.1
+# A verbatim's words stand whole advances apart to the PDF's 0.01 pt (24.0 advances from 'NULL' to
+# '31'); three \texttt columns of a tabular 25.07 apart are on no listing's grid ('Release(...)'
+# 2.06 advances before the next column's 'Drain(shard/42)', engtalk talk1).
+LISTING_GRID_ADV = 0.03
+LISTING_ROW_EM = 1.8  # one listing's rows chain at most this far apart (classify_paragraphs' LISTING_PITCH_EM)
 # A gap between two words of prose on a row wider than a word space (0.33 em in LM Sans) or a
 # sentence's (0.44 em) may be a gutter, and gutter() is asked. Columns set with [onlytextwidth]
 # abut: the only gap between them is a line's ragged end plus a word space, 0.52 and 0.63 em on two
@@ -417,13 +426,15 @@ class LinesMixin(GraphicsMixin):
                         and not any(s.info.family != "mono" and re.fullmatch(r"\d{1,4}", s.text.strip()) for s in (a, b)):
                     parent[find(i)] = find(j)  # a listing's line: a comment far right of its code is spaces
                 elif same_row and both_mono and abs(a.size - b.size) <= 0.05 * big \
-                        and (gap <= CODE_GAP_EM * big or one_grid(a, b) and gap <= 0.6 * self.W) \
+                        and (gap <= CODE_GAP_EM * big or (one_grid(a, b) or self.listing_columns(spans, a, b))
+                             and gap <= 0.6 * self.W) \
                         and artwork[i] == artwork[j] and panel[i] == panel[j] \
                         and not between(i, j, True) \
-                        and (self.comment_column(a, b) or not self.gutter(spans, a, b, big)):
+                        and (self.comment_column(a, b) or self.listing_columns(spans, a, b)
+                             or not self.gutter(spans, a, b, big)):
                     # code aligned in columns (Haskell's guards "| n <= 1      = 1", a comment
-                    # column on one listing's grid): its spaces, unless the gap is a gutter
-                    # between two listings side by side
+                    # column on one listing's grid, R's output in columns): its spaces, unless
+                    # the gap is a gutter between two listings side by side
                     parent[find(i)] = find(j)
         self.join_hanging(spans, held, hanging, parent, find)
         groups: dict[int, list[Span]] = {}
@@ -643,6 +654,55 @@ class LinesMixin(GraphicsMixin):
         pitch = left.rect.w / len(left.text)
         cols = (right.rect.x0 - left.rect.x0) / pitch if pitch > 0 else 0.5
         return abs(cols - round(cols)) <= 0.1
+
+    @staticmethod
+    def listing_columns(spans: list[Span], a: Span, b: Span) -> bool:
+        """`a` and `b` are words of one listing's aligned columns: monospaced spans of one font
+        and size a whole number of advances apart, with at most LISTING_CHANNEL_ADV advances of
+        their gap clear through the listing's rows (the spans on that grid, rows chained
+        LISTING_ROW_EM apart). R's anova() in a bare verbatim, as pandoc and R Markdown write an
+        output chunk, was cut into overlapping boxes: 'NULL' stood 10.5 em before its '31',
+        past CODE_GAP_EM, and gutter_of took the columns' gaps for gutters ('24.228' 4.20 em
+        before '30', 'num' 1.05 em before str()'s values: other rows had gaps there too), though
+        the header's 'Resid.' and 'Deviance' run across them and leave one advance clear
+        (generators-2). Two listings side by side are seldom on one grid (to LISTING_GRID_ADV),
+        and leave at least the columns' separation clear on every row."""
+        left, right = (a, b) if a.rect.x0 < b.rect.x0 else (b, a)
+        if left.info.family != "mono" or right.font != left.font or abs(left.size - right.size) > 0.01 * left.size \
+                or not left.text or not right.text:
+            return False
+        # (the font's advance, read off all its words: one letter's box, rounded to 0.01 pt, is
+        # 0.17% off, 0.035 advances over 20)
+        alike = [s for s in spans if s.font == left.font and abs(s.size - left.size) <= 0.01 * left.size and s.text]
+        pitch = sum(s.rect.w for s in alike) / sum(len(s.text) for s in alike)
+        if pitch <= 0 or any(abs(s.rect.w / len(s.text) - pitch) > 0.02 * pitch for s in (left, right)):
+            return False
+
+        def on_grid(s: Span) -> bool:
+            cols = (s.rect.x0 - left.rect.x0) / pitch
+            return s.font == left.font and abs(s.size - left.size) <= 0.01 * left.size and s.text.strip() != "" \
+                and abs(cols - round(cols)) <= LISTING_GRID_ADV
+        if not on_grid(right):
+            return False
+        grid = [s for s in spans if on_grid(s)]
+        bases = sorted({s.baseline for s in grid})
+        lo = hi = left.baseline
+        for y in bases:  # (down from the row, then up)
+            if hi < y <= hi + LISTING_ROW_EM * left.size:
+                hi = y
+        for y in reversed(bases):
+            if lo - LISTING_ROW_EM * left.size <= y < lo:
+                lo = y
+        x0, x1 = left.rect.x1, right.rect.x0
+        ink = sorted((max(s.rect.x0, x0), min(s.rect.x1, x1)) for s in grid
+                     if s is not a and s is not b and lo - 0.5 <= s.baseline <= hi + 0.5
+                     and s.rect.x1 > x0 and s.rect.x0 < x1)
+        widest, at = 0.0, x0
+        for s0, s1 in ink:
+            widest = max(widest, s0 - at)
+            at = max(at, s1)
+        widest = max(widest, x1 - at)
+        return widest <= LISTING_CHANNEL_ADV * pitch
 
     @staticmethod
     def drop_hanging_glyphs(lines: list[Line]) -> list[Line]:

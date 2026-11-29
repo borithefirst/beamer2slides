@@ -325,7 +325,10 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   line's baseline is the one most of its letters stand on (`Line.main`); code lines are never
   formulas. A prose line wrapped onto all-\texttt/\url words keeps them (only a code paragraph or
   a listing's first line, `opens_listing`, refuses; a \url wrapped on, one link across its lines, opens none); a code box takes only lines starting within
-  its width, 1.35 em or its listing's own pitch apart (`at_listing_pitch`: scaled mono, 1.55 em).
+  its width, 1.35 em or its listing's own pitch apart (`at_listing_pitch`: scaled mono, 1.55 em; off a panel a
+  blank line's whole steps, `listing_steps`, its numbers' too; a dedent on its grid); one listing's aligned
+  columns, at most `LISTING_CHANNEL_ADV` advances clear through its rows, are spaces, no gutter
+  (`listing_columns`: R's anova() in a bare verbatim).
 - `image`: figure regions (TikZ, plots, raster images with their labels) as pictures. A bare
   `\includegraphics` keeps the author's file byte for byte when it decodes identically
   (`classify.bare_image`, `render.image_file`); one wider than 0.6 W is an image panel only with

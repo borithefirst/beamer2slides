@@ -1205,9 +1205,18 @@ class ParagraphsMixin(LinesMixin):
         gap = par.first.baseline - last.last.baseline
         if par.first.code_number or head.first.code_number:
             # A listing's line numbers: one right-aligned column (a blank line has none), whose
-            # wider numbers may reach out of the listing's panel.
-            return par.first.code_number and head.first.code_number and 0 < gap <= 2.6 * par.size \
-                and abs(par.rect.x1 - max(p.rect.x1 for p in box)) <= 1.0
+            # wider numbers may reach out of the listing's panel. They stand a line of their code
+            # apart: 2.6 of their own size, or the pitch of the code beside them, a blank line's
+            # steps too (`listing_steps`): metropolis's \linespread{1.15} set fancyvrb's \tiny
+            # 5.98 pt numbers 15.58 pt apart beside 10.91 pt code, 2.61 em, and each number was a
+            # box of its own (generators-4).
+            if not (par.first.code_number and head.first.code_number and gap > 0
+                    and abs(par.rect.x1 - max(p.rect.x1 for p in box)) <= 1.0):
+                return False
+            beside = [l.size for l in self.all_lines for n in (par.first, last.last)
+                      if not l.code_number and l.content and is_code(l.content)
+                      and abs(l.baseline - n.baseline) <= 0.3 * n.size and l.rect.x0 > n.rect.x1]
+            return gap <= 2.6 * par.size or any(self.listing_steps(size, gap) for size in beside)
         panel = self.panel_of(par.rect)
         if panel != self.panel_of(head.rect):
             return False
@@ -1220,8 +1229,8 @@ class ParagraphsMixin(LinesMixin):
             # was spaces in one and the box's own position in the next).
             between = Rect(box_rect.x0, last.last.baseline + 0.1, box_rect.x1, par.first.baseline - par.size)
             return not any(b.rect.intersects(between) for b in blockers)
-        if not 0 < gap <= 2.6 * max(par.size, last.size):
-            return False
+        if not 0 < gap or gap > 2.6 * max(par.size, last.size) and not code:
+            return False  # (code's steps are its pitch's, blank lines too: below)
         if par.size <= 0.85 * last.size and par.rect.y0 >= (1 - FURNITURE_BAND) * self.H \
                 and (gap > 1.5 * last.size or self.printed_over(par)):
             # Smaller words at the foot of the page, set well apart under the box's last line or
@@ -1245,9 +1254,26 @@ class ParagraphsMixin(LinesMixin):
             # edge); within LISTING_INDENT_EM it is the listing's, indented past the lines so far
             # (a JSON object opening on '{', a label then instructions 8 spaces in: cut there,
             # the indentation lost).
-            if not (box_rect.x0 - 1.5 <= par.rect.x0 < max(box_rect.x1, box_rect.x0 + LISTING_INDENT_EM * par.size)):
+            # A line starting left of the box within LISTING_INDENT_EM on the box's column grid
+            # (`code_pitch`) is the listing's too, dedented: R's anova() header stands five
+            # columns in, its rows from the listing's edge (generators-2).
+            dedent = box_rect.x0 - LISTING_INDENT_EM * par.size <= par.rect.x0 < box_rect.x0 - 1.5 \
+                and code_pitch([s for p in box + [par] for s in p.spans], par.rect.x0) is not None
+            if not (dedent or box_rect.x0 - 1.5 <= par.rect.x0 < max(box_rect.x1, box_rect.x0 + LISTING_INDENT_EM * par.size)):
                 return False
-            return gap <= (1.5 if grid_code(par) else 1.35) * par.size or self.at_listing_pitch(par, gap)
+            if gap <= (1.5 if grid_code(par) else 1.35) * par.size or self.at_listing_pitch(par.size, gap):
+                return True
+            # Off a panel, a blank line in the listing: the gap whole steps of its pitch, nothing
+            # between. An unshaded verbatim (pandoc's default style, a fancyvrb Verbatim) was cut at
+            # each blank line, 27.10 pt = 2 x 13.55; two listings one under the other stand
+            # their \topsep apart, pandoc's 20.33 pt, 1.5 steps (generators-5).
+            if abs(par.size - last.size) > 0.05 * par.size or not self.listing_steps(par.size, gap):
+                return False
+            between = Rect(min(box_rect.x0, par.rect.x0), last.last.baseline + 0.5, max(box_rect.x1, par.rect.x1),
+                           par.first.baseline - 0.5)
+            return not any(l.text.strip() and between.x0 < l.rect.x1 and l.rect.x0 < between.x1
+                           and between.y0 < l.baseline < between.y1 for l in self.all_lines) \
+                and not any(b.rect.intersects(between) for b in blockers)
         if par.align == "center":
             if abs(par.rect.cx - box_rect.cx) > 2:
                 return False
@@ -1282,14 +1308,19 @@ class ParagraphsMixin(LinesMixin):
         between = Rect(box_rect.x0, last.last.baseline + 0.1, box_rect.x1, par.first.baseline - par.size)
         return not any(b.rect.intersects(between) for b in blockers)
 
-    def at_listing_pitch(self, par: Paragraph, gap: float) -> bool:
-        """Is `gap`, at most LISTING_PITCH_EM, the step between a code line of `par`'s size and
-        the next one under it twice or more on the page, this gap's own among them (a listing's
+    def listing_steps(self, size: float, gap: float) -> bool:
+        """Is `gap` one, two or three steps of a listing's pitch (`at_listing_pitch`, of code of
+        `size`): its lines, with one or two blank lines between?"""
+        return any(self.at_listing_pitch(size, gap / k) for k in (1, 2, 3))
+
+    def at_listing_pitch(self, size: float, gap: float) -> bool:
+        """Is `gap`, at most LISTING_PITCH_EM, the step between a code line of `size` and the
+        next one under it twice or more on the page, this gap's own among them (a listing's
         \\baselineskip)? Two listings one under the other stand further apart (the \\topsep
         between them), and a step seen once is only this gap's own."""
-        if gap > LISTING_PITCH_EM * par.size:
+        if gap > LISTING_PITCH_EM * size:
             return False
-        code = sorted((l for l in self.all_lines if l.bullet is None and l.content and abs(l.size - par.size) <= 0.5
+        code = sorted((l for l in self.all_lines if l.bullet is None and l.content and abs(l.size - size) <= 0.5
                        and is_code(l.content)), key=lambda l: l.baseline)
         steps = 0
         for i, a in enumerate(code):
