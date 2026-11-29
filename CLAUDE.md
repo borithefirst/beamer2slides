@@ -152,7 +152,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   a description label too wide for its column (no tab) is in its list's box (`over_wide_label`); labels in a column
   wider than any of them, 2-8 em before texts in another look (acronym's list), two or more stacked
   \itemsep apart (`ITEM_STEP_EM`: a tabular's rows are a \baselineskip; closer only under labels in
-  bold of their texts' face and colour, `emboldened`, and with an item wrapped or past `PLAIN_CELL_CHARS`:
+  bold of their texts' face and colour, `emboldened`, and with an item wrapped or past `PLAIN_CELL_CHARS`
+  or rows no plain table takes:
   a nosep acronym list) with no other row of their
   columns (a tabular's widest, one line or two under 2 em), hang their texts (`join_label_column`),
   and a line under an item's text is in its box.

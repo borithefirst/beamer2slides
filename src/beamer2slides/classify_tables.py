@@ -491,14 +491,14 @@ class TablesMixin(PageState):
                 return len(r[1]) == k >= 2 and all(len("".join(s.text for s in c).strip()) <= PLAIN_CELL_CHARS for c in r[1]) \
                     and abs(r[0][0].size - size) <= 0.5 and one_baseline(r[1])
             while j + 1 < len(split) and ok(split[i]) and ok(split[j + 1]) and \
-                    split[j + 1][0][0].baseline - split[j][0][0].baseline <= 2.0 * size:
+                    split[j + 1][0][0].baseline - split[j][0][0].baseline <= PLAIN_ROW_STEP_EM * size:
                 j += 1
             group = split[i:j + 1]
             i = j + 1
-            if len(group) < 3:
+            if len(group) < PLAIN_MIN_ROWS:
                 continue
             pitches = [b[0][0].baseline - a[0][0].baseline for a, b in zip(group, group[1:])]
-            if max(pitches) > 1.25 * min(pitches):
+            if max(pitches) > PLAIN_PITCH_SPREAD * min(pitches):
                 continue
             columns = [[min(extent(r[1][c])[0] for r in group), max(extent(r[1][c])[1] for r in group)] for c in range(k)]
             if any(a[1] + 0.5 * size > b[0] for a, b in zip(columns, columns[1:])):
@@ -542,6 +542,13 @@ class TablesMixin(PageState):
 PLAIN_CELL_CHARS = 30
 """The most characters a rule-less table's cell holds (`plain_tables`): a tabular's cells are short,
 words set in columns; longer runs are prose."""
+PLAIN_MIN_ROWS = 3
+"""A rule-less table has this many rows or more (`plain_tables`): two rows of short words are as
+often two lines of a list."""
+PLAIN_ROW_STEP_EM = 2.0
+"""A rule-less table's rows stand at most this far apart (of their size)."""
+PLAIN_PITCH_SPREAD = 1.25
+"""...and at a regular pitch: the widest step at most this many times the narrowest."""
 
 ROW_BASELINE_SLACK = 0.5
 """How far apart (pt) the cells of a rule-less table's row may stand: TeX sets a tabular row's

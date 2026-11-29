@@ -298,3 +298,16 @@ def test_a_close_set_acronym_list_of_short_items_is_a_list_by_its_wrapped_item()
     slide = classify_page(page(words, []), BODY)
     [box] = texts(slide)
     assert [p.split("\t")[0] for p in box if "\t" in p] == ["SGD", "SVRG", "Adam"]
+
+
+# Two items of a nosep description (codereview9 nosep2 s1: enumitem [nosep,labelwidth=1.5cm,
+# leftmargin=!], bold labels): short, unwrapped, a \baselineskip apart - but two rows are no plain
+# table (`PLAIN_MIN_ROWS`), and left to plain_tables the labels ran together as "CPU GPU" beside a
+# box of their texts. Rows plain_tables cannot take stay the list's.
+def test_two_close_set_items_stay_a_list():
+    words = key_rows([("CPU", 51.99), ("GPU", 52.32)], 76.32,
+                     [[("Central", 32.92), ("processing", 46.52), ("unit", 17.79)],
+                      [("Graphics", 39.1), ("processing", 46.53), ("unit", 17.8)]])
+    slide = classify_page(page(words, []), BODY)
+    assert texts(slide) == [["CPU\tCentral processing unit", "GPU\tGraphics processing unit"]]
+    assert cells(slide) == []

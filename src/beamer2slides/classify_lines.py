@@ -10,7 +10,7 @@ from dataclasses import replace
 from . import bidi
 from .classify_graphics import GraphicsMixin
 from .classify_model import INLINE_PICTURE, Line, PageLink, Rect, Span, extension_font, new_line, new_span
-from .classify_tables import PLAIN_CELL_CHARS
+from .classify_tables import PLAIN_CELL_CHARS, PLAIN_MIN_ROWS, PLAIN_PITCH_SPREAD, PLAIN_ROW_STEP_EM
 from .classify_text import (
     BULLET_GLYPHS, DISPLAY_WORD_SHARE, ENUM_RE, ENUM_SEP_EM, LABEL_SEP_EM, MATH_OPERATORS, OPERATOR_NAMES, WORD_RE,
     compose_accents, is_code, is_mono, prose_share, type3_symbol, type3_text_page,
@@ -531,12 +531,18 @@ class LinesMixin(GraphicsMixin):
                 stack.append(p)
             if len(stack) < 2:
                 continue
-            if tight and not any(wrapped_under(l, t) or len("".join(s.text for s in t.spans).strip()) > PLAIN_CELL_CHARS
-                                 for l, t in stack):
+            steps = [base(b) - base(a) for (a, _), (b, _) in zip(stack, stack[1:])]
+            if tight and len(stack) >= PLAIN_MIN_ROWS and max(steps) <= PLAIN_ROW_STEP_EM * size[id(first[0])] \
+                    and max(steps) <= PLAIN_PITCH_SPREAD * min(steps) \
+                    and not any(wrapped_under(l, t) or len("".join(s.text for s in t.spans).strip()) > PLAIN_CELL_CHARS
+                                for l, t in stack):
                 # Set close, bold keys of the text's face are a tabular's as often (\textbf{Input} &
                 # the raw sensor data, l@{\hspace{3em}}l or p{2.6cm}l: codereview8 lab s1, s2) as a
                 # nosep list's: only an item no table cell holds - wrapped under its text, or longer
-                # than plain_tables' cells - says list; else the rows are left to plain_tables
+                # than plain_tables' cells - says list; else the rows are left to plain_tables. Only
+                # rows it takes: three or more at a regular pitch. Two short items of a nosep
+                # description (CPU, GPU: codereview9 nosep2) left to it were no table, their labels
+                # one paragraph "CPU GPU" beside their texts
                 continue
             mine = {id(l) for pair in stack for l in pair}
             x0, x_text = rect[id(first[0])].x0, rect[id(first[1])].x0
