@@ -1344,13 +1344,48 @@ class ParagraphsMixin(LinesMixin):
         return any(prints_over(a, b) for line in self.all_lines if all(line is not l for l in par.lines)
                    for b in line.spans if overprint_word(b) for a in mine)
 
+    def spells_title(self, box: list[Paragraph]) -> bool:
+        """Whether the box's first paragraphs spell the document's title whole (`doc_title`,
+        beamer's "Title - Subtitle", nothing but separators between them): the title page's
+        title, which `mark_title_page` makes the slide's title. Past it the box takes only the
+        rest of the title as shown (`in_titles_look`). With no subtitle the author stood 35.3 pt
+        under 08_serif's 14.35 pt title, within `joins_box`'s 2.6 em of the larger size (37.3 pt),
+        and the title placeholder read 'Serif Deck | Tester' (hunt audit2-3). (Measured in the
+        smaller size, author and institute part too: 01_basic's subtitle placeholder lost its
+        author.)"""
+        wanted = " ".join(self.doc_title.casefold().split())
+        if len(wanted) < 3:
+            return False
+        at = 0
+        for p in box:
+            if not any(c.isalnum() for c in wanted[at:]):
+                return True
+            text = " ".join(" ".join(l.text for l in p.lines).casefold().split())
+            k = wanted.find(text, at) if text else -1
+            if k < 0 or any(c.isalnum() for c in wanted[at:k]):
+                return False
+            at = k + len(text)
+        return not any(c.isalnum() for c in wanted[at:])
+
+    @staticmethod
+    def in_titles_look(box: list[Paragraph], par: Paragraph) -> bool:
+        """Whether `par` is set as the title's box opens (its words' colours, families, weights
+        and slants all among those of the box's first paragraph) and no larger: the rest of a
+        shown title the metadata leaves out (a \\texorpdfstring{\\\\ \\small Lecture 3 of the
+        course}{} line, in the title's #3333b3 under it), where beamer sets the author in its own
+        colour (black under 08_serif's #3333b3 title)."""
+        def looks(p: Paragraph) -> set[tuple[str, str, bool, bool]]:
+            return {(s.color.lower(), s.info.family, s.info.bold, s.info.italic) for s in p.spans if s.text.strip()}
+        mine = looks(par)
+        return par.size <= box[0].size + 0.1 and bool(mine) and mine <= looks(box[0])
+
     def build_boxes(self, paragraphs: list[Paragraph]) -> list[list[Paragraph]]:
         native = [p for p in paragraphs if p.reason is None]
         blockers = [p for p in paragraphs if p.reason is not None]
         boxes: list[list[Paragraph]] = []
         for par in sorted(native, key=lambda p: (p.first.baseline, p.x0)):
             for box in reversed(boxes):
-                if self.joins_box(box, par, blockers):
+                if (not self.spells_title(box) or self.in_titles_look(box, par)) and self.joins_box(box, par, blockers):
                     box.append(par)
                     break
             else:

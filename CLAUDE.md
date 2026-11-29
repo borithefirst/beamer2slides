@@ -192,7 +192,9 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   become `°`/`*` at line size, primes ′ ″ unscripted too, `unscripted_mark`, a script's own at its
   size, `prime_size`; a glyph right after a script gets U+200A hair spaces for Slides' short
   advance there, `script_space`, `script_tail`, added spaces read as nothing) and Unicode,
-  links (a \url wrapped after its '/' joins with no space, `link_continues`), code. Frame titles use the layout's TITLE placeholder (the body size counts the top
+  links (a \url wrapped after its '/' joins with no space, `link_continues`), code. Frame titles use the layout's TITLE placeholder (a title page's: the box spelling the PDF's title
+  whole, which takes no author under it, only lines in the title's look, `spells_title`,
+  `in_titles_look`; the body size counts the top
   `TITLE_BAND` of a page only when nothing else has words, repeated words before it,
   `classify_text.body_size`: a diagram page's letters are mostly its title's; the size most pages
   are written in beats one dense page of \footnotesize references, `page_vote`, ties to the larger;

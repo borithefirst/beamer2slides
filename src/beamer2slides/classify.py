@@ -752,7 +752,7 @@ def _look(span: RawSpan) -> tuple[str, str, float]:
 
 def classify_page(page: RawPage, body: float) -> ir.Slide:
     """One page's slide, classified alone (it knows no deck furniture: `classify_deck_page`)."""
-    return classify_deck_page(page, body, frozenset())
+    return classify_deck_page(page, body, frozenset(), "")
 
 
 TEXTURE_GLYPHS = 20  # faint icon glyphs of one look a background texture sets on a page at least (cgauss: 58-164)
@@ -788,9 +788,10 @@ def texture_glyphs(page: RawPage) -> frozenset[str]:
     return frozenset(out)
 
 
-def classify_deck_page(page: RawPage, body: float, furniture: frozenset[str]) -> ir.Slide:
-    """One page's slide, `furniture` its spans that are the deck's (`furniture`); a page the
-    classifier trips over stays a picture as a whole. A page whose objects say what they are
+def classify_deck_page(page: RawPage, body: float, furniture: frozenset[str], doc_title: str) -> ir.Slide:
+    """One page's slide, `furniture` its spans that are the deck's (`furniture`), `doc_title` the
+    title a title page there shows (`PageState.doc_title`); a page the classifier trips over stays
+    a picture as a whole. A page whose objects say what they are
     (adopt's slides.sty marks) is read from its marks (`marked.py`), taken as a slide once it
     holds what `ir.Slide` says (`ir.slide_of`)."""
     from . import marked
@@ -803,6 +804,7 @@ def classify_deck_page(page: RawPage, body: float, furniture: frozenset[str]) ->
     try:
         classifier = PageClassifier(page, body)
         classifier.furniture = furniture | texture_glyphs(page)
+        classifier.doc_title = doc_title
         return classifier.classify()
     except Exception as e:  # never lose a whole deck to one odd page
         print(f"warning: page {page['index'] + 1}: classification failed ({type(e).__name__}: {e}); "
@@ -822,9 +824,11 @@ def classify(raw: RawDoc) -> ir.Deck:
     """deck.json for a raw.json, as `ir.Deck` (`ir.deck_json` writes it)."""
     body = body_size(raw)
     furniture_of = furniture(raw, body)
-    slides = [classify_deck_page(page, body, furniture_of.get(page["index"], frozenset())) for page in raw["pages"]]
+    title = raw["source"].get("title", "")
+    slides = [classify_deck_page(page, body, furniture_of.get(page["index"], frozenset()), title if k < 2 else "")
+              for k, page in enumerate(raw["pages"])]
     literal_list_numbers(slides)
-    mark_title_page(slides, raw["source"].get("title", ""))
+    mark_title_page(slides, title)
     mark_big_headings(slides, body)
     layout_texts = promote_theme_text(slides)
     chars = sum(s["stats"]["chars"] for s in slides)

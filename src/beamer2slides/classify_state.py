@@ -183,6 +183,10 @@ class PageState:
         """Ids of the page's spans that are the deck's furniture (`classify.furniture`): small text
         in the header or footer band drawn at the same place on most frames. Empty for a page
         classified alone."""
+        self.doc_title: str = ""
+        """The document's title (the PDF's metadata) on the deck's first two pages, where a title
+        page may show it (`classify.mark_title_page`): the box spelling it whole takes no more
+        paragraphs (`build_boxes`). Empty elsewhere and for a page classified alone."""
         self._artwork: list[tuple[Rect, bool]] | None = None
         self.title_bridges: list[Rect] = []
         """What joins a plot's title to its plot (`axis_titles`)."""
