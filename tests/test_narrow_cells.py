@@ -7,7 +7,8 @@
   '19' no lower-case word (`TableRows.find_wrapped`, `broken_or_full`);
 - 'issues by', a justified line stretched to its column's edge, keeps 'by' (it was a column of
   its own);
-- a table of lower-case one-line entries, or of grades ending on a minus, stays a row per line."""
+- a table of lower-case one-line entries, of grades ending on a minus, or with an entry as wide
+  as its column repeated (`TableRows.full`), stays a row per line."""
 
 from beamer2slides import ir
 from beamer2slides.classify import classify_page
@@ -171,3 +172,27 @@ def test_numbers_of_one_width_are_no_justified_lines():
     spans = [glyph(k, *word) for k, word in enumerate(ABLATION)]
     rows = cells(page(spans, hlines([86.18, 103.93, 169.5], 7.27, 142.8)))
     assert [r[1] for r in rows] == ["RTE", "82.3", "80.5", "81.1", "82.0", "81.7"]
+
+
+# review 2's tab2.tex: booktabs `lll`, Tool A/B/C beside their formats, one entry repeated whole
+# (text, x0, x1, baseline), CMSS10 10.91 pt
+REPEATED: list[tuple[str, float, float, float]] = [
+    ("Name", 34.32, 60.79, 108.37), ("Formats", 77.5, 114.3, 108.37), ("Free", 164.88, 184.19, 108.37),
+    ("Tool", 34.32, 54.64, 127.55), ("A", 58.28, 65.55, 127.55), ("PDF", 77.5, 98.55, 127.55),
+    ("and", 102.18, 118.67, 127.55), ("HTML", 122.31, 152.9, 127.55), ("yes", 164.85, 178.6, 127.55),
+    ("Tool", 34.32, 54.64, 141.1), ("B", 58.28, 65.55, 141.1), ("PDF", 77.5, 98.55, 141.1),
+    ("and", 102.18, 118.67, 141.1), ("HTML", 122.31, 152.9, 141.1), ("no", 164.85, 175.94, 141.1),
+    ("Tool", 34.32, 54.64, 154.65), ("C", 58.28, 65.24, 154.65), ("Markdown", 77.49, 124.88, 154.65),
+    ("yes", 164.86, 178.61, 154.65)]
+
+
+def test_an_entry_repeated_as_wide_as_its_column_is_no_justified_line():
+    """'PDF and HTML' over 'PDF and HTML' both end at their `l` column's edge, as an entry as
+    wide as its column and the same entry again do: no justified line (`TableRows.full` wants
+    another line of other words there). Taken for one, with 'Tool A' over 'Tool B' (one width)
+    and 'yes' over 'no' (lower case) running on, the rows were one wrapped cell each: 2x3,
+    'Tool A Tool B Tool C'."""
+    spans = [span(k, t, x0, x1, base, "CMSS10") for k, (t, x0, x1, base) in enumerate(REPEATED)]
+    assert cells(page(spans, hlines([95.3, 114.65, 161.09], 28.35, 190.24))) == [
+        ["Name", "Formats", "Free"], ["Tool A", "PDF and HTML", "yes"], ["Tool B", "PDF and HTML", "no"],
+        ["Tool C", "Markdown", "yes"]]

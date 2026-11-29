@@ -771,11 +771,13 @@ class TableRows:
     def full(self, first: list[Span], words: int) -> bool:
         """first, a line of at least `words` words of letters (`lettered`), reaches its column's
         justified edge: it ends where the widest line starting where it does ends, and so does
-        another such line."""
+        another such line of other words. An `l` column is as wide as its widest entry, and that
+        entry repeated ends there too: 'PDF and HTML' over 'PDF and HTML' read as one cell
+        wrapping, and the table's four rows as two ('Tool A Tool B Tool C', review 2)."""
         x0, end = first[0].rect.x0, first[-1].rect.x1
-        ends = [p[-1].rect.x1 for row in self.rows for p in [self.phrase(row, x0)] if p and self.lettered(p) >= words]
-        return self.lettered(first) >= words and end >= self.right_end(x0) - 0.5 and \
-            sum(abs(e - end) <= 0.5 for e in ends) >= 2
+        flush = {self.words(p) for row in self.rows for p in [self.phrase(row, x0)]
+                 if p and self.lettered(p) >= words and abs(p[-1].rect.x1 - end) <= 0.5}
+        return self.lettered(first) >= words and end >= self.right_end(x0) - 0.5 and len(flush) >= 2
 
     def lettered(self, line: list[Span]) -> int:
         """How many words of line hold two letters or more: a column of numbers of one width
