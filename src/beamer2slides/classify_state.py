@@ -164,6 +164,8 @@ class PageState:
         """The boxes of structural formulas: bonds, strokes and atoms (`chemical_bonds`)."""
         self.small_images: list[tuple[RawImage, Rect]] = []
         self.decorations: list[Rect] = []
+        self.decoration_paths: dict[PathKey, RawDrawing] = {}
+        """A decoration's box -> the drawing it is, for those drawn as paths (`artwork_at`)."""
         self.graphics: list[Rect] = []
         self.graphic_drawings: dict[str, Rect] = {}
         """Drawing id -> box, for the drawings among the graphics."""

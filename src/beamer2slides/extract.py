@@ -984,6 +984,21 @@ def _winding(polys: list[Polygon], x: float, y: float, even_odd: bool) -> bool:
     return crossings % 2 == 1 if even_odd else wind != 0
 
 
+def path_paints(path: Sequence[PathItem], x: float, y: float, even_odd: bool) -> bool:
+    """Whether a raw drawing's path (`_path`: [op, [[x, y], ...]]) filled under its rule paints
+    (x, y), as `Visibility` asks of a cover: its subpaths closed, curves in straight steps."""
+    items: list[tuple[object, ...]] = []
+    for op, pts in path:
+        if op == "re":
+            (x0, y0), (x1, y1) = pts[0], pts[1]
+            items.append((op, (x0, y0, x1, y1)))
+        elif op == "qu":
+            items.append((op, tuple(pts)))
+        else:
+            items.append((op, *pts))
+    return _winding(_flatten(items), x, y, even_odd)
+
+
 def _in(box: Box, x: float, y: float) -> bool:
     return box[0] <= x <= box[2] and box[1] <= y <= box[3]
 
@@ -2020,6 +2035,8 @@ def _drawing(drawing_id: str, d: Drawing, shown: DrawingType, marks: Marks | Non
     }
     if cut:
         out["clipped"] = True
+    if "f" in shown and d.get("even_odd", False):
+        out["even_odd"] = True
     dash = d.get("dash", ())
     if "s" in shown and any(v > 0 for v in dash):
         out["dash"] = [round(v, 2) for v in dash]

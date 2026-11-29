@@ -105,6 +105,9 @@ class RawDrawing(_RawDrawingKeys, total=False):
     """True when its clip cuts it: `bbox` is what the clip's box lets show, and the path's points
     reach past it. Absent when nothing cuts it, and in a raw.json older than it (whose `bbox` is
     the path's)."""
+    even_odd: bool
+    """True for a fill under the even-odd rule (`f*`); absent for one under the nonzero rule, and
+    in a raw.json older than it (`extract.path_paints` reads it as nonzero)."""
     dash: list[float]
     """A dashed stroke's on and off lengths, page pt (the PDF's dash array as drawn); absent for a
     solid one, and in a raw.json older than it."""
@@ -328,6 +331,8 @@ def parse_drawing(v: Json, where: str) -> RawDrawing:
     }
     if "clipped" in o:  # (before the dash and the marks, as extract writes them)
         drawing["clipped"] = _bool(o["clipped"], f"{where}.clipped")
+    if "even_odd" in o:
+        drawing["even_odd"] = _bool(o["even_odd"], f"{where}.even_odd")
     if "dash" in o:
         drawing["dash"] = _numbers(o["dash"], f"{where}.dash")
     if "marks" in o:

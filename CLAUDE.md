@@ -537,7 +537,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   9", `FRAME_COUNTER_RE`) become per-slide text, a one-slide deck's too (a band line whose number is
   the page label, no non-theme words right over or under it (a table's column), `frame_counter`; a footline badge is no
   figure for it; on one slide only a number that is the page label).
-  Words on different theme artwork or logo boxes are different lines (`artwork_of`); footline
+  Words on different theme artwork or logo boxes are different lines (`artwork_of`; only artwork
+  filling its box, `fills_its_box`: trigon's triangle's slope split ▶ from its words), small words
+  on edge artwork theme text where its fill paints (`fill_paints`, raw `even_odd`); footline
   boxes beside band artwork are theme; runs of words repeated whole at one place in the header
   or footer band, or on artwork running down a side (`side_artwork`: a \small sidebar, under a quarter of the page wide; there only runs on every page in one colour, its changing section list staying words), on half
   the frames are the deck's furniture, theme whatever their size (`classify.furniture`, a \tiny

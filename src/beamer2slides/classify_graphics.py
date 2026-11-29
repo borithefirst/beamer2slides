@@ -16,6 +16,7 @@ from .classify_model import (
 from .classify_shapes import HEAD_ORDER, head_shape
 from .classify_state import BareFrame, Frame, Panel, PathKey, Rule
 from .classify_tables import DASH_MAX_PT, DASH_TOLERANCE, TablesMixin, framed_listing
+from .extract import path_paints
 from .fonts import font_info
 from .ir import Element, ShapeElement, ShapeKind
 from .raw_types import RawColor, RawDrawing, RawPage, RawSpan
@@ -196,6 +197,26 @@ def head_rule(rule: Rect, spans: list[RawSpan]) -> bool:
             break
         body.append(found)
     return sum(1 for row in body if len(row) >= 2) >= 2
+
+
+def fill_paints(d: RawDrawing, x: float, y: float) -> bool:
+    """Whether a point in a drawing's box is on what it fills: its path under its fill rule for a
+    filled path that is no single rectangle (`extract.path_paints`), else its box. (trigon's grey
+    triangle, (0, 92.78), (0, 417.46), (281.2, 255.12) cut by the page, fills half of its 281 x
+    162 pt box: a display's limits above its slope were theme text, `on_edge_artwork`.)"""
+    path = d["path"]
+    if "f" not in d["type"] or path is None or (len(path) == 1 and path[0][0] == "re"):
+        return True
+    return path_paints(path, x, y, d.get("even_odd", False))
+
+
+def fills_its_box(d: RawDrawing) -> bool:
+    """Whether a drawing fills its box: each of its corners a quarter of the way in is painted
+    (`fill_paints`). A rectangle, a rounded one, a band or a corner square does; a triangle does
+    not (trigon's grey one, its slope across the frame's text)."""
+    r = Rect.of(d["bbox"])
+    return all(fill_paints(d, x, y) for x in (r.x0 + 0.25 * r.w, r.x1 - 0.25 * r.w)
+               for y in (r.y0 + 0.25 * r.h, r.y1 - 0.25 * r.h))
 
 
 def box_edge(r: Rect, uprights: list[Rect]) -> bool:
@@ -923,6 +944,7 @@ class GraphicsMixin(TablesMixin):
         rules: dict[tuple[int, int], list[Rule]] = {}
         self.analysed = True
         self.decorations = []
+        self.decoration_paths = {}
         self.graphic_drawings = {}
         bar_ids: list[tuple[str, Rect]] = []
         self.graphic_paths = {}
@@ -940,6 +962,7 @@ class GraphicsMixin(TablesMixin):
             if self.is_decoration(r) and not (panel and box_outline(d, r)) and d["id"] not in table_rules \
                     and not arrow_shaft(d, drawings) and not box_edge(r, uprights):
                 self.decorations.append(r)
+                self.decoration_paths.setdefault(tuple(r.as_list()), d)
                 continue
             if panel and box_outline(d, r):
                 self.panels.append(Panel(bbox=r, fill=d["fill"], id=d["id"], rounded="c" in d["items"],
@@ -1123,12 +1146,21 @@ class GraphicsMixin(TablesMixin):
             def ornament(d: RawDrawing) -> bool:
                 return d["id"] in self.graphic_drawings and self.band_ornament(self.graphic_drawings[d["id"]])
             # (a logo's box holds its words; navigation symbols drawn over a footnote do not)
+            # (Only boxes, `fills_its_box`: a slope is no edge between texts. trigon's grey triangle
+            # took a list's ▶ above it apart from the item's words beyond its box, as two lines,
+            # and its '0' from '.01' at its box's edge: 'λ = 0' and '.01.')
             artwork = [(Rect.of(d["bbox"]), tuple(Rect.of(d["bbox"]).as_list()) not in decor)
-                       for d in self.raw["drawings"] if "f" in d["type"] and d.get("fill")
+                       for d in self.raw["drawings"] if "f" in d["type"] and d.get("fill") and fills_its_box(d)
                        and (tuple(Rect.of(d["bbox"]).as_list()) in decor or ornament(d))]
             self._artwork = artwork
         on = [d for d, whole in artwork if (d.contains_rect(r, tol=0.5) if whole else d.contains(r.cx, r.cy))]
         return tuple(min(on, key=lambda d: d.w * d.h).as_list()) if on else None
+
+    def artwork_at(self, d: Rect, x: float, y: float) -> bool:
+        """Whether decoration `d` paints (x, y): within its box and, for a filled path, within the
+        path (`fill_paints`)."""
+        path = self.decoration_paths.get(tuple(d.as_list()))
+        return d.contains(x, y) and (path is None or fill_paints(path, x, y))
 
     def on_edge_artwork(self, r: Rect) -> bool:
         """The rect's centre is on theme artwork along an edge: a sidebar, a header or footer band,
@@ -1136,7 +1168,8 @@ class GraphicsMixin(TablesMixin):
         (`text_ground`)."""
         edge_panels = [p.bbox for p in self.panels
                        if p.bbox.x0 <= 1 or p.bbox.y0 <= 1 or p.bbox.x1 >= self.W - 1 or p.bbox.y1 >= self.H - 1]
-        return any(d.contains(r.cx, r.cy) and not self.text_ground(d) for d in self.decorations + edge_panels)
+        return any(d.contains(r.cx, r.cy) and not self.text_ground(d) for d in edge_panels) or \
+            any(self.artwork_at(d, r.cx, r.cy) and not self.text_ground(d) for d in self.decorations)
 
     def text_ground(self, d: Rect) -> bool:
         """Artwork under the frame's text area, not along its edge: over half the page and under
