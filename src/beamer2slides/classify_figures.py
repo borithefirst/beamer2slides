@@ -10,7 +10,7 @@ from typing import Literal
 
 from . import curves
 from .classify_model import (
-    ACCENTS, HOLE_PAD, PHOTO_TOUCH, PICTURE_MIN_PT, Line, Paragraph, Rect, Span, box_outline, cluster_apart, cluster_rects,
+    ACCENTS, HOLE_PAD, PHOTO_TOUCH, PICTURE_MIN_PT, SMALL_IMAGE_EM, Line, Paragraph, Rect, Span, box_outline, cluster_apart, cluster_rects,
     extension_font, inner_rule, link_pieces, miter_reach, new_line, new_paragraph, overlap, picture_link, polygon_shape,
     stand_in, union_all, upright_ellipse,
 )
@@ -28,6 +28,7 @@ from .ir import (
 )
 from .raw_types import PathItem, RawDrawing, RawImage, RawSpan
 
+ICON_GAP_EM = 1.37  # of the body: an icon's words start this far right of it at most (15 pt at 10.95)
 MAX_PLAIN_RECTANGLES = 32  # more rectangles in one cluster (a QR code, a pixel grid) are a picture
 
 End = Literal["from", "to"]
@@ -636,17 +637,20 @@ class FiguresMixin(ParagraphsMixin):
 
     def icons(self, text_elements: list[TextElement]) -> list[ImageElement]:
         """Small raster images next to text that are not bullets (bibliography icons, inline
-        logos): movable pictures. Overlapping parts of one icon are cropped together."""
+        logos): movable pictures. Overlapping parts of one icon are cropped together. Its
+        reach (20 pt long at most, 15 pt from its words) grows with a deck set large as
+        `small_image` does, so an image small only by the body's size is still one."""
         bullets = {b.get("image") for e in text_elements for p in e["paragraphs"] for b in [p["bullet"]] if b}
+        longest, reach = max(20, SMALL_IMAGE_EM * self.body), max(15, ICON_GAP_EM * self.body)
         starts = [Rect(l["x0"], l["baseline"] - p["size"], l["x1"], l["baseline"])
                   for e in text_elements for p in e["paragraphs"] for l in p["lines"]]
 
         def beside_text(r: Rect) -> bool:
             # right of the icon, or starting on it (a label drawn on a ball)
-            return any(-r.w <= s.x0 - r.x1 <= 15 and s.y0 < r.y1 and r.y0 < s.y1 for s in starts)
+            return any(-r.w <= s.x0 - r.x1 <= reach and s.y0 < r.y1 and r.y0 < s.y1 for s in starts)
 
         rects = [ir for im, ir in self.small_images
-                 if im["id"] not in bullets and max(ir.w, ir.h) <= 20 and min(ir.w, ir.h) >= 3
+                 if im["id"] not in bullets and max(ir.w, ir.h) <= longest and min(ir.w, ir.h) >= 3
                  and not any(b.contains_rect(ir, tol=0.5) for b in self.icon_bullets + self.hole_boxes)
                  and 0.15 * self.H < ir.cy < 0.88 * self.H and not self.on_edge_artwork(ir)
                  and not any(p.bbox.expand(1).intersects(ir) for p in self.panels)]  # block shadow pieces

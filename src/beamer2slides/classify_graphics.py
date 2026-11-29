@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .classify_model import (
-    PHOTO_TOUCH, PICTURE_MIN_PT, SMALL_IMAGE_PT, Line, Rect, Span, box_outline, cluster_apart, extension_font, inner_rule,
-    new_span, overlap, union_all,
+    PHOTO_TOUCH, PICTURE_MIN_PT, Line, Rect, Span, box_outline, cluster_apart, extension_font, inner_rule,
+    new_span, overlap, rule_limit, small_image, union_all,
 )
 from .classify_shapes import HEAD_ORDER, head_shape
 from .classify_state import BareFrame, Frame, Panel, PathKey, Rule
@@ -956,7 +956,8 @@ class GraphicsMixin(TablesMixin):
                 self.graphic_drawings[d["id"]] = r
                 self.graphic_paths.setdefault(tuple(r.as_list()), d)
                 stroke_rule = d["type"] == "s" and r.h <= 1.0 and set(d["items"]) <= {"l"}
-                fill_rule = fill_only and r.h <= 1.5 and r.w >= 20  # booktabs rules are thin filled boxes
+                # (booktabs rules are thin filled boxes: `rule_limit`)
+                fill_rule = fill_only and r.h <= rule_limit(self.body) and r.w >= 20
                 if stroke_rule or fill_rule:
                     rules.setdefault((round(r.x0), round(r.x1)), []).append(Rule(
                         rect=r, color=(d["fill"] if fill_rule else d["stroke"]) or "#000000",
@@ -1046,7 +1047,7 @@ class GraphicsMixin(TablesMixin):
                 # line, and each one under 0.78 of the body size (\scriptsize, a title page's
                 # \institute at 7.97 pt of 10.91) was theme text baked into the background.
                 continue
-            if min(r.w, r.h) < SMALL_IMAGE_PT:
+            if small_image(r, self.body):
                 self.small_images.append((im, r))  # bullets, block shadows
             elif self.is_decoration(r):
                 self.decorations.append(r)  # sidebar/header shading

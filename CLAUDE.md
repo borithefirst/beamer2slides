@@ -133,7 +133,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   long is its filled box, `extract._rule_box`, to where its cap ends (drawing `cap`; a round one, TikZ's dot,
   stays a stroke); glyph bullets sized and shaped by their PDF ink,
   `render.glyph_ink` -> bullet `ink`/`fill`, `emit.ink_sized`, an unnumbered ball image by its ink
-  too; capped at the largest size of 30% of the item's letters, `emit_text.bullet_cap`; a
+  too (a ball is a `small_image`: under 12 pt across, or 1.1 em of the body both ways: a poster's 17 pt
+  balls); capped at the largest size of 30% of the item's letters, `emit_text.bullet_cap`; a
   dingbat label always by its ink, `SetBullet.label_icon`; an outline drawn over small images
   (the book bibliography icon) an icon, no shape (`PAINTED_SHARE`), an icon within another mark's
   width on its level; a box holding beamer's ▶ is a .pptx
@@ -391,7 +392,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   widths come from measured Slides advances (`emit.slides_width`, `fit_columns`) so no cell wraps
   and the table does not grow over its caption; classify cuts a spanning chunk at word gaps when it
   lines up with the other rows. Rules wider than half the page with rows of cells between them are
-  a table's, not theme decoration (`table_hairlines`), a ruled algorithm float's never (gaps after
+  a table's, not theme decoration (`table_hairlines`; a filled one up to `rule_limit`, 1.5 pt or 0.15
+  em: a [20pt] \toprule is 1.55 pt), a ruled algorithm float's never (gaps after
   "n:" line numbers or before ▷ // comments are no cells; under half the page its rules are hairlines,
   `pseudocode_rows`); boxes stacked with a wordless gap closed
   by uprights are two tables (`classify_graphics.stacked_boxes`); a lone \hline under a head row of

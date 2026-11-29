@@ -658,6 +658,32 @@ OUTLINE_MIN = 0.3  # pt: a stroke this wide around a filled bullet shows as an o
 
 
 SMALL_IMAGE_PT = 12
+SMALL_IMAGE_EM = 1.1  # of the body: an image no longer either way is a letter's size (`small_image`)
+
+
+def small_image(r: Rect, body: float) -> bool:
+    """An image of a bullet's, an icon's or a shadow piece's size: under `SMALL_IMAGE_PT` across
+    (a ball, a block shadow's strip), or under `SMALL_IMAGE_EM` of the body either way, a ball of
+    a deck set large. The 12 pt was measured at beamer's 10.95 pt body (1.1 em, balls 6-10 pt); a
+    deck scaled up (beamerposter's size=custom,width=33.867,height=19.05,scale=1.5, the
+    PowerPoint-size trick: body 37.2 pt) draws its balls 17 x 18 pt, and each was a picture
+    beside its item, the list's bullets lost. (A strip long one way stays a picture.)"""
+    return min(r.w, r.h) < SMALL_IMAGE_PT or max(r.w, r.h) < SMALL_IMAGE_EM * body
+
+
+RULE_PT = 1.5   # a filled box this thin, or thinner (`rule_limit`), is a table's rule
+RULE_EM = 0.15  # of the body: the same for a deck set large
+
+
+def rule_limit(body: float) -> float:
+    """The thickest filled box that is a table's rule (booktabs' \\toprule is one, 0.08 em
+    thick): `RULE_PT`, or `RULE_EM` of the body where that is more. A [20pt] deck's \\toprule
+    is 1.55 pt and an 11 pt deck's \\toprule[1.6pt] 1.59 pt: over 1.5 pt the first table was a
+    picture, the second's rules were left in its background. Theme strips stay over it (2.65 to
+    2.99 pt at a 10.9 pt body, 0.24-0.27 em: Frankfurt's, Szeged's)."""
+    return max(RULE_PT, RULE_EM * body)
+
+
 PICTURE_MIN_PT = 25  # a cluster of graphics this long (either way) or longer is a figure (`figures`)
 PHOTO_TOUCH = 0.5  # pt: pictures each a figure's size join only this near (`cluster_apart`), tiles of one
 

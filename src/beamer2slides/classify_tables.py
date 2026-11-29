@@ -6,7 +6,7 @@ import unicodedata
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from .classify_model import SMALL_IMAGE_PT, Fraction, Line, Rect, Span, stand_in, union_all
+from .classify_model import Fraction, Line, Rect, Span, rule_limit, small_image, stand_in, union_all
 from .classify_state import Fill, PageState, Rule
 from .classify_text import (BULLET_GLYPHS, FRACTION_SLASH, SENTENCE_END, cell_runs, family_of, is_mono, justified_cells,
                             line_end, look, span_runs, with_text)
@@ -60,6 +60,7 @@ class TablesMixin(PageState):
         0.55-0.7 of the page wide; left as decoration its rules stayed in the background and its
         cells became text boxes that overlapped and reflowed across columns.)"""
         rules: dict[tuple[int, int], list[tuple[str, Rect]]] = {}
+        thick = rule_limit(self.body)
         for d in self.raw["drawings"]:
             r = Rect.of(d["bbox"])
             # (an overfull table's rules start at its margin and run off the page's right edge,
@@ -69,7 +70,7 @@ class TablesMixin(PageState):
                     r.x0 <= 1 or r.y0 <= 1 or r.y1 >= self.H - 1:
                 continue
             if (d["type"] == "s" and d["items"] == "l" and r.h <= 1.0) or \
-                    (d["type"] == "f" and d["items"] == "re" and r.h <= 1.5):
+                    (d["type"] == "f" and d["items"] == "re" and r.h <= thick):
                 rules.setdefault((round(r.x0), round(r.x1)), []).append((d["id"], r))
         out: set[str] = set()
         cells = [Rect.of(d["bbox"]) for d in self.raw["drawings"] if d["type"] == "f" and d["items"] == "re"
@@ -350,9 +351,10 @@ class TablesMixin(PageState):
         under them (real_africa-remote-sens-30 slide 8: the head alone was taken for a table,
         the side rules for two pictures, and the rows set as column text boxes off their rows).
         frame itself when no rule runs on from both ends."""
+        thick = rule_limit(self.body)
         pieces = [r for d in self.raw["drawings"] for r in [Rect.of(d["bbox"])]
                   if d["id"] not in self.decor_ids and r.h >= 3 and
-                  ((d["type"] == "s" and d["items"] == "l" and r.w <= 1.0) or (d["type"] == "f" and d["items"] == "re" and r.w <= 1.5))]
+                  ((d["type"] == "s" and d["items"] == "l" and r.w <= 1.0) or (d["type"] == "f" and d["items"] == "re" and r.w <= thick))]
 
         def reach(x: float, y: float, step: Literal["down", "up"]) -> float:
             side = [r for r in pieces if abs(r.cx - x) <= 1.0]
@@ -413,6 +415,7 @@ class TablesMixin(PageState):
         horizontal: list[Rule] = []
         vertical: list[Rule] = []
         fills: list[Fill] = []
+        thick = rule_limit(self.body)
         for d in self.raw["drawings"]:
             r = Rect.of(d["bbox"])
             if d["id"] in self.decor_ids or not box.contains_rect(r, tol=0.5) or r.w * r.h >= 0.95 * self.W * self.H:
@@ -420,9 +423,9 @@ class TablesMixin(PageState):
             color = (d["fill"] if d["type"] == "f" else d["stroke"]) or "#000000"
             stroke = d["type"] == "s" and d["items"] == "l"
             fill = d["type"] == "f" and d["items"] == "re"
-            if (stroke and r.h <= 1.0) or (fill and r.h <= 1.5 and r.w >= 3):
+            if (stroke and r.h <= 1.0) or (fill and r.h <= thick and r.w >= 3):
                 horizontal.append(Rule(rect=r, color=color, weight=r.h if fill else (d["width"] or 0.4)))
-            elif (stroke and r.w <= 1.0) or (fill and r.w <= 1.5 and r.h >= 3):
+            elif (stroke and r.w <= 1.0) or (fill and r.w <= thick and r.h >= 3):
                 vertical.append(Rule(rect=r, color=color, weight=r.w if fill else (d["width"] or 0.4)))
             elif fill and d.get("fill_opacity", 1.0) >= 0.99:
                 shade = d["fill"]
@@ -443,7 +446,7 @@ class TablesMixin(PageState):
         with nothing on it (a numbered ball's label) and its item's first word right after it,
         as beamer's \\labelsep sets it (ITEM_LABEL_SEP_EM), level with that word's x-height.
         Read as any image, the 6 pt balls made the whole table one picture (layout-3)."""
-        if min(ball.w, ball.h) >= SMALL_IMAGE_PT or not 0.8 <= ball.w / max(ball.h, 0.01) <= 1.25:
+        if not small_image(ball, self.body) or not 0.8 <= ball.w / max(ball.h, 0.01) <= 1.25:
             return False
         spans = [s for s in self.raw["spans"] if s["text"].strip()]
         if any(ball.expand(0.5).contains_rect(Rect.of(s["bbox"]), tol=0.5) for s in spans):

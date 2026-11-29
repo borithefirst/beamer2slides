@@ -7,7 +7,7 @@ import statistics
 import unicodedata
 
 from .classify_model import (
-    ACCENTS, SMALL_IMAGE_PT, Fraction, Line, Rect, Span, cluster_rects, extension_font, overlap, reads_rtl, union_all,
+    ACCENTS, Fraction, Line, Rect, Span, cluster_rects, extension_font, overlap, reads_rtl, small_image, union_all,
 )
 from .classify_text import (
     BULLET_GLYPHS, COMPOSED, DISPLAY_WORD_SHARE, ENUM_RE, FRAME_COUNTER_RE, ENUM_SEP_EM, EQ_NUMBER_RE, LABEL_SEP_EM, MATH_OPERATORS,
@@ -367,7 +367,7 @@ class ReasonsMixin(FiguresMixin):
         # (a numbered ball comes out 11 or 12 pt as its image's box is rounded: one of 12 pt is no
         # small image, and was taken for a graphic around a word, a hole)
         balls = self.small_images + [(im, r) for im, r in ((im, Rect.of(im["bbox"])) for im in self.raw["images"])
-                                     if min(r.w, r.h) >= SMALL_IMAGE_PT and max(r.w, r.h) <= 1.25 * line.size]
+                                     if not small_image(r, self.body) and max(r.w, r.h) <= 1.25 * line.size]
         for im, ir in balls:
             if not 0.8 <= ir.w / max(ir.h, 0.01) <= 1.25 or \
                     any(o is not im and max(orr.w, orr.h) <= 20 and (overlap(orr, ir) > 0.2 * ir.w * ir.h or ir.contains_rect(orr, tol=0.5))
