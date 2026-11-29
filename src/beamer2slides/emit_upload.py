@@ -20,8 +20,12 @@ import io
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Literal
 
 from .emit_metrics import SLIDE_W
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 PPTX_LIMIT = 100 * 10**6
 """The largest .pptx Drive converts to Slides: "Up to 100 MB for presentations converted to Google
@@ -130,6 +134,42 @@ def photographic(path: Path) -> bool:
     return sample.getcolors(PHOTO_COLOURS - 1) is None   # (None: more colours than it was asked to count)
 
 
+def in_rgb(img: "Image.Image", mode: Literal["RGB", "RGBA"]) -> tuple["Image.Image", bytes | None]:
+    """`img`'s pixels in `mode`, and the ICC profile they are then in (the image itself carries none:
+    a PNG is saved with its `info`'s). An RGB picture keeps its own (Adobe RGB, Display P3: its
+    pixels stay in it); a grey or CMYK one's is applied on the way to sRGB, and none is carried
+    (untagged reads as sRGB). A grey JPEG with sgray.icc and a CMYK one with default_cmyk.icc written
+    smaller came out RGB JPEGs still tagged GRAY / CMYK, which lcms refused for their own pixels
+    ("cannot build transform"), the CMYK one converted with no profile at all; a grey PNG came out
+    an RGBA PNG tagged GRAY. A profile PIL cannot read, one of another colour space than the
+    pixels', or no transform to sRGB: the plain conversion, and no profile."""
+    from PIL import ImageCms
+
+    def bare(pixels: "Image.Image", icc: bytes | None) -> tuple["Image.Image", bytes | None]:
+        pixels.info.pop("icc_profile", None)
+        return pixels, icc
+
+    icc = img.info.get("icc_profile")
+    if not isinstance(icc, bytes) or not icc:
+        return bare(img.convert(mode), None)
+    space = icc[16:20]   # (the header's data colour space)
+    if space == b"RGB " and img.mode in ("RGB", "RGBA", "P", "PA"):
+        return bare(img.convert(mode), icc)
+    own = {b"GRAY": "L", b"CMYK": "CMYK"}.get(space)
+    if own is None or img.mode not in (own, f"{own}A"):
+        return bare(img.convert(mode), None)
+    try:
+        srgb = ImageCms.profileToProfile(img.convert(own), ImageCms.ImageCmsProfile(io.BytesIO(icc)),
+                                         ImageCms.createProfile("sRGB"), outputMode="RGB")
+    except (OSError, ImageCms.PyCMSError):
+        return bare(img.convert(mode), None)
+    if srgb is None:
+        return bare(img.convert(mode), None)
+    if mode == "RGBA":
+        srgb.putalpha(img.getchannel("A") if "A" in img.getbands() else 255)
+    return bare(srgb, None)   # (profileToProfile tags its result with the sRGB profile)
+
+
 def _shrink(picture: _Picture, page_px: float, quality: int, folder: Path) -> Shrunk:
     """`picture` written at `page_px` pixels across the slide (never larger than it is), as a
     JPEG of `quality` when `photographic`, else a PNG. Named by the original's digest and the new
@@ -139,19 +179,19 @@ def _shrink(picture: _Picture, page_px: float, quality: int, folder: Path) -> Sh
     source = Path(picture.files[0])
     jpeg = photographic(source)
     with Image.open(source) as img:
-        icc = img.info.get("icc_profile")
         w, h = img.size
         scale = min(1.0, max(picture.shown[0] * page_px / SLIDE_W / w, picture.shown[1] * page_px / SLIDE_W / h))
         size = (max(1, round(w * scale)), max(1, round(h * scale)))
-        pixels = img.convert("RGB" if jpeg else "RGBA")
+        pixels, icc = in_rgb(img, "RGB" if jpeg else "RGBA")
     if size != (w, h):
         pixels = pixels.resize(size, Image.Resampling.LANCZOS)
     buf = io.BytesIO()
-    if jpeg:
-        if isinstance(icc, bytes):
-            pixels.save(buf, "JPEG", quality=quality, icc_profile=icc)
-        else:
-            pixels.save(buf, "JPEG", quality=quality)
+    if jpeg and icc is not None:
+        pixels.save(buf, "JPEG", quality=quality, icc_profile=icc)
+    elif jpeg:
+        pixels.save(buf, "JPEG", quality=quality)
+    elif icc is not None:
+        pixels.save(buf, "PNG", compress_level=9, icc_profile=icc)
     else:
         pixels.save(buf, "PNG", compress_level=9)
     folder.mkdir(parents=True, exist_ok=True)
@@ -165,9 +205,10 @@ def fit_pictures(shown: Mapping[str, tuple[float, float]], folder: Path, budget:
     """The pictures of a .pptx (`shown`: each file and the largest box it is shown in, slide pt;
     `emit_pptx.pptx_pictures`) held under `budget` bytes: while they total more, the largest is
     written smaller into `folder` (`SHRINK_STEPS`, a step at a time over every picture), and a
-    version only goes in when it is `WORTH` what it replaces or less. Under budget nothing is
-    written, and the .pptx is today's byte for byte. Raises `PptxTooLarge` when the last step does
-    not fit either."""
+    version only goes in when it is `WORTH` what it replaces or less. A picture shown only in boxes
+    with no area goes in as it is: its box says no size, and it was written 1 x 1. Under budget
+    nothing is written, and the .pptx is today's byte for byte. Raises `PptxTooLarge` when the last
+    step does not fit either, the files it wrote into `folder` removed first."""
     pictures = _pictures(shown)
     before = sum(p.size for p in pictures)
     total = before
@@ -176,6 +217,8 @@ def fit_pictures(shown: Mapping[str, tuple[float, float]], folder: Path, budget:
         for p in sorted(pictures, key=lambda p: -(made[p.digest].after if p.digest in made else p.size)):
             if total <= budget:
                 break
+            if p.shown[0] <= 0 or p.shown[1] <= 0:
+                continue
             now = made[p.digest].after if p.digest in made else p.size
             smaller = _shrink(p, page_px, quality, folder)
             if p.digest in made and made[p.digest].to == smaller.to:
@@ -188,6 +231,8 @@ def fit_pictures(shown: Mapping[str, tuple[float, float]], folder: Path, budget:
             made[p.digest] = smaller
             total -= now - smaller.after
     if total > budget:
+        for written in made.values():
+            written.to.unlink()
         largest = sorted(pictures, key=lambda p: -p.size)[:3]
         raise PptxTooLarge(
             f"the deck's pictures total {_megabytes(before)}, and {_megabytes(total)} even written at "

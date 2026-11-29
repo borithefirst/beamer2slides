@@ -5,12 +5,13 @@ as a JPEG; under it the .pptx is today's, byte for byte."""
 
 import io
 import json
+import struct
 import zipfile
 from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageCms
 
 from beamer2slides import emit, emit_pptx, emit_state, emit_upload, snapshot
 from beamer2slides.emit_metrics import SLIDE_W
@@ -131,11 +132,114 @@ def test_what_does_not_fit_even_smaller_is_refused_before_the_upload(tmp_path: P
     shown = pptx_pictures(SLIDE_W, PAGE_H, pages, WHITE, None)
     with pytest.raises(PptxTooLarge, match="Drive converts to Slides"):
         fit_pictures(shown, tmp_path / "upload", 1000)
+    assert list((tmp_path / "upload").iterdir()) == [], "what it wrote before refusing is gone"
     # and a .pptx over Drive's limit whatever its pictures say (the XML of a very long deck)
     fit = fit_pictures(shown, tmp_path / "upload", 10**9)
     monkeypatch.setattr(emit_pptx, "PPTX_LIMIT", 1000)
     with pytest.raises(PptxTooLarge, match="Drive converts to Slides"):
         fitted_pptx(SLIDE_W, PAGE_H, [], pages, WHITE, None, fit)
+
+
+def s15(x: float) -> bytes:
+    return struct.pack(">i", round(x * 65536))
+
+
+D50 = s15(0.9642) + s15(1.0) + s15(0.8249)
+
+
+def icc_profile(kind: bytes, space: bytes, pcs: bytes, tags: list[tuple[bytes, bytes]]) -> bytes:
+    """A version 2 ICC profile of `tags` (signature, body), as lcms reads it: 128 header bytes, the
+    tag table, the bodies at 4-byte offsets."""
+    start = 128 + 4 + 12 * len(tags)
+    table, data = b"", b""
+    for sig, body in tags:
+        body += b"\0" * (-len(body) % 4)
+        table += sig + struct.pack(">II", start + len(data), len(body))
+        data += body
+    head = (struct.pack(">I", start + len(data)) + b"\0" * 4 + struct.pack(">I", 0x02100000) + kind + space + pcs
+            + b"\0" * 12 + b"acsp" + b"\0" * 28 + D50 + b"\0" * 48)
+    return head + struct.pack(">I", len(tags)) + table + data
+
+
+def described(name: str) -> bytes:
+    text = name.encode() + b"\0"
+    return b"desc" + b"\0" * 4 + struct.pack(">I", len(text)) + text + b"\0" * 78
+
+
+WHITE_POINT = b"XYZ " + b"\0" * 4 + D50
+LINEAR_GREY = icc_profile(b"mntr", b"GRAY", b"XYZ ", [
+    (b"desc", described("linear grey")), (b"wtpt", WHITE_POINT), (b"kTRC", b"curv" + b"\0" * 8)])
+"""A grey profile whose tone curve is linear: grey 128 is sRGB 188 (a naive copy: 128)."""
+
+
+def grey_ink() -> bytes:
+    """A CMYK profile (a lut8 on a 2-point grid to Lab) in which every ink only darkens, staying
+    neutral: full cyan is sRGB grey 171 (a naive conversion: (0, 255, 255))."""
+    matrix = s15(1) + s15(0) * 3 + s15(1) + s15(0) * 3 + s15(1)
+    grid = b"".join(bytes((round(255 * (1 - 0.3 * (c + m + y)) * (1 - k)), 128, 128))
+                    for c in (0, 1) for m in (0, 1) for y in (0, 1) for k in (0, 1))
+    lut = b"mft1" + b"\0" * 4 + bytes((4, 3, 2, 0)) + matrix + bytes(range(256)) * 4 + grid + bytes(range(256)) * 3
+    return icc_profile(b"prtr", b"CMYK", b"Lab ", [(b"desc", described("grey ink")), (b"wtpt", WHITE_POINT),
+                                                   (b"A2B0", lut)])
+
+
+def colour_space(img: Image.Image) -> bytes | None:
+    """The colour space `img`'s ICC profile says, from its header (b"GRAY", b"CMYK"...)."""
+    icc = img.info.get("icc_profile")
+    return icc[16:20] if isinstance(icc, bytes) and icc else None
+
+
+def shrunk_alone(tmp_path: Path, file: Path) -> Image.Image:
+    """`file`, shown 180 x 135 pt, written smaller (a budget one byte under it)."""
+    fit = fit_pictures({str(file): (180.0, 135.0)}, tmp_path / "upload", file.stat().st_size - 1)
+    (s,) = fit.shrunk
+    return Image.open(s.to)
+
+
+@pytest.mark.parametrize(("mode", "kind", "pixel", "profile", "srgb"), [
+    ("L", "JPEG", 128, LINEAR_GREY, (188, 188, 188)),
+    ("CMYK", "JPEG", (255, 0, 0, 0), grey_ink(), (171, 171, 171)),
+    ("L", "PNG", 128, LINEAR_GREY, (188, 188, 188)),
+], ids=["grey-jpeg", "cmyk-jpeg", "grey-png"])
+def test_a_grey_or_cmyk_picture_goes_up_in_srgb_through_its_profile(
+        tmp_path: Path, mode: str, kind: str, pixel: int | tuple[int, int, int, int], profile: bytes,
+        srgb: tuple[int, int, int]) -> None:
+    """A grey JPEG with sgray.icc and a CMYK one with default_cmyk.icc written smaller came out RGB
+    JPEGs still tagged GRAY / CMYK, which lcms refused for their own pixels; the CMYK one was
+    converted with no profile at all. A grey PNG came out an RGBA PNG tagged GRAY."""
+    file = tmp_path / "figures" / f"scan-{mode}.{kind.lower()}"
+    file.parent.mkdir(parents=True)
+    Image.new(mode, (1200, 900), pixel).save(file, kind, icc_profile=profile)
+    out = shrunk_alone(tmp_path, file)
+    assert (out.format, out.mode, out.size) == (kind, "RGB" if kind == "JPEG" else "RGBA", (800, 600))
+    assert colour_space(out) is None, "no profile of another colour space than its pixels'"
+    got = out.getpixel((400, 300))
+    assert isinstance(got, tuple) and all(abs(a - b) <= 3 for a, b in zip(got[:3], srgb, strict=True)), got
+
+
+def test_an_rgb_profile_stays_with_its_pixels_a_png_too(tmp_path: Path) -> None:
+    """An RGB picture's own profile is the one its pixels stay in, written smaller as a JPEG or a PNG."""
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    photo_file = tmp_path / "figures" / "p.jpg"
+    photo_file.parent.mkdir(parents=True)
+    noisy((1200, 900), 4).save(photo_file, "JPEG", quality=95, icc_profile=profile)
+    stripes = np.repeat(np.arange(8, dtype=np.uint8) * 30, 200)   # (8 colours: a figure, kept a PNG)
+    figure = tmp_path / "figures" / "f.png"
+    Image.fromarray(np.broadcast_to(stripes[None, :, None], (1200, 1600, 3)).copy()).save(
+        figure, "PNG", icc_profile=profile)
+    for file, kind in ((photo_file, "JPEG"), (figure, "PNG")):
+        out = shrunk_alone(tmp_path, file)
+        assert out.format == kind and out.info.get("icc_profile") == profile, kind
+
+
+def test_a_picture_shown_in_no_area_goes_in_as_it_is(tmp_path: Path) -> None:
+    """A box with no area says no size: the picture was written 1 x 1."""
+    unseen = photo(tmp_path / "figures" / "unseen.jpg", (2000, 1500), 1)
+    seen = photo(tmp_path / "figures" / "seen.jpg", (1200, 900), 2)
+    shown = {unseen: (0.0, 0.0), seen: (180.0, 135.0)}
+    before = sum(Path(f).stat().st_size for f in shown)
+    fit = fit_pictures(shown, tmp_path / "upload", before - 1)
+    assert [(s.file, s.width, s.height) for s in fit.shrunk] == [(seen, 800, 600)]
 
 
 class Importing(World):
