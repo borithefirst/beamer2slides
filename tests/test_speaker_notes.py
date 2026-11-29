@@ -21,6 +21,8 @@ from beamer2slides.inverse import Workspace, tex_env
 from beamer2slides.notes import NoteLine, NotesMode, Prepared, SourceNotes
 from beamer2slides.pdf import Char, char_box
 
+from .test_hidden_text import pdf_page
+
 DECKS = Path(__file__).parent / "decks"
 TEX = DECKS / "30_speaker_notes.tex"
 PLAIN_BUILD = DECKS / "out" / "30_speaker_notes.pdf"
@@ -62,6 +64,9 @@ EXPECTED: dict[str, str | None] = {
 BOARD: dict[str, tuple[NotesMode | None, set[str]]] = {
     "notes": ("note pages", set()),
     "notes-right": ("second screen", set()),
+    "notes-left": ("second screen", set()),
+    "notes-bottom": ("second screen", set()),
+    "notes-top": ("second screen", set()),
     "notes-plain": ("note pages", set()),
     "notes-compressed": ("note pages", set()),
     "notes-xelatex": ("note pages", set()),
@@ -128,6 +133,44 @@ def test_the_package_the_cli_writes_carries_the_notes(tmp_path: Path) -> None:
     prepared = notes.prepare(pdf, tmp_path / "out")
     assert (prepared.mode, prepared.pdf, len(prepared.kept)) == ("carried", pdf, 16)
     assert missed(notes_score.score(pdf, None)) == set()
+
+
+def text_at(size: int, x: int, y: int, words: str) -> bytes:
+    return b"BT /F1 %d Tf %d %d Td (%s) Tj ET\n" % (size, x, y, words.encode())
+
+
+def second_screen(side: notes.Side) -> bytes:
+    """A one-page second screen of a 363 x 272 pt slide (PDF space, y up): the slide drawn first,
+    then the default note template's page on `side` - its grey header a quarter of the page
+    high, with the frame's title in small words at its right end, and the note below it. On
+    `=top` the note runs on past its page's foot, over the slide."""
+    w, h = 363, 272
+    wide = side in ("right", "left")
+    slide_x, slide_y = (w if side == "left" else 0), (h if side == "bottom" else 0)
+    note_x, note_y = (w if side == "right" else 0), (h if side == "top" else 0)
+    content = text_at(14, slide_x + 20, slide_y + 250, "Motivation") + text_at(11, slide_x + 20, slide_y + 150, "First point")
+    content += b"0.9 g %d %d %d 68 re f 0 g\n" % (note_x, note_y + h - 68, w)
+    content += text_at(4, note_x + 300, note_y + h - 40, "Motivation")
+    content += text_at(11, note_x + 20, note_y + 150, "Start slowly.")
+    if side == "top":
+        content += text_at(11, note_x + 20, note_y - 100, "Then run on.")
+    return pdf_page(content, {}, 2 * w if wide else w, h if wide else 2 * h)
+
+
+@pytest.mark.parametrize("side", ["right", "left", "bottom", "top"])
+def test_a_second_screen_shows_its_note_on_any_side(side: notes.Side, tmp_path: Path) -> None:
+    """`show notes on second screen=left|bottom|top` as `=right`: the note read, the slide alone
+    kept (`=left` and `=bottom` were one slide twice as large, with no notes). A long note on
+    `=top` runs on over the slide: its words are the note's, and the slide's too, as drawn
+    (docs/speaker-notes.md, Known limits)."""
+    pdf = tmp_path / "screen.pdf"
+    pdf.write_bytes(second_screen(side))
+    prepared = notes.prepare(pdf, tmp_path)
+    assert (prepared.mode, prepared.labels) == ("second screen", ["1"])
+    assert prepared.notes == {0: "Start slowly. Then run on." if side == "top" else "Start slowly."}
+    page = extract(prepared.pdf, prepared.labels)["pages"][0]
+    assert page["size"] == [363.0, 272.0]
+    assert [s["text"] for s in page["spans"]] == ["Motivation", "First point"] + (["Then run on."] if side == "top" else [])
 
 
 def test_a_page_carries_its_notes_and_those_of_a_note_after_the_frame_before() -> None:

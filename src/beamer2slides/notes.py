@@ -3,6 +3,7 @@
 Two beamer modes are read:
   \\setbeameroption{show notes}                      a note page after each slide that has a note
   \\setbeameroption{show notes on second screen=right} double-width pages, the note on the right
+                                                    (or left; =bottom and =top: double height)
 with the note page templates beamer ships: `default` (a grey header band with the frame's title,
 the date and a quarter-size thumbnail of the frame), `compressed` (a narrow band, an eighth-size
 thumbnail) and `plain` (the note alone, nothing drawn: told apart by the page labels).
@@ -41,9 +42,22 @@ from .extract import (JOIN_GAP, PageSpan, Reading, StepView, ViewSpan, _label, e
 from .fonts import font_info
 from .pdf import Char, Document, Drawing, Page, PdfDocument
 from .raw_types import RawDoc
+from .typing_compat import assert_never
 
 Box = tuple[float, float, float, float]
 NotesMode = Literal["note pages", "second screen", "carried"]
+Side = Literal["right", "left", "bottom", "top"]  # where a second screen shows the note page
+
+
+@dataclass(frozen=True, kw_only=True)
+class Screen:
+    """A second-screen page's halves (page space): the slide's, the note page's, and the one
+    pgfpages left both pages' links on, where the PDF's origin is (its left or bottom half): on
+    `=left` the slide's navigation links lie over the note, on `=right` the note's over the
+    slide."""
+    slide: Box
+    note: Box
+    links: Box
 
 
 def _contains(outer: Box, inner: Box) -> bool:
@@ -297,17 +311,32 @@ def links_in(links: list[tuple[Box, str]], area: Box) -> list[tuple[Box, str]]:
     return [(box, uri) for box, uri in links if box[0] >= area[0] - 1 and box[2] <= area[2] + 1]
 
 
-def web_links(page: Page, area: Box, chars: list[Char]) -> list[tuple[Box, str]]:
-    """The page's web links over `area`. On a second screen's right half (`area` not starting at
-    the page's left edge) pgfpages leaves a note's links where the note page had them, over the
-    slide's half: such a link, over none of the slide's own glyphs, is moved onto the note."""
+def web_links(page: Page, area: Box, chars: list[Char], screen: Screen | None) -> list[tuple[Box, str]]:
+    """The page's web links over `area` (`chars`: the page's glyphs). On a second screen
+    (`screen`) pgfpages leaves both pages' links where they were on their own pages, on the half
+    at the PDF's origin (`Screen.links`): a link there that lies over the slide's own glyphs once
+    moved onto the slide is the slide's, any other the note's, moved onto the note (`=right`:
+    the note's links lay over the slide; `=left`, `=bottom`: the slide's over the note)."""
     links = uri_links(page)
-    out = links_in(links, area)
-    shift = area[0]
-    for (x0, y0, x1, y1), uri in links:
-        if shift > 0 and x1 <= shift + 1 and x0 < area[0] - 1 and not any(
-                x0 <= (c.box[0] + c.box[2]) / 2 <= x1 and y0 <= (c.box[1] + c.box[3]) / 2 <= y1 for c in chars):
-            out.append(((x0 + shift, y0, x1 + shift, y1), uri))
+    if screen is None:
+        return links_in(links, area)
+
+    def within(outer: Box, box: Box) -> bool:  # below the page bottom too, where a long note runs on
+        return outer[0] - 1 <= box[0] and box[2] <= outer[2] + 1 and outer[1] - 1 <= box[1] \
+            and (box[3] <= outer[3] + 1 or outer[3] >= page.height - 1)
+
+    def moved(box: Box, onto: Box) -> Box:
+        dx, dy = onto[0] - screen.links[0], onto[1] - screen.links[1]
+        return box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy
+    out: list[tuple[Box, str]] = []
+    for box, uri in links:
+        if within(screen.links, box):
+            x0, y0, x1, y1 = moved(box, screen.slide)
+            if any(x0 <= (c.box[0] + c.box[2]) / 2 <= x1 and y0 <= (c.box[1] + c.box[3]) / 2 <= y1 for c in chars):
+                continue
+            box = moved(box, screen.note)
+        if within(area, box):
+            out.append((box, uri))
     return out
 
 
@@ -416,13 +445,21 @@ def note_text(lines: list[NoteLine]) -> str:
     return unicodedata.normalize("NFC", "\n".join(l.rstrip() for l in out if l.strip()))
 
 
-def read_note(page: Page, area: Box, top: float) -> str:
-    """The note on `page` within `area`'s columns below `top` (its header), as one string."""
+def read_note(page: Page, area: Box, top: float, screen: Screen | None) -> str:
+    """The note on `page` within `area`'s columns below `top` (its header), as one string;
+    `screen`: the page's halves when it is a second screen's. pgfpages draws the slide first,
+    then its note page, so a second screen's note is what is drawn from the first glyph on the
+    note's half on: a long note runs on past its page's foot, below the sheet or, on `=top`,
+    over the slide under it (the slide's words, drawn before, are not the note's)."""
     chars, _ = page_chars(page)
-    glyphs = note_glyphs(chars, area, top)
+    drawn = chars
+    if screen is not None:
+        note = screen.note
+        drawn = chars[next((i for i, c in enumerate(chars) if _contains(note, c.box)), len(chars)):]
+    glyphs = note_glyphs(drawn, area, top)
     if not glyphs:
         return ""
-    links = link_marks(glyphs, web_links(page, area, chars))
+    links = link_marks(glyphs, web_links(page, area, chars, screen))
     return note_text([read_line(line, links) for line in split_lines(glyphs) if any(not c.c.isspace() for c in line)])
 
 
@@ -520,7 +557,10 @@ def read_with_notes(pdf: Path, out: Path) -> tuple[Prepared, RawDoc]:
 
 def _frame_view(shown: list[PageSpan], page: Page, area: Box, last: int) -> StepView:
     """The slide in `area` of `page` as `extract.same_frame` compares overlay steps (`shown`: the
-    page's `shown_spans`, `last` the document's last page index), in the slide's own space."""
+    page's `shown_spans`, `last` the document's last page index), in the slide's own space. Its
+    frame is read off every link of the page: on a second screen pgfpages leaves the slide's
+    navigation symbols' links where they were on its own page (`Screen.links`), over the note
+    when that is on the left or below."""
     x0, y0, x1, y1 = area
 
     def inside(box: Box) -> bool:
@@ -530,8 +570,7 @@ def _frame_view(shown: list[PageSpan], page: Page, area: Box, last: int) -> Step
         return box[0] - x0, box[1] - y0, box[2] - x0, box[3] - y0
     spans = [ViewSpan(text=s.text, bbox=moved(s.bbox), baseline=s.origin[1] - y0, size=s.size)
              for s in shown if inside(s.bbox)]
-    links = [(moved(link["bbox"]), target) for link in page.links()
-             if isinstance(target := link.get("page"), int) and inside(link["bbox"])]
+    links = [(link["bbox"], target) for link in page.links() if isinstance(target := link.get("page"), int)]
     return step_view(spans, [], y1 - y0, navigation_frame(links, page.index, last))
 
 
@@ -598,16 +637,53 @@ def _bare(page: Page, drawings: list[Drawing]) -> bool:
     return not drawings and not page.images() and bool(page.chars()) and not page_marks(page)
 
 
-def _second_screen(doc: PdfDocument, spans: dict[int, list[PageSpan]]) -> dict[int, float] | None:
-    """Note headers by page when `doc` is a second-screen PDF (each page a slide with its note
-    page beside it on the right), else None. (The plain template's right halves, which have no
-    header, are not told apart from a wide slide: docs/speaker-notes.md.)"""
-    headers: dict[int, float] = {}
-    for page in doc:
-        header = _note_header(page, spans[page.index], (page.width / 2, 0.0, page.width, page.height))
-        if header is not None:
-            headers[page.index] = header
-    return headers if len(headers) >= 0.5 * len(doc) else None
+def screen_sides(width: float, height: float) -> list[Side]:
+    """Where a second screen of a page this size may show its note page: beside the slide on a
+    page 2.2 times as wide as high or more (every beamer aspect ratio doubled is 2.5 or more),
+    over or under it on one higher than wide (doubled, 16:9 is 1.12 times as high as wide, 4:3
+    1.5; a slide is 0.8 at most)."""
+    if width / height >= 2.2:
+        return ["right", "left"]
+    if height / width >= 1.0:
+        return ["bottom", "top"]
+    return []
+
+
+def screen(side: Side, width: float, height: float) -> Screen:
+    """The halves of a second-screen page `width` x `height` whose note page is on `side`."""
+    left, right = (0.0, 0.0, width / 2, height), (width / 2, 0.0, width, height)
+    top, bottom = (0.0, 0.0, width, height / 2), (0.0, height / 2, width, height)
+    if side == "right":
+        return Screen(slide=left, note=right, links=left)
+    if side == "left":
+        return Screen(slide=right, note=left, links=left)
+    if side == "bottom":
+        return Screen(slide=top, note=bottom, links=bottom)
+    if side == "top":
+        return Screen(slide=bottom, note=top, links=bottom)
+    assert_never(side)
+
+
+def _second_screen(doc: PdfDocument) -> tuple[Side, dict[int, float]] | None:
+    """The side of the slide its note page is on and the note headers by page, when `doc` is a
+    second-screen PDF (each page a slide with its note page beside, over or under it:
+    `show notes on second screen=right|left|bottom|top`), else None. A side is taken when half
+    the pages show a note header there (`=left` and `=bottom` used to be read as one slide twice
+    as large, with no notes). (The plain template's halves, which have no header, are not told
+    apart from a wide slide: docs/speaker-notes.md.)"""
+    first = doc[0]
+    for side in screen_sides(first.width, first.height):
+        headers: dict[int, float] = {}
+        for page in doc:
+            note = screen(side, page.width, page.height).note
+            header = _header_in(page.drawings(), functools.partial(shown_spans, page), note)
+            if header is not None:
+                headers[page.index] = header
+            elif page.index + 1 - len(headers) > 0.5 * len(doc):
+                break
+        if len(headers) >= 0.5 * len(doc):
+            return side, headers
+    return None
 
 
 def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
@@ -618,16 +694,16 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
     notes: dict[int, str] = {}
     path = out / "slides.pdf"
 
-    first = doc[0]
-    wide = {page.index: shown_spans(page) for page in doc} if first.width / first.height >= 2.2 else None
-    screen = _second_screen(doc, wide) if wide is not None else None
-    if wide is not None and screen is not None:
-        views = {page.index: _frame_view(wide[page.index], page, (0.0, 0.0, page.width / 2, page.height), len(doc) - 1)
+    second = _second_screen(doc)
+    if second is not None:
+        side, found_headers = second
+        screens = {page.index: screen(side, page.width, page.height) for page in doc}
+        views = {page.index: _frame_view(shown_spans(page), page, screens[page.index].slide, len(doc) - 1)
                  for page in doc}
         for page in doc:
-            header = screen.get(page.index)
+            header = found_headers.get(page.index)
             if header is not None:
-                text = read_note(page, (page.width / 2, 0.0, page.width, page.height), header)
+                text = read_note(page, screens[page.index].note, header, screens[page.index])
                 if text:
                     notes[page.index] = text
         # The pages' labels count pgfpages' sheets, not frames: a frame is a run of steps.
@@ -635,8 +711,8 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
         for k in everything:
             same = k > 0 and same_frame(views[k - 1], views[k])
             labels.append(labels[-1] if same else str(len(set(labels)) + 1))
-        # keep the left half: the slide
-        path.write_bytes(doc.save(pages=None, boxes={page.index: (0.0, 0.0, page.width / 2, page.height) for page in doc}))
+        # keep the slide's half
+        path.write_bytes(doc.save(pages=None, boxes={k: s.slide for k, s in screens.items()}))
         return Prepared(pdf=path, notes=carried(notes, labels, views), mode="second screen", labels=labels,
                         kept=everything)
 
@@ -663,7 +739,7 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
     keep = [k for k in everything if k not in headers]
     for k, header in headers.items():
         page = doc[k]
-        text = read_note(page, page.rect, header)
+        text = read_note(page, page.rect, header, None)
         before = [j for j in keep if j < k]
         if before and text:
             notes[before[-1]] = (notes.get(before[-1], "") + "\n" + text).strip()

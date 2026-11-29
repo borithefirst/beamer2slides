@@ -1412,6 +1412,9 @@ def extract_page(page: Page, label: str) -> RawPage:
     return _extract_page(page, label, page_chars(page))
 
 
+ON_PAGE = 0.05  # pt: how far a span, image, drawing or link must reach onto the page to be read
+
+
 def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> RawPage:
     """`extract_page` with the page's `page_chars` read (`Reading.page_chars`)."""
     n = page.index
@@ -1453,11 +1456,13 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
 
     links = [_link(link) for link in page.links()]
 
-    # Anything entirely outside the page (e.g. the cut-off half of a notes-on-second-screen page).
+    # Anything entirely outside the page (e.g. the cut-off half of a notes-on-second-screen page),
+    # or reaching onto it by a rounding error: the note page's thumbnail canvas under a slide cut
+    # from `show notes on second screen=bottom` began 0.003 pt above its edge, and was a panel.
     x0, y0, x1, y1 = page.rect
 
     def inside(b: Sequence[float]) -> bool:
-        return b[2] > x0 and b[0] < x1 and b[3] > y0 and b[1] < y1
+        return b[2] > x0 + ON_PAGE and b[0] < x1 - ON_PAGE and b[3] > y0 + ON_PAGE and b[1] < y1 - ON_PAGE
     out_spans = [s for s in out_spans if inside(s["bbox"])]
     images = [i for i in images if inside(i["bbox"])]
     drawings = [d for d in drawings if inside(d["bbox"])]

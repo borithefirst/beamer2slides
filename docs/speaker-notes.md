@@ -8,7 +8,9 @@ measured by `tools/notes_score.py`; pinned in `tests/test_speaker_notes.py`.
 
 1. **The PDF's own note pages** (`notes.prepare`). Beamer writes them when the deck is compiled with
    `\setbeameroption{show notes}` (one note page after each slide that has a note) or
-   `show notes on second screen=right` (pages twice as wide, the note on the right half).
+   `show notes on second screen=right` (pages twice as wide, the note on the right half; `=left`,
+   `=bottom` and `=top` the same with the note page elsewhere: `notes.screen_sides`, `screen`,
+   the side whose half shows a note header on half the pages).
    - Note page templates recognised:
      - `default`: a grey header band, about a quarter of the page, with a quarter-scale frame
        thumbnail.
@@ -17,8 +19,11 @@ measured by `tools/notes_score.py`; pinned in `tests/test_speaker_notes.py`.
        absolute page number as its label, so it is a "bare" page (no drawings, no images) whose
        label is not the running frame count (`plain_notes`). This needs at least two such pages
        that are not next to each other.
-   - On a second screen, the left halves are the slides (written as `slides.pdf`). Their labels
-     are rebuilt as a frame counter, because pgfpages' labels are useless there.
+   - On a second screen, the slide's halves are the slides (written as `slides.pdf`). Their labels
+     are rebuilt as a frame counter, because pgfpages' labels are useless there. pgfpages draws
+     the slide first, then the note page: the note is what is drawn from the first glyph on its
+     half on (`read_note`), so a long note on `=top`, which runs on over the slide, is still read
+     whole.
    - Every note page goes to the slide page in front of it. Steps of one frame share their notes:
      a `\note<2>` that shows on step 2 only is joined to the note of the step overlays keep
      (`carried`, `union`; steps are matched as `select_overlays` matches them).
@@ -102,8 +107,10 @@ borrowing notes from another compile safe.
     `^(..)`, `_x`, `_(..)`. Raised rings and asterisks stay as they are.
   - U+0002 (PDFium's line-end hyphen) becomes `-`, and is joined to a lowercase continuation.
 - Links: a `\href` keeps its words with ` (uri)` after them, unless the words are the address.
-  On a second screen, pgfpages leaves the annotations at left-half coordinates, so they are
-  shifted (`web_links`).
+  On a second screen, pgfpages leaves both pages' annotations where they were on their own
+  pages, on the half at the PDF's origin (left or bottom, `Screen.links`): a link there over the
+  slide's glyphs once moved onto the slide is the slide's, any other is moved onto the note
+  (`web_links`).
 - Paragraphs (`paragraphs`): a line starts one when it is a list item, when it steps out of a
   list, when the line above had room for its first word (beamer's notes are justified, with no
   `\parindent`), or when the vertical gap is over 1.5 line pitches.
@@ -123,6 +130,7 @@ the score is frames whose note equals the text the source says:
 | notes (pdflatex) | 5/14 | 14/14 |
 | notes-xelatex | 5/14 | 14/14 |
 | notes-right (second screen) | 5/14 (15 frames: the overlay split) | 14/14 |
+| notes-left, notes-bottom, notes-top (second screen) | 1/14 (15 frames, no notes: the double page read as the slide) | 14/14 |
 | notes-plain | 1/14 (31 frames: no note found) | 14/14 |
 | notes-compressed | 1/14 (31 frames: no note found) | 14/14 |
 | plain build | 1/14 (no notes) | 14/14 with `--tex` |
@@ -143,6 +151,10 @@ Before the change, notes were lost in these ways:
   hyphenated there.
 - A deck with one plain-template note page only is not recognised (one bare page proves nothing).
   A plain-template second screen is not recognised at all.
+- On a second screen with the note on the left or below, the slide's own links (frame titles,
+  the table of contents, buttons) lie over the note half (pgfpages leaves them there), outside
+  the slide `slides.pdf` keeps: the slides have no links. A long note on `=top` runs on over
+  the slide, and those words are read as the slide's too, as the sheet shows them.
 - `inverse.original_pages` still finds note pages by their header, so it misses plain-template
   ones. `Prepared.kept` lists the kept pages, and inverse could read that instead.
 - b2snotes.sty patches beamer internals (`\beamer@framenotesend`, and `\note` outside a frame).
