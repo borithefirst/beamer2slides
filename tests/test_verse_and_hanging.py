@@ -218,3 +218,26 @@ def test_two_parindent_paragraphs_starting_together_stay_apart():
     found = [text(p) for p in paragraphs(page(rows))]
     assert found[0] == "This opening paragraph is one single line that runs a long way.", found
     assert any(t.startswith("Notwithstanding") and t.endswith("as usual.") for t in found), found
+
+
+BIB2 = [(99.41, "A. Author and B. Writer. A title that is long enough to wrap onto a", 28.35, 313.25),
+        (111.37, "second line alpha beta gamma delta epsilon zeta eta theta iota.", 43.29, 308.05),
+        (123.32, "A. Author and B. Writer. A title that is long enough to wrap onto a", 28.35, 313.25),
+        (135.28, "second line alpha beta gamma delta epsilon zeta eta theta iota kappa.", 43.29, 334.19),
+        (147.23, "A. Author and B. Writer. A title that is long enough to wrap onto a", 28.35, 313.25),
+        (159.19, "second line alpha beta gamma delta epsilon zeta eta theta iota kappa", 43.29, 333.03),
+        (171.14, "lambda.", 43.29, 76.46)]
+
+
+def test_a_hanging_entry_whose_last_line_is_full_keeps_its_bounds():
+    # (codereview8 bib2 s4, \small \hangindent=1.5em entries: the second entry's hung line ends
+    # 0.3 pt short of the measure, so the next entry's first line, back at the edge, seemed to wrap
+    # it - as a \parindent paragraph's next line does - and every entry ran into the next. That
+    # entry's own next line is set in at the hang again: the next entry, not this one's wrap)
+    raw = page([(base, "CMSS10", spaced(words, x0, x1)) for base, words, x0, x1 in BIB2])
+    for s in raw["spans"]:
+        s["size"] = 9.96
+        s["bbox"] = [s["bbox"][0], s["origin"][1] - 7.78, s["bbox"][2], s["origin"][1] + 2.18]
+    slide = classify_page(raw, 9.96)
+    found = [text(p) for e in slide["elements"] if e["kind"] == "text" for p in e["paragraphs"]]
+    assert len(found) == 3 and all(t.startswith("A. Author") for t in found), found

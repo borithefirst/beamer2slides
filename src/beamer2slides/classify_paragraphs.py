@@ -588,7 +588,14 @@ class ParagraphsMixin(LinesMixin):
         below = self.line_below(line, pitch)
         if below is None:
             return reach >= col_right + 0.5 * par.size
-        return not (abs(below.x0 - par.x0) <= 1.5 and self.runs_into(line, below, col_right))
+        if not (abs(below.x0 - par.x0) <= 1.5 and self.runs_into(line, below, col_right)):
+            return True
+        # (a hang's last line nearly full: the next entry's first line, back at the edge, seems to
+        # wrap it, but that entry's own next line is set in at the hang again - a \parindent
+        # paragraph's lines stay at the edge, or it ends; codereview8 bib2, two-line \hangindent
+        # entries whose second lines run within a word of the measure)
+        after = self.line_below(below, pitch)
+        return after is not None and abs(after.x0 - line.x0) <= 1.5
 
     def indented_pair(self, par: Paragraph, line: Line, pitch: float, col_right: float) -> bool:
         """Whether `par`'s one line and `line` under it, starting together, are each a paragraph's
