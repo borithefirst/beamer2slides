@@ -122,7 +122,6 @@ class ScriptStart:
     x0: float
 
 
-@functools.cache
 def over_wide_label(line: Line, item: Line) -> bool:
     """Is `line` an item of `item`'s description list whose label is too wide for its label
     column? Beamer sets such a label from the column's left edge at its natural width, its text
@@ -153,6 +152,7 @@ def over_wide_label(line: Line, item: Line) -> bool:
         and abs(sep - (tab.rect.x0 - end)) <= 0.1 * line.size
 
 
+@functools.cache
 def slides_fonts() -> FontMapper:
     return FontMapper()
 
