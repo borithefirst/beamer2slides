@@ -556,9 +556,10 @@ def upright_ellipse(path: list[PathItem], r: Rect) -> bool:
 
 def box_outline(d: RawDrawing, r: Rect) -> bool:
     """A path that outlines its own bounding box: one rectangle, or one outline of axis-aligned
-    edges with rounded corners (a beamer block). A panel is rebuilt as a shape of its box, so
-    a funnel's trapezium, a band between two curves or a bar series (one path, a rectangle per
-    bar) would turn into one big rectangle."""
+    edges with rounded corners (a beamer block), or such an outline with closed outlines of
+    their own boxes nested inside it (`ring_holes`). A panel is rebuilt as a shape of its box,
+    so a funnel's trapezium, a band between two curves or a bar series (one path, a rectangle
+    per bar side by side) would turn into one big rectangle."""
     path = d.get("path")
     if not path:
         return False
@@ -568,17 +569,65 @@ def box_outline(d: RawDrawing, r: Rect) -> bool:
     if not ops <= {"l", "c"} or "l" not in ops:
         return False
     tol = max(0.1, 0.01 * max(r.w, r.h))
+    outlines = _outlines(path, tol)
+    if len(outlines) > 1 and not _box_of(outlines[0]).contains_rect(r, tol=tol):
+        return False  # (the first bar of a series, its mates beside it)
+    return _outlines_box(outlines[0], r) and ring_holes(outlines[1:], r)
+
+
+def _outlines(path: Sequence[PathItem], tol: float) -> list[list[PathItem]]:
+    """`path`'s pieces: each a run of segments starting within `tol` of where the last ended."""
+    out: list[list[PathItem]] = []
+    end: list[float] | None = None
+    for item in path:
+        if end is None or math.dist(item[1][0], end) > tol:
+            out.append([])
+        out[-1].append(item)
+        end = item[1][-1]
+    return out
+
+
+def _box_of(outline: Sequence[PathItem]) -> Rect:
+    pts = [p for _, ps in outline for p in ps]
+    return Rect(min(x for x, _ in pts), min(y for _, y in pts), max(x for x, _ in pts), max(y for _, y in pts))
+
+
+def _outlines_box(outline: Sequence[PathItem], r: Rect) -> bool:
+    """Every point of `outline` on the border of `r` and every line of it level or upright."""
+    tol = max(0.1, 0.01 * max(r.w, r.h))
     def on_border(x: float, y: float) -> bool:
         return min(abs(x - r.x0), abs(x - r.x1)) <= tol or min(abs(y - r.y0), abs(y - r.y1)) <= tol
-    end: list[float] | None = None
-    for op, pts in path:
-        if end is not None and math.dist(pts[0], end) > tol:
-            return False  # a second outline (another bar)
+    for op, pts in outline:
         if not all(on_border(x, y) for x, y in pts):
             return False
         if op == "l" and abs(pts[0][0] - pts[-1][0]) > tol and abs(pts[0][1] - pts[-1][1]) > tol:
             return False  # a slanted edge
-        end = pts[-1]
+    return True
+
+
+def ring_holes(outlines: Sequence[Sequence[PathItem]], r: Rect) -> bool:
+    """The outlines after a box's own one (`box_outline`'s `r`) are holes of a ring around it:
+    each closed, outlining its own box, that box inside `r`, and no two overlapping. tcolorbox's
+    `enhanced jigsaw` skin fills its frame as one even-odd path, the outer rounded box and then a
+    hole per inner part - Quarto's callouts: the body (30.5..334.1 x 135.6..162.3 pt) and the title
+    area above it (113.4..135.6), in a 306 x 50 pt frame whose left rule is 2.13 pt. Read as one
+    outline, the title hole's start 25.7 pt from the body hole's end (more than the 3.06 pt of a
+    1% tolerance) refused it, the frame was a graphic over the callout's words and the callout one
+    picture; one hole passed only while it lay within 1% of the box's border (the left rule under
+    213 pt wide failed). Its panel is the frame's box, as the frame's solid box under its
+    `enhanced` interior is; render (`keep_visible_shapes`) finds its colour nowhere in its holes
+    (the interior's fills, or the page under opacityback=0) and leaves it in the background
+    around them. A bar series drawn as one path is outlines side by side, none inside the first's
+    box."""
+    holes: list[Rect] = []
+    for outline in outlines:
+        box = _box_of(outline)
+        tol = max(0.1, 0.01 * max(box.w, box.h))
+        if math.dist(outline[0][1][0], outline[-1][1][-1]) > tol or box.w <= tol or box.h <= tol \
+                or not r.contains_rect(box, tol=0) or not _outlines_box(outline, box) \
+                or any(overlap(box, h) > 0.01 * min(box.w * box.h, h.w * h.h) for h in holes):
+            return False
+        holes.append(box)
     return True
 
 

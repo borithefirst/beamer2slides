@@ -488,6 +488,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   Render keeps a panel showing its fill on 90% of its samples clear of text, pictures and the shapes
   kept over it (`render.keep_visible_shapes`, top down: a titled tcolorbox's frame under its body;
   seen mixed through a translucent one, `Veil`: a jigsaw ring frame is none; none under a dropped shape that shows).
+  A jigsaw frame, one path of its box and a hole per inner part (Quarto's callouts), outlines its box
+  (`classify_model.ring_holes`: holes closed, nested, apart; a bar series' are side by side) and stays
+  in the background around its holes' panels.
   Frames (`frame_of`): a fully framed box (`\fcolorbox`, tcolorbox, `frame=single`) is a panel
   with an outline, a partial or bare frame rule shapes (`rule_frames`; the only two rules of an
   extent around code starting where they do are frame=lines/tb, `lines_frames`, `framed_listing`,
