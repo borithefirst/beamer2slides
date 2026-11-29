@@ -13,7 +13,7 @@ from beamer2slides.raw_types import RawImage, RawPage, RawSpan
 W, H = 362.83, 272.13
 BODY = 10.909
 STRUCTURE = "#3333b3"
-LABEL_WIDTHS = {"SGD": 23.32, "GD": 16.66, "SVRG": 30.32}  # CMSSBX10 at 10.91 pt
+LABEL_WIDTHS = {"SGD": 23.32, "GD": 16.66, "SVRG": 30.32, "Adam": 29.29}  # CMSSBX10 at 10.91 pt
 Word = tuple[str, float, float, float, str, str]
 """(text, x0, x1, baseline, font, colour) at BODY."""
 Row = tuple[float, str | None, list[tuple[str, float]]]
@@ -223,3 +223,30 @@ def test_a_key_value_tabular_stays_a_table():
             x += width + 3.64
     slide = classify_page(page(words, []), BODY)
     assert cells(slide) == [[["Speed", "300 km/h"], ["Range", "500 km"], ["Weight", "1.2 t"]]]
+
+
+# An acronym list set close (codereview7 acro2 s2: \begin{acronym}[SVRGXXXXXX] with \itemsep and
+# \parsep 0pt): items a \baselineskip (13.55 pt) apart, as a tabular's rows, but under labels that
+# are their texts' face and colour in bold. Refused for its pitch, its labels ran together into one
+# paragraph "SGD SVRG Adam" beside a box of the descriptions.
+CLOSE: list[Row] = [(113.4, "SGD", [("stochastic", 45.14), ("gradient", 37.05), ("descent", 33.92)]),
+                    (126.95, "SVRG", [("stochastic", 45.14), ("variance", 36.83), ("reduced", 35.14), ("gradient", 37.05)]),
+                    (140.5, "Adam", [("adaptive", 38.13), ("moment", 37.19), ("estimation", 47.07)])]
+
+
+def test_a_close_set_acronym_list_hangs_its_labels():
+    words = [(t, x0, x1, base, font, "#000000") for t, x0, x1, base, font, _ in
+             acronyms(28.35, 112.14, CLOSE, "CMSSBX10", "CMSS10")]
+    slide = classify_page(page(words, []), BODY)
+    assert texts(slide) == [["SGD\tstochastic gradient descent", "SVRG\tstochastic variance reduced gradient",
+                             "Adam\tadaptive moment estimation"]]
+
+
+def test_close_rows_under_labels_in_a_colour_of_their_own_hang_nothing():
+    # The same rows with the labels in the structure colour, or bold beside red words (codereview6
+    # lab3 s1's \column{0.2\textwidth} of bold words beside red ones): a tabular's or two columns'
+    for label_colour, text_colour in (("#3333b3", "#000000"), ("#000000", "#b30000")):
+        words = [(t, x0, x1, base, font, label_colour if font == "CMSSBX10" else text_colour)
+                 for t, x0, x1, base, font, _ in acronyms(28.35, 112.14, CLOSE, "CMSSBX10", "CMSS10")]
+        slide = classify_page(page(words, []), BODY)
+        assert not any("\t" in p for ps in texts(slide) for p in ps)

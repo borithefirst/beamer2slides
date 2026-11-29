@@ -49,6 +49,8 @@ LABEL_COLUMN_WORDS = 3  # a label in a column of its own (`join_label_column`): 
 # 16.53 pt from item to item at 10.91 pt, 1.52 em, its wrapped lines 13.55 pt. A tabular's rows,
 # and lines broken by \\, stand one \baselineskip apart, 1.2-1.25 em at every LaTeX size
 # (13.55 pt in a p{2.2cm}l schedule, an l@{\hspace{3em}}l key/value table: codereview6 lab).
+# Items set close (\itemsep=0pt, enumitem's nosep) stand a \baselineskip apart too, and hang their
+# texts only by a label that is the text's own face and colour in bold (`emboldened`).
 ITEM_STEP_EM = 1.35
 # A trailing comment's opening, the words right of an aligned code column's spaces
 COMMENT_RE = re.compile(r"(#|//|--|%|;|/\*|\(\*|<!--)")
@@ -413,7 +415,13 @@ class LinesMixin(GraphicsMixin):
         wrapped 'gradient' stayed a text box of its own (hunt academic-6). A tabular is no such
         list: its rows stand a \\baselineskip apart, and a row of its columns that is no item -
         its label and text one line, or two lines nearer than 2 em (a p{2.2cm} column's
-        'Wednesday' 1.6 em before 'Trees and forests') - keeps every row apart."""
+        'Wednesday' 1.6 em before 'Trees and forests') - keeps every row apart. Items a
+        \\baselineskip apart (an acronym list with \\itemsep and \\parsep 0pt, 13.55 pt) are a
+        list only under labels in bold of their texts' face and colour, as acronym and a
+        description set them (`emboldened`): a tabular's keys in a colour of their own
+        (\\color{blue}Speed, gray years) or a column of red words beside bold ones
+        (\\column{0.2\\textwidth}) stay rows; its \\textbf column of a p{} width ending more
+        than 2 em before every text, with no head row, reads as a list - nothing tells them apart."""
         def look(s: Span) -> tuple[str, str]:
             return s.color, s.font
 
@@ -489,6 +497,13 @@ class LinesMixin(GraphicsMixin):
                 last = b
             return out
 
+        def emboldened(pair: tuple[Line, Line]) -> bool:
+            """The label is its text's face and colour in bold: acronym's \\bfseries, a description's."""
+            label, text = pair
+            head = leading(text)
+            return not head.info.bold and all(s.info.bold and s.color == head.color and s.info.family == head.info.family
+                                              and s.info.italic == head.info.italic for s in label.spans)
+
         taken: set[int] = set()
         for first in pairs:
             if id(first[0]) in taken:
@@ -499,8 +514,9 @@ class LinesMixin(GraphicsMixin):
                 em = size[id(text)]
                 # (below the label too: a text set a little above its label is no next item)
                 bottom = max(base(label), base((wrapped_under(label, text) or [text])[-1]))
+                close = emboldened(stack[-1])
                 nxt = [p for p in pairs if id(p[0]) not in taken and same_column(first, p)
-                       and ITEM_STEP_EM * em <= base(p[0]) - bottom <= 2.5 * em]
+                       and (0.5 if close and emboldened(p) else ITEM_STEP_EM) * em <= base(p[0]) - bottom <= 2.5 * em]
                 if not nxt:
                     break
                 p = min(nxt, key=lambda p: base(p[0]))
