@@ -588,7 +588,10 @@ class GraphicsMixin(TablesMixin):
             for k, (d, r) in enumerate(rules):
                 if k in made:
                     continue
-                beside = [s for s in flat + list(made.values()) if 0.2 * s.size <= r.w <= 0.7 * s.size
+                # (no deck's furniture's: the QED box's bottom rule beside a glyph of concrete's
+                # background texture of icons was an "_" at 16.9 pt, a title of the slide)
+                beside = [s for s in flat + list(made.values()) if s.id not in self.furniture
+                          and 0.2 * s.size <= r.w <= 0.7 * s.size
                           and -0.12 * s.size <= r.cy - s.baseline <= UNDERSCORE_SINKS_EM * s.size
                           and (-0.5 <= r.x0 - s.rect.x1 <= 0.25 * s.size or -0.5 <= s.rect.x0 - r.x1 <= 0.25 * s.size)]
                 # (Something set under it stands on a baseline less than an em below it: an overbar's
@@ -1091,8 +1094,13 @@ class GraphicsMixin(TablesMixin):
             else:
                 graphics.append(r)
                 rasters.append(r)
-        # Glyphs of symbol fonts (Creative Commons badges, FontAwesome) are artwork.
-        graphics += [Rect.of(s["bbox"]) for s in self.raw["spans"] if font_info(s["font"]).family == "icon"]
+        # Glyphs of symbol fonts (Creative Commons badges, FontAwesome) are artwork - but not the
+        # deck's furniture: a background texture of icons (concrete's cgauss, 164 FontAwesome
+        # glyphs at 16.9 pt in #3d553d on #364d36 under every frame, `texture_glyphs`) is the
+        # layout's, and as artwork it joined into one figure over the whole page that held the
+        # frame's title and list.
+        graphics += [Rect.of(s["bbox"]) for s in self.raw["spans"] if font_info(s["font"]).family == "icon"
+                     and s["id"] not in self.furniture]
         self.graphics = graphics
         self._artwork = None  # see artwork_of
         # Two pictures each a figure's size (`PICTURE_MIN_PT`) join only where they touch (an

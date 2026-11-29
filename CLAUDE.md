@@ -570,8 +570,12 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   or footer band, or on artwork running down a side (`side_artwork`: a \small sidebar, under a quarter of the page wide; there only runs on every page in one colour, its changing section list staying words), on half
   the frames are the deck's furniture, theme whatever their size (`classify.furniture`, a \tiny
   body), and so is one twice the body or larger, or larger and `faint` (under 2:1 to its ground), drawn before each frame's words, some over it (`underlay`: a background
-  template's watermark, a layout text under them), even where a figure holds them, unless every figure
-  holding them lies in the band (a logo's words, `logo_words`); one moving at most half an
+  template's watermark, a layout text under them; a faint texture's rows together, a row a page
+  draws otherwise ending no opening, `_look`), even where a figure holds them, unless every figure
+  holding them lies in the band (a logo's words, `logo_words`); faint icon glyphs, 20+ of one look
+  on 3+ rows of their own (a quarter at most on words' baselines: no table's), are furniture on any page (`texture_glyphs`: cgauss), no artwork, underscore or
+  turned glyph's host, and theme text whose runs say nothing stays in the background, never on a
+  layout; one moving at most half an
   em across slides is one layout text (`shifted_theme_texts`). A stroked border framing the page (an outline or four
   edge lines within `PAGE_FRAME_INSET` of every edge, `classify_graphics.page_frame`) is taken
   out of the page classify reads, as its ground is (as a graphic every line became a figure

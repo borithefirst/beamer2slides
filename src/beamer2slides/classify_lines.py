@@ -1079,8 +1079,7 @@ class LinesMixin(GraphicsMixin):
                     break
         return out
 
-    @staticmethod
-    def join_turned_glyphs(lines: list[Line]) -> list[Line]:
+    def join_turned_glyphs(self, lines: list[Line]) -> list[Line]:
         """A turned word between level words of its line (`turned_between`: \\rotatebox{20}{very},
         an upside-down or \\reflectbox'ed word) is levelled into a hole of that line: its
         picture shows it turned, and the words around it stay one native line. Joined as turned,
@@ -1094,7 +1093,10 @@ class LinesMixin(GraphicsMixin):
         reflowed and Slides set its gap elsewhere ("Aut(X̃ | X)ᵒᵖ ⟳ p⁻¹(x)", real_beamer-monodromy
         s17). Centred on words of that line with words on both sides, it is a hole of that line:
         level at its baseline, its box the turned box cut to the gap between its neighbours (its
-        picture grows to its ink at render)."""
+        picture grows to its ink at render). Never between words of the deck's furniture when it
+        is none (or the other way about), as line building keeps them apart: a sidebar's turned
+        icon lying on a row of a background texture of faint icons (concrete's cgauss) was that
+        row's hole, and the row a formula picture over the slide."""
         out = [level_turned_words(line) for line in lines]
         for g_line in list(out):
             texts = [s for s in g_line.spans if s.text.strip()]
@@ -1105,6 +1107,8 @@ class LinesMixin(GraphicsMixin):
                 if host is g_line or not all(s.horizontal for s in host.spans):
                     continue
                 words = [w for w in host.spans if w.text.strip()]
+                if any((w.id in self.furniture) != (g.id in self.furniture) for w in words):
+                    continue
                 level = [w for w in words if g.rect.h <= TURNED_TALL * w.rect.h
                          and abs(g.rect.cy - w.rect.cy) <= 0.5 * w.size]
                 before = [w for w in words if 0 <= g.rect.cx - w.rect.x1 <= TURNED_REACH * w.size]

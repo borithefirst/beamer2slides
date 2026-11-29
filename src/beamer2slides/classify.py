@@ -37,6 +37,7 @@ from .classify_text import (  # noqa: F401 (callers take these from here)
     bullet_shape, card_text, compose_accents, first_word_width, gap_between, hyphen_cut, label_of, math_family,
     math_pieces, negate, span_runs, type3_symbol,
 )
+from .fonts import font_info
 from .raw_types import RawDoc, RawPage, RawSpan
 
 
@@ -241,6 +242,12 @@ class PageClassifier(ReasonsMixin):
         for line in lines:
             if line.reason == "theme" and all(s.id not in used for s in line.spans):
                 par = new_paragraph([line], align="left", reason=None)
+                runs = self.runs(par, "", False, None)
+                if not any(r["text"].strip() for r in runs):
+                    # Words that say nothing as text - icon glyphs with no Unicode, a texture's
+                    # rows (concrete's cgauss) - stay in the background: on the layout their
+                    # glyphs left the background and the layout's box wrote none of them.
+                    continue
                 direction = par.direction
                 theme_texts.append({
                     "kind": "text", "role": "layout", "bbox": line.rect.as_list(), "panel": None, "code": False,
@@ -252,7 +259,7 @@ class PageClassifier(ReasonsMixin):
                                     "text_x0": round(line.x0, 2),
                                     "lines": [{"baseline": round(line.baseline, 2), "x0": round(line.x0, 2),
                                                "x1": round(line.x1, 2)}],
-                                    "runs": self.runs(par, "", False, None),
+                                    "runs": runs,
                                     **({"direction": direction} if direction else {})}],
                     "spans": [s.id for s in line.spans],
                 })
@@ -698,20 +705,39 @@ def underlay(raw: RawDoc, body: float, found: dict[int, frozenset[str]],
                                or run[0][2] > body + 0.05 and all(faint(page, s) for s in run[2])] for page in raw["pages"]}
     first: dict[FurnitureKey, bool] = {}  # a run -> drawn before the frame's words on every page
     over: set[FurnitureKey] = set()  # runs a frame's word is drawn over somewhere
+    texture_of: dict[FurnitureKey, tuple[str, str, float] | None] = {}  # a faint run's one look
     for page in raw["pages"]:
         i = page["index"]
         words = [s for s in page["spans"] if s["text"].strip() and s["id"] not in found[i]]
-        opening = next((k for k, s in enumerate(words) if s["id"] not in repeated[i]), len(words))
+        # A faint word in the look of a candidate's own does not end the opening: a background
+        # texture's rows (concrete's cgauss, 164 FontAwesome glyphs at 16.9 pt in #3d553d on
+        # #364d36) are runs of their own, and one whose glyphs a page draws merged or partly
+        # hidden repeats nowhere; the opening ended there (word 25 of 164) and every later row
+        # was the frame's own, icons that became figures swallowing the list.
+        texture = {_look(s) for _, _, run in runs_of[i] for s in run if faint(page, s)}
+        opening = next((k for k, s in enumerate(words) if s["id"] not in repeated[i]
+                        and not (_look(s) in texture and faint(page, s))), len(words))
         block = {s["id"] for s in words[:opening]}  # the repeated words the page opens on
         own = words[opening:]
         for key, _, run in runs_of[i]:
             first[key] = first.get(key, True) and all(s["id"] in block for s in run)
+            looks = {_look(s) if faint(page, s) else None for s in run}
+            texture_of[key] = looks.pop() if len(looks) == 1 else None
             x0, y0 = min(s["bbox"][0] for s in run), min(s["bbox"][1] for s in run)
             x1, y1 = max(s["bbox"][2] for s in run), max(s["bbox"][3] for s in run)
             if any(s["bbox"][0] < x1 and s["bbox"][2] > x0 and s["bbox"][1] < y1 and s["bbox"][3] > y0 for s in own):
                 over.add(key)
+    # A texture's rows lie under the frame together: a row no frame's word reaches is the
+    # texture's as much as one under the list.
+    under = {look for key, look in texture_of.items() if key in over and look is not None}
     return {page["index"]: frozenset(s["id"] for key, _, run in runs_of[page["index"]]
-                                     if first[key] and key in over for s in run) for page in raw["pages"]}
+                                     if first[key] and (key in over or texture_of[key] in under) for s in run)
+            for page in raw["pages"]}
+
+
+def _look(span: RawSpan) -> tuple[str, str, float]:
+    """A span's font, colour and size: what a background texture's glyphs share."""
+    return span["font"], span["color"], round(span["size"], 1)
 
 
 def faint(page: RawPage, span: RawSpan) -> bool:
@@ -750,6 +776,39 @@ def classify_page(page: RawPage, body: float) -> ir.Slide:
     return classify_deck_page(page, body, frozenset())
 
 
+TEXTURE_GLYPHS = 20  # faint icon glyphs of one look a background texture sets on a page at least (cgauss: 58-164)
+TEXTURE_ROWS = 3     # ... on this many rows at least (cgauss: 10)
+TEXTURE_OWN_ROWS = 0.25  # the most of a texture's rows that share a baseline with words that show (cgauss: 0-0.2)
+ROW_SLACK = 0.5      # pt: a glyph this near a word's baseline stands on its row
+
+
+def texture_glyphs(page: RawPage) -> frozenset[str]:
+    """Ids of the page's icon glyphs that are a background texture: too faint to see on their
+    own (`faint`), `TEXTURE_GLYPHS` or more of one look (font, colour, size) over
+    `TEXTURE_ROWS` rows of their own - no more than `TEXTURE_OWN_ROWS` of them on the baseline
+    of a word that shows. They are the deck's furniture also where `furniture` cannot tell, a
+    row the page draws otherwise than the frames around it (merged, or partly under a picture)
+    repeating nowhere. concrete's cgauss sets FontAwesome in #3d553d on #364d36 (1.13); such a
+    row was a math hole and lines of U+FFFD around a picture, one with a sidebar's icon the
+    frame's title. A faint icon of the frame's own is no texture: a Quarto callout's or a traffic
+    light's are one to three glyphs, and a table's (an availability grid's gray!30 \\faCircle,
+    26 on 5 rows; a rating's empty stars) stand on its rows' baselines, every one."""
+    looks: dict[tuple[str, str, float], list[RawSpan]] = {}
+    words: list[float] = []
+    for s in page["spans"]:
+        if font_info(s["font"]).family == "icon" and faint(page, s):
+            looks.setdefault(_look(s), []).append(s)
+        elif s["text"].strip() and not faint(page, s):
+            words.append(s["origin"][1])
+    out: set[str] = set()
+    for spans in looks.values():
+        rows = {round(s["origin"][1], 1) for s in spans}
+        shared = sum(any(abs(row - w) <= ROW_SLACK for w in words) for row in rows)
+        if len(spans) >= TEXTURE_GLYPHS and len(rows) >= TEXTURE_ROWS and shared <= TEXTURE_OWN_ROWS * len(rows):
+            out |= {s["id"] for s in spans}
+    return frozenset(out)
+
+
 def classify_deck_page(page: RawPage, body: float, furniture: frozenset[str]) -> ir.Slide:
     """One page's slide, `furniture` its spans that are the deck's (`furniture`); a page the
     classifier trips over stays a picture as a whole. A page whose objects say what they are
@@ -764,7 +823,7 @@ def classify_deck_page(page: RawPage, body: float, furniture: frozenset[str]) ->
                   f"classified without marks")
     try:
         classifier = PageClassifier(page, body)
-        classifier.furniture = furniture
+        classifier.furniture = furniture | texture_glyphs(page)
         return classifier.classify()
     except Exception as e:  # never lose a whole deck to one odd page
         print(f"warning: page {page['index'] + 1}: classification failed ({type(e).__name__}: {e}); "
