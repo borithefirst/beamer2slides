@@ -3,6 +3,7 @@ labels and braces, and where side-by-side text splits.
 """
 
 import re
+import statistics
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable
 from dataclasses import replace
@@ -14,8 +15,8 @@ from .classify_tables import (
     PLAIN_CELL_CHARS, PLAIN_MIN_ROWS, PLAIN_PITCH_SPREAD, PLAIN_ROW_STEP_EM, cell_starts, table_row,
 )
 from .classify_text import (
-    BULLET_GLYPHS, DISPLAY_WORD_SHARE, ENUM_RE, ENUM_SEP_EM, LABEL_SEP_EM, MATH_OPERATORS, OPERATOR_NAMES, WORD_RE,
-    compose_accents, is_code, is_mono, prose_share, type3_symbol, type3_text_page,
+    BULLET_GLYPHS, DISPLAY_WORD_SHARE, ENUM_RE, ENUM_SEP_EM, LABEL_SEP_EM, MATH_OPERATORS, OPERATOR_NAMES, SENTENCE_END,
+    WORD_RE, compose_accents, is_code, is_mono, prose_share, type3_symbol, type3_text_page,
 )
 from .fonts import font_info
 
@@ -40,6 +41,8 @@ GUTTER_WIDE_EM = 0.8
 # before the next [onlytextwidth] column (codereview t6), and is asked about too.
 GUTTER_KERN_EM = 0.1
 GUTTER_SHRUNK_EM = 0.2
+# A sentence's space on a stretched line is at most this many of its word spaces (`sentence_space`)
+SENTENCE_STRETCH = 2.5
 LABEL_REACH_EM = 2.0  # the words before a gap's left word are its line's within this (build_lines' join)
 # A big operator stands a thin space (1/6 em) off an ordinary symbol after it: the ℓ 0.41 em past
 # r_sum_newtx's ∑ (past its script), 0.55 em on euler.pdf; a radicand meets its radical (-0.02 em)
@@ -1284,6 +1287,41 @@ class LinesMixin(GraphicsMixin):
         return LinesMixin.gutter_of(spans, a, b, size, True)
 
     @staticmethod
+    def sentence_space(row: list[Span], left: Span, right: Span, size: float) -> bool:
+        """The gap from `left` to `right` is the space after a sentence (`SENTENCE_END`) on a line
+        TeX stretched: no narrower than the line's own word spaces and no wider than
+        SENTENCE_STRETCH times them, the gaps between the words of `row` (the spans on their
+        baseline) that run on from the two within GUTTER_WIDE_EM, wider than a kern. \\nonfrenchspacing stretches a sentence's space three
+        times as much as a word space and adds its extra space: a threeparttable note justified
+        to its table's width set 0.92 em after 'parentheses.' among 0.49 em word spaces, and the
+        table's rows above it, a \\bottomrule apart, had column gaps across it: '∗p<0.1,' became
+        a label of the table's figure and was baked (hunt talks2-4). TeX's own relation, CM's
+        0.333 em space, 0.167 stretch and 0.111 extra, is 3w - 0.56 em: 2.5 times the word space w
+        up to a line stretched to 1.1 em spaces. Two columns' gutter (1.3 em and up) is that
+        only beside word spaces of 0.52 em and more on both columns' lines; abutting columns'
+        ragged end is narrower than a word space ('run.' 0.18 em before 'Hard', whose line's
+        spaces are 0.33 em: variations h_columns)."""
+        if not SENTENCE_END.search(left.text.strip()):
+            return False
+        words = sorted(row + [left, right], key=lambda s: s.rect.x0)
+        gaps: list[float] = []
+        at = {id(s): k for k, s in enumerate(words)}
+        for start, step in ((at[id(left)], -1), (at[id(right)], 1)):
+            k = start
+            while 0 <= k + step < len(words):
+                near, far = words[k], words[k + step]
+                gap = far.rect.x0 - near.rect.x1 if step > 0 else near.rect.x0 - far.rect.x1
+                if gap > GUTTER_WIDE_EM * size:
+                    break
+                if gap > GUTTER_KERN_EM * size:
+                    gaps.append(gap)
+                k += step
+        if len(gaps) < 3:
+            return False
+        word = statistics.median(gaps)
+        return word <= right.rect.x0 - left.rect.x1 <= SENTENCE_STRETCH * word
+
+    @staticmethod
     def gutter_of(spans: list[Span], a: Span, b: Span, size: float, look_back: bool) -> bool:
         """The gap between two words on one baseline is the gutter between columns: no text
         just above or below crosses it, and another line there has a gap as wide (over 0.8 em)
@@ -1326,6 +1364,8 @@ class LinesMixin(GraphicsMixin):
         # (as build_lines has it: a script, a table cell a little off the paragraph's baseline)
         def same_line(s: Span, t: Span) -> bool:
             return abs(s.baseline - t.baseline) <= 0.5 * size and min(s.rect.y1, t.rect.y1) > max(s.rect.y0, t.rect.y0)
+        if LinesMixin.sentence_space([s for s in band if same_line(s, left)], left, right, size):
+            return False
         # Another row is evidence only where it has a gap itself: a row with a word across the
         # middle has none, whatever its words either side leave. A prose line a \bigskip above
         # 'Builds marked [icon] are', its 'holds' over the icon's 1.87 em gap, had a 2.8 em 'gap'

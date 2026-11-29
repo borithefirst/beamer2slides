@@ -515,7 +515,8 @@ class ParagraphsMixin(LinesMixin):
             column = self.column_edge(par, line)
             quote = par.x0 > self.text_margin + par.size and abs(col_right - (self.W - par.x0)) <= 1.5
             panel = self.panel_of(par.rect)
-            if not quote and (column is None or column < col_right - 4 * par.size):  # (a column's lines end a word or so apart)
+            if not quote and not self.ends_under_figure(par) \
+                    and (column is None or column < col_right - 4 * par.size):  # (a column's lines end a word or so apart)
                 col_right = max(col_right, self.W - self.text_margin if panel is None
                                 else min(self.W - self.text_margin, self.inner_right(panel, par.size)))
         else:
@@ -563,6 +564,17 @@ class ParagraphsMixin(LinesMixin):
                 self.hand_broken(par, pitch, col_right):
             return False
         return True
+
+    def ends_under_figure(self, par: Paragraph) -> bool:
+        """Whether `par`'s lines all end at the right edge of a figure region (a table's rules, a
+        picture) standing right above it, the paragraph under it: their measure is its width. A
+        threeparttable's notes are set to the table's: a note's first line, justified, ended at
+        284.74 under rules ending at 284.75, and measured at the page's margin (333.8) its next
+        word (to 300.3) would have fitted, so the note's second line became a paragraph of its own
+        (hunt talks2-4)."""
+        top = par.rect.y0
+        return any(r.y1 <= top + 0.5 and top - r.y1 <= 2 * par.size and r.x0 <= par.x0 + 0.5
+                   and all(abs(l.x1 - r.x1) <= 0.5 for l in par.lines) for r in self.regions)
 
     def line_below(self, line: Line, pitch: float) -> Line | None:
         """The text line one `pitch` under `line`, of its size and across from it, if any."""

@@ -202,7 +202,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   another block's word starting at the right word's x is the next column's edge where both rows run on 8 em; a gap whose middle the block covers
   is judged at its free `channel`; two words with a third between join only through it, `build_lines`'
   `between`; a label starts its line past 2 em or a gutter; aligned code comments are no column,
-  `comment_column`); rows of words of different sizes printed over each other are
+  `comment_column`; a sentence's space on a stretched line, up to 2.5 of its word spaces, is none,
+  `sentence_space`: a threeparttable note under its table's column gaps); rows of words of different sizes printed over each other are
   separate lines (`overprinted_rows`), and smaller words at the page foot well under or printed
   over a box join no box (`joins_box`, `printed_over`); a lone line starting where its neighbours
   (a bulleted one's: its siblings anywhere; a bulleted line by a list's lines, never page-centred,
@@ -221,7 +222,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   \parindent paragraph's, `hang_holds`; ir `text_x0` right of `lines[0].x0`, emit's `hangs`); two
   \parindent first lines starting together are two paragraphs, `indented_pair`; a lettered 'label' set off by a word space is a word, `label_is_word`;
   the gutter veto looks only at its rows' block, `block_of`; on a panel the measure ends where its
-  left pad mirrors, `inner_right`; a \parindent first line ending at the measure joins the ragged
+  left pad mirrors, `inner_right`; under a figure or table whose right edge its lines end at, there
+  (`ends_under_figure`: threeparttable notes); a \parindent first line ending at the measure joins the ragged
   line under it, `ends_measure`, set in `PARINDENT_EM` at most (an \hfill line is none); a line opening on a footnote mark under one is the next note,
   `opens_on_mark`, and a note's ragged line under its mark's line is judged by the wrap tests alone; the margin's fallback ignores text larger than the body; lines smaller than
   the body may stand at its \baselineskip, a size group closed before its \par, `OUTER_PITCH`; the
