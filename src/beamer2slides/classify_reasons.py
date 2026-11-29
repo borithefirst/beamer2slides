@@ -145,6 +145,12 @@ class ReasonsMixin(FiguresMixin):
             # words. \faExclamationTriangle advances 1.17 em, leaving 0.28 em before "Risks":
             # " Risks" started at the icon's edge, gap 0, and the title became a picture of tofu)
             icon_apart = gap >= 0.25 * line.size or nxt.text[:1] == " " and abs(gap) <= 0.5
+            # (an item opening on an inline icon in a ball theme, \item \faWind\ Air jet, has its
+            # ball 4.7 pt left of the icon: the ball is its bullet and the icon a hole in its words.
+            # Taken as the bullet, the icon left the balls in the background beside items that had
+            # none: Madrid, thesis talks)
+            if first.info.family == "icon" and (self.image_bullet(line) or self.vector_bullet(line)):
+                return
             if first.info.family == "icon" and icon_apart and max(first.rect.w, first.rect.h) <= 1.6 * line.size \
                     and token in ICON_BULLET_GLYPHS:
                 line.bullet = {"kind": "glyph", "text": ICON_BULLET_GLYPHS[token], "color": first.color,
@@ -194,6 +200,12 @@ class ReasonsMixin(FiguresMixin):
                                        "bbox": g.as_list(), "patch": True, "label": label_of([first])}
                         line.bullet_spans = [first]
                         return
+        if not self.image_bullet(line):
+            self.vector_bullet(line)
+
+    def image_bullet(self, line: Line) -> bool:
+        """`detect_bullet`'s ball image: sets the line's bullet and says so when one is found."""
+        spans = line.spans
         # Image bullets (ball themes): a small image just left of the text, level with its
         # x-height. Numbered balls draw the digit as a small text span on top of the image.
         for im, ir in self.small_images:
@@ -214,7 +226,12 @@ class ReasonsMixin(FiguresMixin):
                 line.bullet = {"kind": "image", "image": im["id"], "text": token, "bbox": ir.as_list(),
                                "label": label_of(on_image)}
                 line.bullet_spans = on_image
-                return
+                return True
+        return False
+
+    def vector_bullet(self, line: Line) -> bool:
+        """`detect_bullet`'s vector bullet: sets the line's bullet and says so when one is found."""
+        spans = line.spans
         # Vector bullets (shaded balls, squares drawn as paths): a small, roughly square
         # graphic just left of the text at x-height (Bergen hangs subitem squares 1.8 em out).
         x0 = min(s.rect.x0 for s in spans)
@@ -233,7 +250,8 @@ class ReasonsMixin(FiguresMixin):
                 else:  # no Slides glyph looks like it (beamer's bibliography icon): a picture
                     icon = union_all([g] + [ir for _, ir in self.small_images if ir.intersects(g)])
                     line.bullet = {"kind": "icon", "text": "", "bbox": icon.as_list(), "spans": []}
-                return
+                return True
+        return False
 
     def enumerated_beside(self, line: Line, text: Span) -> bool:
         """Another line of this size opening on a list number or letter set off by a word space or
