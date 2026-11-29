@@ -82,6 +82,9 @@ PSEUDOCODE_KEYWORDS = frozenset((
 # The most words (of two letters or more: "while i > 0 and A[i] > key do" has four) a statement of
 # a block of pseudocode holds (`pseudocode_statement`); a line of prose, a column's too, has more.
 STATEMENT_WORDS = 7
+# How far right of a paragraph's one line the next may start and continue it as a hanging indent
+# (`continues`): natbib's \bibhang is 1 em, \hangindent's usual 1-2 em.
+HANG_EM = (0.5, 3.0)
 BOX_PAD = " "   # a padded \colorbox's \fboxsep, highlighted (a no-break space: the box never breaks)
 
 
@@ -459,9 +462,104 @@ class ParagraphsMixin(LinesMixin):
             at = l.baseline
         return stack
 
+    def wraps_on(self, par: Paragraph, line: Line, pitch: float, right: bool, hanging: bool) -> bool:
+        """Whether `line`, starting at `par`'s left edge (`continues`' "left"), is its next line
+        as TeX wrapped it: the next word would not have fitted on the line above. `right`: the two
+        end together; `hanging`: `line` starts set in, under a hanging indent."""
+        last = par.last
+        # TeX would have pulled the next word up if it fitted: then this is a new paragraph.
+        col_right = max([l.x1 for l in par.lines] + [line.x1])
+        edges = [l.x1 for l in par.lines]
+        # Lines already justified to one edge say where the column ends (a \parbox or
+        # minipage narrower than the frame, with nothing beside it).
+        justified = len(edges) >= 2 and max(edges) - min(edges) <= 1.5
+        side: list[Rect] = [] if justified else self.side_content(last, line)
+        if hanging and side:
+            return False
+        # How far the column's other lines run: the paragraph's lines before `last`, and
+        # beside other content the lines stacked above and the column's (below).
+        known = [l.x1 for l in par.lines[:-1]]
+        if justified:
+            pass
+        elif not side:
+            # Full-width text: beamer's margins are symmetric, so the text block ends
+            # where the left margin mirrors. Short paragraphs never reach col_right.
+            # Unless the lines stacked above at this left edge sat beside a picture or
+            # another column: then this is the column's text below it, as narrow.
+            # A quotation is set in on both sides alike: a line of it ending where its left
+            # indent mirrors says that is the measure.
+            # On a panel (a tcolorbox, a block) the text ends where the panel's left pad
+            # mirrors (`inner_right`): wrapped items in a card 0.65 \textwidth wide, nothing
+            # beside it, were measured where the page margin mirrors, 27 pt further right, and every
+            # item's second line became a paragraph of its own (engtalk r_card).
+            column = self.column_edge(par, line)
+            quote = par.x0 > self.text_margin + par.size and abs(col_right - (self.W - par.x0)) <= 1.5
+            panel = self.panel_of(par.rect)
+            if not quote and (column is None or column < col_right - 4 * par.size):  # (a column's lines end a word or so apart)
+                col_right = max(col_right, self.W - self.text_margin if panel is None
+                                else min(self.W - self.text_margin, self.inner_right(panel, par.size)))
+        else:
+            # Something stands to the right (a column, a picture, the navigation): the column
+            # is at least as wide as the lines stacked above at this edge - a footnote's first
+            # line over the next ones, a verse's first line over the next - and as wide as
+            # the column's other lines beside that content (`column_mates`).
+            stack = [l.x1 for l in self.stacked_above(par, line)] + self.column_mates(par, line, side)
+            known += stack
+            col_right = max([col_right] + stack)
+        # (a span's first word, or a formula the line opens on, whole to its next word space
+        # (`line_break_width`); where its spaces are thin, the whole span: "48 000 EUR")
+        head = line.content[0]
+        first_word = head.rect.w if thin_span(head, line, par.lines + [line]) else line_break_width(line)
+        # Chinese and Japanese join with no space between their characters: one more fitted
+        # where the line above ends ('…再び' / '外線の番号も…' broken by \\, slide-20250221 s24).
+        space = 0.0 if cjk(last.text[-1:]) and cjk(head.text.strip()[:1]) else 0.3 * par.size
+        reach = last.x1 + space + first_word
+        # Two lines ending together (`right`) may be a justified paragraph's, ended at a
+        # measure narrower than the page's - unless other lines of the column run further than
+        # the next word needs: then they are two short lines ending together by chance, each
+        # broken by hand ('d = 0.1 (b),' / 'd = 0.5 (c),' beside a figure, presentation-biore s63).
+        # Nor does a line of one word end at a measure: TeX stretches no space in it, so its end
+        # meeting the next line's is two words of one width ('5.' over '6.', an enumerate's
+        # empty items; three stacked '▶' of empty sub-items, real_c-error-handling s3, s27).
+        # (Chinese and Japanese lines have no spaces to stretch, and fill their measure.)
+        # Nor is it a measure where a line of their run, one pitch above at this left edge,
+        # ends past it short of where the next word would: TeX set no line of the column
+        # beyond its measure (a verse's 'the noise ... right,' and 'yet still ... night.'
+        # end at 218.14 and 218.01, its first line at 222.04, "yet" would reach 235.4; the
+        # two ran together, r_verse). A line running past the word is another column's
+        # (rows read across an undetected gutter, ending at 334 over a column's justified
+        # lines at 150.7, codereview t2/j2), or the `known` question below; and a wrapped
+        # paragraph's last line ends where its words ran out, short of a measure of its own
+        # (a justified column under a wider one's last line, codereview t1/just).
+        measure = right and (len(last.text.split()) > 1 or cjk(last.text.strip()[:1])) and \
+            not any(last.x1 + 1.5 < l.x1 < reach and not self.wraps(l) for l in self.run_above(par, line, pitch))
+        if reach < col_right - 0.5 and (not measure or reach < max(known, default=-math.inf) - 0.5):
+            return False
+        if not right and not par.bullet and par.first.tab is None and col_right - last.x1 > 1.5 and \
+                self.hand_broken(par, pitch, col_right):
+            return False
+        return True
+
     def wraps(self, line: Line) -> bool:
         """Whether `line` is in a paragraph of several lines built so far (`hand_broken` asks the same)."""
         return any(len(p.lines) > 1 and line in p.lines for p in self.built_paragraphs)
+
+    @staticmethod
+    def may_hang(first: Line, line: Line) -> bool:
+        """Whether `line`, set in from the paragraph's one line `first`, may be its next line
+        under a hanging indent, if TeX wrapped it: prose (no formula: an algorithm's 'while lo ≤ hi
+        do' over its set-in body is no hang), not right-to-left (a hang is a left edge),
+        not centred under `first` (a title page's two affiliation lines, a two-line frame title,
+        a Chinese heading over its note, Bergen's theorem label column), and not
+        starting where a word of `first` starts after a tab-wide gap (a verse's number cell,
+        '1  Hwaet! ...' over 'theodcyninga, ...', 28_line_breaks)."""
+        if reads_rtl(first) or reads_rtl(line) or first.reason is not None or line.reason is not None:
+            return False
+        if abs((line.x0 + line.x1) / 2 - (first.x0 + first.x1) / 2) <= 1.5:  # (as `continues` centres)
+            return False
+        words = first.content
+        return not any(abs(s.rect.x0 - line.x0) <= 1.5 and s.rect.x0 - p.rect.x1 >= 0.8 * first.size
+                       for p, s in zip(words, words[1:]))
 
     def run_above(self, par: Paragraph, line: Line, pitch: float) -> list[Line]:
         """The lines stacked above `line` at the paragraph's left edge (`stacked_above`) each one
@@ -559,6 +657,7 @@ class ParagraphsMixin(LinesMixin):
         """How `line` continues `par` ('left' | 'center' | 'right'), or None. `join_indent`
         says how far a first line was set in, when that is how it continues."""
         self.join_indent = 0.0
+        hanging = False
         last = par.last
         if line.bullet or abs(line.size - par.size) > 0.5:
             return None
@@ -637,6 +736,19 @@ class ParagraphsMixin(LinesMixin):
             # cells ... (2016)', talks r_footcol): the wrap tests below say whether it wrapped.
             left = True
             self.join_indent = par.x0 - line.x0
+        elif len(par.lines) == 1 and not par.bullet and HANG_EM[0] * par.size <= line.x0 - par.x0 <= HANG_EM[1] * par.size \
+                and self.may_hang(par.first, line):
+            # A hanging indent: the next lines set in from the first (natbib's authoryear
+            # bibliography, \bibhang 1 em: 'Fiorina, ... polarization in' at 28.35, 'the American
+            # public. ...' at 39.26; every entry split after its first line, the hunt's r_hang).
+            # The wrap tests below say whether TeX wrapped it ("the" would have needed 341.4 of
+            # the 334.5 measure), on the page's measure only (`hanging`: beside other content a
+            # column's measure comes from its own lines, and a sidebar's TOC entry, 'Contexte'
+            # set in under 'Introduction', seemed wrapped); build_paragraphs records the indent,
+            # negative.
+            left = True
+            hanging = True
+            self.join_indent = par.x0 - line.x0
         if par.bullet and right and reads_rtl(par.first) and reads_rtl(line):
             # A right-to-left item's next line starts under its words at their right end, as a
             # left-to-right one's starts at their left (the "left" case below, mirrored): unless
@@ -657,76 +769,14 @@ class ParagraphsMixin(LinesMixin):
             # centred when the next one also starts where the first did: a coincidence of equal
             # widths, an e-mail address 0.7 pt off the name two lines above it,
             # real_dstalk-datascience-ta s17, turned the column left-aligned and cut it in two)
-            # TeX would have pulled the next word up if it fitted: then this is a new paragraph.
-            col_right = max([l.x1 for l in par.lines] + [line.x1])
-            edges = [l.x1 for l in par.lines]
-            # Lines already justified to one edge say where the column ends (a \parbox or
-            # minipage narrower than the frame, with nothing beside it).
-            justified = len(edges) >= 2 and max(edges) - min(edges) <= 1.5
-            side: list[Rect] = [] if justified else self.side_content(last, line)
-            # How far the column's other lines run: the paragraph's lines before `last`, and
-            # beside other content the lines stacked above and the column's (below).
-            known = [l.x1 for l in par.lines[:-1]]
-            if justified:
-                pass
-            elif not side:
-                # Full-width text: beamer's margins are symmetric, so the text block ends
-                # where the left margin mirrors. Short paragraphs never reach col_right.
-                # Unless the lines stacked above at this left edge sat beside a picture or
-                # another column: then this is the column's text below it, as narrow.
-                # A quotation is set in on both sides alike: a line of it ending where its left
-                # indent mirrors says that is the measure.
-                # On a panel (a tcolorbox, a block) the text ends where the panel's left pad
-                # mirrors (`inner_right`): wrapped items in a card 0.65 \textwidth wide, nothing
-                # beside it, were measured where the page margin mirrors, 27 pt further right, and every
-                # item's second line became a paragraph of its own (engtalk r_card).
-                column = self.column_edge(par, line)
-                quote = par.x0 > self.text_margin + par.size and abs(col_right - (self.W - par.x0)) <= 1.5
-                panel = self.panel_of(par.rect)
-                if not quote and (column is None or column < col_right - 4 * par.size):  # (a column's lines end a word or so apart)
-                    col_right = max(col_right, self.W - self.text_margin if panel is None
-                                    else min(self.W - self.text_margin, self.inner_right(panel, par.size)))
-            else:
-                # Something stands to the right (a column, a picture, the navigation): the column
-                # is at least as wide as the lines stacked above at this edge - a footnote's first
-                # line over the next ones, a verse's first line over the next - and as wide as
-                # the column's other lines beside that content (`column_mates`).
-                stack = [l.x1 for l in self.stacked_above(par, line)] + self.column_mates(par, line, side)
-                known += stack
-                col_right = max([col_right] + stack)
-            # (a span's first word, or a formula the line opens on, whole to its next word space
-            # (`line_break_width`); where its spaces are thin, the whole span: "48 000 EUR")
-            head = line.content[0]
-            first_word = head.rect.w if thin_span(head, line, par.lines + [line]) else line_break_width(line)
-            # Chinese and Japanese join with no space between their characters: one more fitted
-            # where the line above ends ('…再び' / '外線の番号も…' broken by \\, slide-20250221 s24).
-            space = 0.0 if cjk(last.text[-1:]) and cjk(head.text.strip()[:1]) else 0.3 * par.size
-            reach = last.x1 + space + first_word
-            # Two lines ending together (`right`) may be a justified paragraph's, ended at a
-            # measure narrower than the page's - unless other lines of the column run further than
-            # the next word needs: then they are two short lines ending together by chance, each
-            # broken by hand ('d = 0.1 (b),' / 'd = 0.5 (c),' beside a figure, presentation-biore s63).
-            # Nor does a line of one word end at a measure: TeX stretches no space in it, so its end
-            # meeting the next line's is two words of one width ('5.' over '6.', an enumerate's
-            # empty items; three stacked '▶' of empty sub-items, real_c-error-handling s3, s27).
-            # (Chinese and Japanese lines have no spaces to stretch, and fill their measure.)
-            # Nor is it a measure where a line of their run, one pitch above at this left edge,
-            # ends past it short of where the next word would: TeX set no line of the column
-            # beyond its measure (a verse's 'the noise ... right,' and 'yet still ... night.'
-            # end at 218.14 and 218.01, its first line at 222.04, "yet" would reach 235.4; the
-            # two ran together, r_verse). A line running past the word is another column's
-            # (rows read across an undetected gutter, ending at 334 over a column's justified
-            # lines at 150.7, codereview t2/j2), or the `known` question below; and a wrapped
-            # paragraph's last line ends where its words ran out, short of a measure of its own
-            # (a justified column under a wider one's last line, codereview t1/just).
-            measure = right and (len(last.text.split()) > 1 or cjk(last.text.strip()[:1])) and \
-                not any(last.x1 + 1.5 < l.x1 < reach and not self.wraps(l) for l in self.run_above(par, line, pitch))
-            if reach < col_right - 0.5 and (not measure or reach < max(known, default=-math.inf) - 0.5):
+            if self.wraps_on(par, line, pitch, right, hanging):
+                return "left"
+            if not hanging:
                 return None
-            if not right and not par.bullet and par.first.tab is None and col_right - last.x1 > 1.5 and \
-                    self.hand_broken(par, pitch, col_right):
-                return None
-            return "left"
+            # (a set-in line TeX did not wrap there may still stand centred or flush right with the
+            # line above: Bergen's theorem label column, 'Definition' over '(Native' over 'element)',
+            # all ending at 85.8)
+            self.join_indent = 0.0
         if center and par.align in ("left", "center") and len(par.lines) == 1 and line.main.color == last.main.color \
                 or par.align == "center" and center:
             # (a line alone in another colour is another entry: a TOC section and its first
@@ -936,7 +986,10 @@ class ParagraphsMixin(LinesMixin):
             return paragraphs
 
         # (a paragraph's own left edge: its first line may be set in by \parindent)
-        margin = min((p.first.x0 - p.indent for p in paragraphs if abs(p.size - self.body) < 1), default=0.08 * self.W)
+        # (a paragraph's left edge: its first line's under a hanging indent, the next lines' under
+        # a \parindent)
+        margin = min((min(p.first.x0, p.first.x0 - p.indent) for p in paragraphs if abs(p.size - self.body) < 1),
+                     default=0.08 * self.W)
         for par in paragraphs:
             if len(par.lines) == 1:
                 par.align = self.single_line_align(par.first, margin, paragraphs)

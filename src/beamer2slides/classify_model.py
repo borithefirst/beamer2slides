@@ -435,7 +435,7 @@ class Paragraph:
     reason: str | None
     role: ir.TextRole
     level: int
-    indent: float  # a first line set in by \parindent: how far right of the others it starts
+    indent: float  # a first line set in by \parindent: how far right of the others it starts (left: a hanging indent)
     justified: bool
 
     @property

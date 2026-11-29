@@ -1,11 +1,23 @@
-"""Lines broken by TeX and by hand, on synthetic pages with the geometry of the review's academic
-hunt (beamer's default theme at the 11pt class, text margin 28.35 pt, measure 334.5): a verse
-whose last two lines end 0.13 pt apart (218.14, 218.01) ran together as a justified paragraph's,
-though its first line, at the same left edge, ends past that "measure" (r_verse)."""
+"""Two ways lines broken by TeX and by hand were told apart wrongly, on synthetic pages with the
+geometry of the review's academic hunt (beamer's default theme at the 11pt class, text margin
+28.35 pt, measure 334.5):
+
+- a verse whose last two lines end 0.13 pt apart (218.14, 218.01) ran together as a justified
+  paragraph's, though its first line, at the same left edge, ends past that "measure" (r_verse);
+- natbib's authoryear bibliography hangs each entry's next lines \\bibhang (1 em, 10.91 pt)
+  right of its first: every entry split after its first line (r_hang); now one paragraph whose
+  first line hangs left of its text (`text_x0`), which emit writes as an indentFirstLine short
+  of the indentStart."""
 
 from beamer2slides import ir
 from beamer2slides.classify import classify_page
+from beamer2slides.emit import FontMapper, text_box_requests
+from beamer2slides.emit_metrics import PAD_X
+from beamer2slides.google_types import slides_json
+from beamer2slides.ir import element_json
 from beamer2slides.raw_types import RawPage, RawSpan
+
+from .json_reads import jnum, jobj
 
 W, H = 362.83, 272.13
 SIZE = 10.91
@@ -74,6 +86,79 @@ def test_a_justified_paragraph_narrower_than_the_page_still_wraps():
             (150.2, "CMSS10", spaced("like this.", 50.16, 90.0))]
     out = [text(p) for p in paragraphs(page(rows))]
     assert len(out) == 1, out
+
+
+# ---------------------------------------------------------------- natbib's hanging indent
+
+HANG: list[tuple[float, list[Word]]] = [
+    (101.47, [("Fiorina,", 28.35, 62.5), ("M.", 66.14, 78.7), ("P.", 82.35, 91.41), ("and", 95.06, 111.55),
+              ("Abrams,", 115.18, 152.59), ("S.", 156.22, 165.3), ("J.", 168.94, 177.11), ("(2008).", 180.75, 214.05),
+              ("Political", 218.88, 255.41), ("polarization", 259.04, 311.86), ("in", 315.5, 323.72)]),
+    (115.02, [("the", 39.26, 53.67), ("American", 57.3, 100.1), ("public.", 103.74, 133.69), ("Annual", 138.64, 170.62),
+              ("Review", 174.26, 206.06), ("of", 209.7, 218.48), ("Political", 222.11, 258.63), ("Science,", 262.26, 299.13)]),
+    (128.57, [("11:563–588.", 39.26, 94.39)]),
+    (145.1, [("Iyengar,", 28.35, 63.69), ("S.,", 67.34, 79.43), ("Sood,", 83.07, 109.28), ("G.,", 112.92, 126.23),
+             ("and", 129.87, 146.36), ("Lelkes,", 149.99, 180.41), ("Y.", 184.04, 194.33), ("(2012).", 197.96, 231.27),
+             ("Affect,", 236.1, 266.38), ("not", 270.02, 285.04), ("ideology:", 288.67, 328.75)]),
+    (158.65, [("a", 39.26, 44.49), ("social", 48.13, 73.34), ("identity", 76.97, 110.87), ("perspective", 114.51, 165.21),
+              ("on", 168.85, 179.93), ("polarization.", 183.56, 239.41), ("Public", 244.47, 272.73),
+              ("Opinion", 276.36, 311.92)]),
+    (172.2, [("Quarterly,", 39.26, 84.76), ("76(3):405–431.", 88.4, 157.45)])]
+
+
+def test_a_hanging_indent_bibliography_keeps_each_entry_whole():
+    # (each entry's next lines start 10.91 pt right of its first, and its next word would not
+    # have fitted on the line above: "the" needs 341.4 of the 334.5 measure)
+    found = paragraphs(page([(base, "CMSS10", words) for base, words in HANG]))
+    # (TeX's wider space after a sentence's stop: U+2008 + space, `wide_gap`)
+    assert [text(p).replace("\u2008", "") for p in found] == [
+        "Fiorina, M. P. and Abrams, S. J. (2008). Political polarization in the American public. Annual Review "
+        "of Political Science, 11:563–588.",
+        "Iyengar, S., Sood, G., and Lelkes, Y. (2012). Affect, not ideology: a social identity perspective on "
+        "polarization. Public Opinion Quarterly, 76(3):405–431."], [text(p) for p in found]
+    for p in found:  # (the IR says the hang: the text starts at 39.26, the first line at 28.35)
+        assert p["text_x0"] == 39.26 and p["lines"][0]["x0"] == 28.35
+
+
+def test_a_short_line_over_a_set_in_line_is_no_hanging_indent():
+    # (the guard: the next line's first word would have fitted after a short first line - a
+    # heading over an indented line - so TeX broke it there: two paragraphs)
+    rows = [(101.47, "CMSS10", [("Further", 28.35, 62.0), ("reading", 65.6, 101.0)]),
+            (115.02, "CMSS10", spaced("the American public and its political science", 39.26, 250.0))]
+    assert len(paragraphs(page(rows))) == 2
+
+
+def test_emit_writes_a_hanging_indent_short_of_the_text():
+    # (the box starts at the first line, 28.35; indentStart takes the next lines to 39.26)
+    slide = classify_page(page([(base, "CMSS10", words) for base, words in HANG]), SIZE)
+    el = next(e for e in slide["elements"] if e["kind"] == "text")
+    reqs = [slides_json(r) for r in text_box_requests(element_json(el), "s", "b", 1.0, FontMapper())]
+    shape = next(r for r in reqs if "createShape" in r)
+    assert abs(jnum(shape, "createShape", "elementProperties", "transform", "translateX") / 12700 - (28.35 - PAD_X)) < 0.01
+    styles = [jobj(r, "updateParagraphStyle", "style") for r in reqs if "updateParagraphStyle" in r]
+    assert len(styles) == 2
+    for style in styles:
+        hang = jnum(style, "indentStart", "magnitude") - jnum(style, "indentFirstLine", "magnitude")
+        assert abs(hang - 10.91) < 0.01, style
+
+
+def test_a_set_in_line_flush_right_with_the_one_above_stays_right_aligned():
+    # (Bergen's theorem label column: 'Definition' over '(Native' over 'element)', all ending at
+    # 85.8, the second set in 1.06 em - no hang TeX wrapped, so still a right-aligned paragraph)
+    rows = [(98.3, "CMSS10", [("Definition", 38.39, 85.82)]), (111.8, "CMSS10", [("(Native", 49.96, 85.81)]),
+            (125.4, "CMSS10", [("element)", 43.46, 85.83)])]
+    found = paragraphs(page(rows))
+    assert [(text(p), p["align"]) for p in found] == [("Definition (Native element)", "right")], found
+
+
+def test_centred_lines_are_no_hanging_indent():
+    # (a two-line title centred on the page: the second set in 1.8 em under a first line the next
+    # word would not have fitted on - centred, not hanging; talks/thesis, a title page's lines)
+    rows = [(100.0, "CMSS10", spaced("Robust Model-Predictive Control of Soft Robotic", 60.0, 330.0)),
+            (113.5, "CMSS10", spaced("Manipulators for Minimally Invasive Surgery", 80.0, 310.0))]
+    found = paragraphs(page(rows))
+    assert all(p["lines"][0]["x0"] >= p["text_x0"] - 0.5 for p in found), found
+    assert all(p["align"] != "left" or len(p["lines"]) == 1 for p in found), found
 
 
 def test_a_justified_column_under_a_wider_paragraph_keeps_its_lines():

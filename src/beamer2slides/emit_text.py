@@ -565,6 +565,14 @@ def hugs_of(p: SetParagraph) -> Align:
     return p.align
 
 
+def hangs(p: SetParagraph) -> bool:
+    """Whether a left-to-right paragraph's first line starts left of where its text starts on
+    the others (`text_x0`): a hanging indent (classify's negative `Paragraph.indent`, natbib's
+    \\bibhang), written as an indentFirstLine short of the indentStart."""
+    return p.direction != "rtl" and p.align == "left" and p.bullet is None and p.tab_x0 is None and \
+        len(p.lines) > 1 and p.lines[0].x0 < p.text_x0 - 0.2 * p.size
+
+
 Measured = list[tuple[float, float] | None]
 """Per paragraph of a box, `slides_lines`' (widest line, least joining edge), None where unmeasured."""
 
@@ -1310,8 +1318,10 @@ def _text_requests(text: SetText, slide_id: str, object_id: str, scale: float, f
 
     edges = [hugs_of(p) for p in paras]
     # (a centred or right-aligned paragraph's longest line can start left of its first line)
+    # (a hanging indent's first line starts left of its text: `hangs`)
     left_pdf = min(p.bullet.bbox[0] if p.bullet is not None and p.direction != "rtl" else
-                   min([p.text_x0] + ([ln.x0 for ln in p.lines] if e != "left" else []))
+                   min([p.text_x0] + ([ln.x0 for ln in p.lines] if e != "left" else
+                                      [p.lines[0].x0] if hangs(p) else []))
                    for p, e in zip(paras, edges))
     # (a right-to-left paragraph's bullet hangs right of its text, as a left-to-right one's
     # hangs left of it, so it is that side's edge)
@@ -1557,8 +1567,8 @@ def _text_requests(text: SetText, slide_id: str, object_id: str, scale: float, f
         else:
             first_indent = text_indent
             if edge == start_edge and not rtl and not text.code and len(p.lines) > 1 and \
-                    p.lines[0].x0 > p.text_x0 + 0.2 * p.size:
-                # a first line set in by \parindent (classify.Paragraph.indent)
+                    (p.lines[0].x0 > p.text_x0 + 0.2 * p.size or hangs(p)):
+                # a first line set in by \parindent, or hanging left of the text (classify.Paragraph.indent)
                 first_indent += (p.lines[0].x0 - p.text_x0) * scale
         # Justified prose stays justified (classify.PageClassifier.is_justified) where its text
         # ends at its PDF lines' edge (justified_right, paragraph_ends); Slides leaves the last

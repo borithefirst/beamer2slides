@@ -255,7 +255,9 @@ class _ParagraphKeys(TypedDict):
     size: float
     """The paragraph's body size (pt): emit sizes its runs and line pitch from it."""
     text_x0: float
-    """Where its text starts (after a hanging label, after `\\parindent`)."""
+    """Where its text starts (after a hanging label, after `\\parindent`); under a hanging indent
+    (natbib's \\bibhang) the lines after the first start there and the first left of it, at
+    `lines[0]["x0"]`."""
     lines: list[Line]
     runs: list[Run]
 
