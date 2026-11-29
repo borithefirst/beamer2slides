@@ -143,8 +143,12 @@ class ReasonsMixin(FiguresMixin):
             # (an item opening on an inline icon in a ball theme, \item \faWind\ Air jet, has its
             # ball 4.7 pt left of the icon: the ball is its bullet and the icon a hole in its words.
             # Taken as the bullet, the icon left the balls in the background beside items that had
-            # none: Madrid, thesis talks)
+            # none: Madrid, thesis talks. The icon is the hole here: an icon with Unicode, \faCheck's
+            # ✓ or \faStar's ⋆, is no tofu for math_kind and graphic_holes leaves a box opening its
+            # line to detect_bullet as a list number, so the ✓ stayed in the background, "unsure",
+            # the item's words written over it)
             if first.info.family == "icon" and (self.image_bullet(line) or self.vector_bullet(line)):
+                line.add_holes([[first]])
                 return
             if first.info.family == "icon" and icon_apart and max(first.rect.w, first.rect.h) <= 1.6 * line.size \
                     and token in ICON_BULLET_GLYPHS:

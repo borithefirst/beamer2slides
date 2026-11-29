@@ -56,21 +56,27 @@ def words(p: ir.Paragraph) -> str:
     return "".join(r["text"] for r in p["runs"]).strip()
 
 
-def icon_items(balls: bool) -> RawPage:
+def icon_items(balls: bool, glyphs: str) -> RawPage:
     # \item \faWeightHanging\ Payload step ... / \item \faWind\ Air jet ... / \item \faHandPaper\ Human push
-    words = spans([("\ufffd", ICON, BODY, 32.73, 43.91, 106.55, 116.63), ("Payload", "CMSS10", BODY, 47.27, 82.8, 108.1, 116.63),
+    # (`glyphs`: what extract reads for the three icons, U+FFFD for these; \faCheck reads \u2713)
+    a, b, c = glyphs
+    words = spans([(a, ICON, BODY, 32.73, 43.91, 106.55, 116.63), ("Payload", "CMSS10", BODY, 47.27, 82.8, 108.1, 116.63),
                    ("step", "CMSS10", BODY, 86.45, 105.04, 108.1, 116.63),
-                   ("\ufffd", ICON, BODY, 32.73, 43.93, 123.09, 133.17), ("Air", "CMSS10", BODY, 47.27, 60.85, 124.64, 133.17),
+                   (b, ICON, BODY, 32.73, 43.93, 123.09, 133.17), ("Air", "CMSS10", BODY, 47.27, 60.85, 124.64, 133.17),
                    ("jet", "CMSS10", BODY, 64.49, 76.17, 124.64, 133.17),
-                   ("\ufffd", ICON, BODY, 32.73, 42.37, 139.63, 149.7), ("Human", "CMSS10", BODY, 45.91, 78.79, 141.18, 149.7),
+                   (c, ICON, BODY, 32.73, 42.37, 139.63, 149.7), ("Human", "CMSS10", BODY, 45.91, 78.79, 141.18, 149.7),
                    ("push", "CMSS10", BODY, 82.42, 103.49, 141.18, 149.7)])
     images: list[RawImage] = [{"id": f"p0i{k}", "bbox": [22.0, y, 28.0, y + 6.0], "px": [6, 6]}
                               for k, y in enumerate([111.0, 127.0, 144.0])] if balls else []
     return page(words, images)
 
 
-def test_an_item_opening_on_an_icon_keeps_its_ball_as_its_bullet():
-    slide = classify_page(icon_items(True), BODY)
+@pytest.mark.parametrize("glyphs", ["�" * 3, "✓⋆○"])
+def test_an_item_opening_on_an_icon_keeps_its_ball_as_its_bullet(glyphs: str):
+    # (an icon with Unicode - \faCheck's ✓, \faStar's ⋆, \faCircle's ○ - was no hole: no tofu for
+    # math_kind, and graphic_holes leaves a box opening its line to detect_bullet; it stayed in
+    # the background, "unsure", the item's words written over it)
+    slide = classify_page(icon_items(True, glyphs), BODY)
     items = [p for p in paragraphs(slide) if p["bullet"] is not None]
     assert [words(p) for p in items] == ["Payload step", "Air jet", "Human push"]
     assert [b["kind"] for p in items if (b := p["bullet"]) is not None] == ["image"] * 3  # was icon, ball left behind
@@ -80,7 +86,7 @@ def test_an_item_opening_on_an_icon_keeps_its_ball_as_its_bullet():
 
 def test_an_icon_label_with_no_ball_is_still_the_bullet():
     # the guard: \item[\faCheck] in a theme without balls, the icon is the item's label
-    slide = classify_page(icon_items(False), BODY)
+    slide = classify_page(icon_items(False, "�" * 3), BODY)
     # (an icon bullet is a picture beside its item, `classify`'s icon bullets)
     assert [e["role"] for e in slide["elements"] if e["kind"] == "image"] == ["icon"] * 3
     assert [words(p) for p in paragraphs(slide)] == ["Payload step", "Air jet", "Human push"]
