@@ -307,6 +307,16 @@ class LinesMixin(GraphicsMixin):
                     # a superscript stacked over a subscript (S_n^{(k)}) is raised 0.53 em and
                     # starts where its base ends: its line's, a script of it, not a box of its own
                     same_row = True
+                if same_row and (extension_font(a.font) or extension_font(b.font)) \
+                        and abs(a.rect.cy - b.rect.cy) > 0.5 * big:
+                    # a math-extension glyph hangs from its origin, so its "baseline" is the top
+                    # of its ink: it is on a row where its ink is, centred on its words. \binom's
+                    # CMEX '(' reported 121.64 on a line standing on 130.48, 0.95 pt from the
+                    # denominator b of the \frac in the line above (box 1.4 pt into the paren's),
+                    # and chained the two lines into one ("TheThe ratiobinomial", emit-1):
+                    # centres 7.95 pt apart, 0.73 em; its own numerator's 3.0. Attaching it to
+                    # its line is join_hanging_operators' and join_inline_matrices' work.
+                    same_row = False
                 if same_row and small.size <= 0.6 * large.size and small.rect.y0 > large.baseline - 0.1 * large.size \
                         and not {"math", "icon"} & {small.info.family, large.info.family} \
                         and sum(c.isalnum() for c in small.text) >= 2:

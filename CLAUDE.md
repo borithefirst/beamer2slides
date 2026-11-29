@@ -153,7 +153,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   baseline, never under it, `UNDERSCORE_SINKS_EM`); an inline icon a line took as its bullet, or the box or ball its number is drawn on
   (`drawn_mark`), is no figure region, and a line wrapped
   under it no label (`wrapped_end` counts the bullet); a CMEX glyph hangs from its origin, so an inline `\sum` between words
-  is joined to their line (`join_hanging_operators`) and becomes part of its formula hole, as
+  is joined to their line (`join_hanging_operators`; `build_lines` pairs it by its ink's centre,
+  never a \frac's denominator above a \binom's '(') and becomes part of its formula hole, as
   an inline matrix's delimiters and rows do with the words of its row (`join_inline_matrices`:
   two words of prose there, one before it, an item's label or the row in a paragraph's flow, `in_sentence`, else
   a display: a display's \text words are none); an item that is all formula is one hole after its
