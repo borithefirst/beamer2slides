@@ -14,6 +14,7 @@ from .classify_model import (
     extension_font, inner_rule, link_pieces, miter_reach, new_line, new_paragraph, overlap, picture_link, polygon_shape,
     stand_in, union_all, upright_ellipse,
 )
+from .classify_graphics import FRAME_RULE_PT
 from .classify_paragraphs import ParagraphsMixin
 from .classify_shapes import (
     HEAD_ORDER, closed_path, head_shape, preset_shape, split_rectangle, tip_head, turned_rounded, turned_shape,
@@ -215,10 +216,13 @@ def labelled_boxes(diagram: DiagramElement, drawings: Sequence[RawDrawing]) -> f
     the page (`overlay`). A row of boxes under a paragraph sits 0.9 pt (after a sentence) to
     1.8 pt (after an itemize) below its descenders, within `near_words`' third of an em, and the
     one or two boxes whose top corners met them made the whole diagram an overlay picture of
-    its words. A callout's arrow still meets its word: the ends of open strokes count."""
-    boxes = [Rect.of(n["bbox"]) for n in diagram["nodes"] if n["shape"] is not None and n["paragraphs"]]
+    its words. A callout's arrow still meets its word: the ends of open strokes count. A node
+    outlined on its centre line (`filled_frames`: a frame's fill and the interior over it, each
+    half its width off the node's box) holds both drawings."""
+    boxes = [(Rect.of(n["bbox"]), 0.5 + (n["width"] or 0.0) / 2) for n in diagram["nodes"]
+             if n["shape"] is not None and n["paragraphs"]]
     return frozenset(d["id"] for d in drawings for r in [Rect.of(d["bbox"])]
-                     if any(b.contains_rect(r, tol=0.5) and r.contains_rect(b, tol=0.5) for b in boxes))
+                     if any(b.contains_rect(r, tol=tol) and r.contains_rect(b, tol=tol) for b, tol in boxes))
 
 
 STANDING_STROKES = 3  # drawings ending on a caption's words from one side: a figure standing on it
@@ -887,6 +891,36 @@ class FiguresMixin(ParagraphsMixin):
                                            stroke=top["stroke"], width=top["width"], radius=None, dash=top.get("dash"),
                                            adjust=None, rotation=None))
 
+    @staticmethod
+    def filled_frames(nodes: list[DraftNode]) -> None:
+        """A fill-only box painted over a slightly larger fill-only box of its shape, inset by
+        the same few tenths of a point on every side, is framed by it (as `framed_panels` reads
+        a block): one node outlined in the outer fill on the frame's centre line. tcolorbox
+        paints its frame colour's box and the interior over it, and an `attach boxed title`'s
+        title box is such a pair inside the diagram (36.9..100.6 x 83.1..100.0 pt round, its
+        interior 1.13 pt in): as two nodes, the outer one's foot, 2 pt above the box's first
+        line, met those words, and the title was an overlay picture stretched to them."""
+        for inner in list(nodes):
+            if inner not in nodes or inner.shape not in ("RECTANGLE", "ROUND_RECTANGLE") or inner.stroke is not None \
+                    or inner.fill is None or inner.rotation is not None:
+                continue
+            for outer in nodes[:nodes.index(inner)]:
+                if outer.shape not in ("RECTANGLE", "ROUND_RECTANGLE") or outer.stroke is not None \
+                        or outer.fill is None or outer.rotation is not None:
+                    continue
+                o, i = outer.rect, inner.rect
+                insets = (i.x0 - o.x0, i.y0 - o.y0, o.x1 - i.x1, o.y1 - i.y1)
+                if not (0.1 <= min(insets) and max(insets) <= FRAME_RULE_PT and max(insets) - min(insets) <= 0.3):
+                    continue
+                w = sum(insets) / 4
+                radius = max(outer.radius - w / 2, inner.radius or 0.0) if outer.radius else inner.radius
+                nodes[nodes.index(inner)] = replace(
+                    inner, rect=o.expand(-w / 2), shape="ROUND_RECTANGLE" if "ROUND_RECTANGLE" in (outer.shape, inner.shape)
+                    else "RECTANGLE", stroke=outer.fill, width=round(w, 2),
+                    radius=round(radius, 2) if radius is not None else None)
+                nodes.remove(outer)
+                break
+
     def title_band(self, d: RawDrawing, path: Sequence[PathItem], r: Rect) -> bool:
         """A fill-only box of three or four lines (closed by its fill) whose corners are its
         bounding box's, along the top and both sides of a framed box's outline, a band of words
@@ -1098,6 +1132,7 @@ class FiguresMixin(ParagraphsMixin):
             else:
                 nodes.insert(at, node)
         self.closed_frames(nodes, lines)
+        self.filled_frames(nodes)
         # Paths of no shape we know inside a box (a vector logo: \includegraphics of a PDF or an
         # SVG) are one picture on it, with whatever node shapes and arrow heads their drawing
         # makes (its triangles, its dots); anywhere else they keep the cluster a picture.
