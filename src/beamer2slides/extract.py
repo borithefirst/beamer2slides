@@ -2115,18 +2115,27 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
     return out
 
 
-def navigation_frame(links: Sequence[tuple[Box, int]], index: int, last: int) -> tuple[int, int] | None:
+FURNITURE_BAND = 0.13  # of the page's height: the header or footer band furniture is drawn in
+
+
+def navigation_frame(links: Sequence[tuple[Box, int]], index: int, last: int, height: float) -> tuple[int, int] | None:
     """The first and last page of the frame page `index` belongs to, as beamer's navigation
-    symbols link them (`links`: the page's links to pages, `last` the document's last page index),
-    or None where the page shows none. The frame symbol is four abutting links on one row: the
-    page before the frame, its first page, its last page, the page after it (the section and
-    subsection symbols the same of theirs, never narrower than the frame's, which is taken). A
-    noframenumbering frame shares the frame number of the one before it, and that was all
-    `select_overlays` knew of frames: an AtBeginSection outline dropped the figure-only frame
+    symbols link them (`links`: the page's links to pages, `last` the document's last page index,
+    `height` the slide's), or None where the page shows none. The frame symbol is four abutting
+    links on one row: the page before the frame, its first page, its last page, the page after it
+    (the section and subsection symbols the same of theirs, never narrower than the frame's, which
+    is taken). A noframenumbering frame shares the frame number of the one before it, and that was
+    all `select_overlays` knew of frames: an AtBeginSection outline dropped the figure-only frame
     before it as an overlay step (Madrid, r_toc_nonum: pages 1 and 2 link to frames [1, 1] and
-    [2, 2])."""
+    [2, 2]). The symbols stand in the footer band (`FURNITURE_BAND`); a headline's mini frames
+    are a row of abutting dots too, one link per frame of the section, their targets never going
+    back, and any four of them read as a frame symbol: Berlin's dots 4.8 pt wide overlapping by
+    0.8 pt to pages [1..5] made pages 2 and 3 one frame and five one-page backups lost one, and
+    Dresden's [0, 1, 2, 6, 7] split a four-step frame at its third step (overlays2-2). Rows above
+    the band, or of more than four links that never go back, are no symbols."""
     rows: list[list[tuple[Box, int]]] = []
-    for box, target in sorted(links, key=lambda link: (round((link[0][1] + link[0][3]) / 2), link[0][0])):
+    footer = [link for link in links if link[0][1] >= (1 - FURNITURE_BAND) * height]
+    for box, target in sorted(footer, key=lambda link: (round((link[0][1] + link[0][3]) / 2), link[0][0])):
         row = rows[-1] if rows else None
         if row is not None and abs((row[-1][0][1] + row[-1][0][3]) / 2 - (box[1] + box[3]) / 2) <= 1.0 \
                 and box[0] - row[-1][0][2] <= 2.0:
@@ -2136,13 +2145,12 @@ def navigation_frame(links: Sequence[tuple[Box, int]], index: int, last: int) ->
     found: list[tuple[int, int]] = []
     for row in rows:
         targets = [target for _, target in row]
+        if len(targets) > 4 and targets == sorted(targets):
+            continue  # mini frames
         for a, b, c, d in zip(targets, targets[1:], targets[2:], targets[3:]):
             if b <= index <= c and a == max(b - 1, 0) and d == min(c + 1, last):
                 found.append((b, c))
     return min(found, key=lambda frame: frame[1] - frame[0]) if found else None
-
-
-FURNITURE_BAND = 0.13  # of the page's height: the header or footer band furniture is drawn in
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -2187,7 +2195,8 @@ def raw_step_view(page: RawPage, last: int) -> StepView:
     spans = [ViewSpan(text=s["text"], bbox=_box4(s["bbox"]), baseline=s["origin"][1], size=s["size"])
              for s in page["spans"]]
     links = [(_box4(link["bbox"]), target) for link in page["links"] if (target := link.get("page")) is not None]
-    return step_view(spans, page.get("hidden_text", []), page["size"][1], navigation_frame(links, page["index"], last))
+    height = page["size"][1]
+    return step_view(spans, page.get("hidden_text", []), height, navigation_frame(links, page["index"], last, height))
 
 
 def _step_words(view: StepView) -> list[str]:

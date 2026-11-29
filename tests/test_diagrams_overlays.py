@@ -126,8 +126,8 @@ def navigated(page: RawPage, frame: tuple[int, int], last: int) -> RawPage:
 
 def test_the_navigation_symbols_say_which_pages_are_one_frame():
     links = [((x0, 253.0, x0 + 7.0, 262.5), target) for x0, target in NAVIGATION]
-    assert navigation_frame(links, 1, 3) == (1, 1)  # not the section's (0, 3) nor the slide's
-    assert navigation_frame(links[:2], 1, 3) is None
+    assert navigation_frame(links, 1, 3, H) == (1, 1)  # not the section's (0, 3) nor the slide's
+    assert navigation_frame(links[:2], 1, 3, H) is None
     # two noframenumbering backups titled alike (r_backup2): their tables share a third of the words
     a, b = Page(1, "2"), Page(2, "2")
     for page, rows in ((a, "Run Error 1 0.12 2 0.15"), (b, "Run Size 1 100 2 200")):
