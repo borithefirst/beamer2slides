@@ -458,7 +458,7 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   "n:" line numbers or before ▷ // comments are no cells; under half the page its rules are hairlines,
   `pseudocode_rows`); boxes stacked with a wordless gap closed
   by uprights are two tables (`classify_graphics.stacked_boxes`); a lone \hline under a head row of
-  cells over two rows standing under them is the table's (`head_rule`). A monospaced cell's words are
+  cells over two rows standing under them is the table's (`head_rule`; its figure region over those rows, `head_table`; however wide, `table_hairlines`). A monospaced cell's words are
   one column apart, on their font's grid (`word_space`, `on_grid`: \tabcolsep is off it); an icon glyph with no
   Unicode is a picture over its emptied cell, or beside its words over a Roboto Mono hole in them (`icon_cell`),
   an inline \includegraphics between a cell's words the image over a hole between them (its stand-in span,

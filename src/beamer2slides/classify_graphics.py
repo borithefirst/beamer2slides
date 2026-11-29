@@ -15,7 +15,7 @@ from .classify_model import (
 )
 from .classify_shapes import HEAD_ORDER, head_shape
 from .classify_state import BareFrame, Frame, Panel, PathKey, Rule
-from .classify_tables import DASH_MAX_PT, DASH_TOLERANCE, TablesMixin, framed_listing
+from .classify_tables import DASH_MAX_PT, DASH_TOLERANCE, TablesMixin, framed_listing, head_rule, head_table
 from .extract import path_paints
 from .fonts import font_info
 from .ir import Element, ShapeElement, ShapeKind
@@ -206,61 +206,6 @@ def stacked_boxes(group: list[Rule], uprights: list[Rect], words: list[Rect], bo
         else:
             parts[-1].append(b)
     return parts
-
-
-HEAD_RULE_EM = 1.0   # em above a head rule its row's baseline lies within (\hline at the strut's depth, 0.39 em)
-ROW_PITCH_EM = 2.0   # em between a table's rows' baselines at most (1.28 at \arraystretch 1; 1.5 is 1.8 em)
-CELL_GAP_EM = 0.9    # em of gap that parts two cells of a row (`plain_tables`' measure)
-
-
-def head_rule(rule: Rect, spans: list[RawSpan]) -> bool:
-    """A lone level rule under a table's head row (`Method & Latency & Cost\\\\\\hline`): just
-    under it a row of two or more cells, and below it two or more rows at a table's pitch whose
-    cells each stand under a head cell, every word of those rows inside the rule's extent. With
-    no second rule of its extent it was no table's (`table_rules`): a graphic, its words figure
-    labels, the table one picture, while the same table with no rule, every \\hline or booktabs
-    became a native one. (A rule under a title, a \\footnoterule or a paragraph's separator has
-    prose on one side; a theme's header rule is a decoration.)"""
-    level = [s for s in spans if s["text"].strip() and abs(s["dir"][1]) < 0.01]
-    rows: list[list[RawSpan]] = []
-    for s in sorted(level, key=lambda s: s["origin"][1]):
-        if rows and abs(rows[-1][0]["origin"][1] - s["origin"][1]) <= 0.3 * s["size"]:
-            rows[-1].append(s)
-        else:
-            rows.append([s])
-
-    def cells(row: list[RawSpan]) -> list[tuple[float, float]] | None:
-        """The row's cells inside the rule's extent as x ranges; None when a word crosses it."""
-        out: list[tuple[float, float]] = []
-        for s in sorted(row, key=lambda s: s["bbox"][0]):
-            x0, x1 = s["bbox"][0], s["bbox"][2]
-            if x0 < rule.x0 - 0.5 < x1 or x0 < rule.x1 + 0.5 < x1:
-                return None
-            if not (rule.x0 - 0.5 <= x0 and x1 <= rule.x1 + 0.5):
-                continue
-            if out and x0 - out[-1][1] < CELL_GAP_EM * s["size"]:
-                out[-1] = (out[-1][0], x1)
-            else:
-                out.append((x0, x1))
-        return out
-
-    above = [r for r in rows if 0 < rule.cy - r[0]["origin"][1] <= HEAD_RULE_EM * r[0]["size"]]
-    if not above:
-        return False
-    head_row = above[-1]
-    head = cells(head_row)
-    if head is None or len(head) < 2:
-        return False
-    k = next(i for i, r in enumerate(rows) if r is head_row)
-    body: list[list[tuple[float, float]]] = []
-    for prev, row in zip(rows[k:], rows[k + 1:]):
-        found = cells(row)
-        if row[0]["origin"][1] - prev[0]["origin"][1] > ROW_PITCH_EM * row[0]["size"] or not found:
-            break
-        if not all(any(a < hx1 and hx0 < b for hx0, hx1 in head) for a, b in found):
-            break
-        body.append(found)
-    return sum(1 for row in body if len(row) >= 2) >= 2
 
 
 def fill_paints(d: RawDrawing, x: float, y: float) -> bool:
@@ -1120,7 +1065,9 @@ class GraphicsMixin(TablesMixin):
                     del self.graphic_drawings[i]
                 self.decorations.append(rule.rect)
         for group in self.table_rules:
-            graphics.append(union_all(r.rect for r in group))
+            # (a lone head rule's table reaches over its head row and the rows under it: `head_table`)
+            held = head_table(group[0].rect, self.raw["spans"]) if len(group) == 1 else None
+            graphics.append(held if held is not None else union_all(r.rect for r in group))
         # A short stroke touching other graphics is an arrow shaft or a tick, not a fraction bar.
         touching = [b for b in self.bars if any(b.expand(1.5).intersects(g) for g in graphics)]
         self.bars = [b for b in self.bars if b not in touching]

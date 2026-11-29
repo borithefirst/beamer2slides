@@ -47,6 +47,74 @@ class ReadTable:
     pictures: list[ImageElement]
 
 
+HEAD_RULE_EM = 1.0   # em above a head rule its row's baseline lies within (\hline at the strut's depth, 0.39 em)
+ROW_PITCH_EM = 2.0   # em between a table's rows' baselines at most (1.28 at \arraystretch 1; 1.5 is 1.8 em)
+CELL_GAP_EM = 0.9    # em of gap that parts two cells of a row (`plain_tables`' measure)
+
+
+def head_rule(rule: Rect, spans: list[RawSpan]) -> bool:
+    """A lone level rule under a table's head row (`Method & Latency & Cost\\\\\\hline`): just
+    under it a row of two or more cells, and below it two or more rows at a table's pitch whose
+    cells each stand under a head cell, every word of those rows inside the rule's extent. With
+    no second rule of its extent it was no table's (`table_rules`): a graphic, its words figure
+    labels, the table one picture, while the same table with no rule, every \\hline or booktabs
+    became a native one. (A rule under a title, a \\footnoterule or a paragraph's separator has
+    prose on one side; a theme's header rule is a decoration.)"""
+    return head_table(rule, spans) is not None
+
+
+def head_table(rule: Rect, spans: list[RawSpan]) -> Rect | None:
+    """The box of the head row and the rows under a lone head rule (`head_rule`), None when
+    it is none. The table's figure region reaches over them as two rules' span does: on the
+    rule alone its rows were its labels only while short (`short_label`), and a {lrr}
+    tabular's "0.761 25 600 000" stayed text, a plain table set over the ruled one
+    (hline.pdf)."""
+    level = [s for s in spans if s["text"].strip() and abs(s["dir"][1]) < 0.01]
+    rows: list[list[RawSpan]] = []
+    for s in sorted(level, key=lambda s: s["origin"][1]):
+        if rows and abs(rows[-1][0]["origin"][1] - s["origin"][1]) <= 0.3 * s["size"]:
+            rows[-1].append(s)
+        else:
+            rows.append([s])
+
+    def cells(row: list[RawSpan]) -> list[tuple[float, float]] | None:
+        """The row's cells inside the rule's extent as x ranges; None when a word crosses it."""
+        out: list[tuple[float, float]] = []
+        for s in sorted(row, key=lambda s: s["bbox"][0]):
+            x0, x1 = s["bbox"][0], s["bbox"][2]
+            if x0 < rule.x0 - 0.5 < x1 or x0 < rule.x1 + 0.5 < x1:
+                return None
+            if not (rule.x0 - 0.5 <= x0 and x1 <= rule.x1 + 0.5):
+                continue
+            if out and x0 - out[-1][1] < CELL_GAP_EM * s["size"]:
+                out[-1] = (out[-1][0], x1)
+            else:
+                out.append((x0, x1))
+        return out
+
+    above = [r for r in rows if 0 < rule.cy - r[0]["origin"][1] <= HEAD_RULE_EM * r[0]["size"]]
+    if not above:
+        return None
+    head_row = above[-1]
+    head = cells(head_row)
+    if head is None or len(head) < 2:
+        return None
+    k = next(i for i, r in enumerate(rows) if r is head_row)
+    body: list[list[tuple[float, float]]] = []
+    for prev, row in zip(rows[k:], rows[k + 1:]):
+        found = cells(row)
+        if row[0]["origin"][1] - prev[0]["origin"][1] > ROW_PITCH_EM * row[0]["size"] or not found:
+            break
+        if not all(any(a < hx1 and hx0 < b for hx0, hx1 in head) for a, b in found):
+            break
+        body.append(found)
+    if sum(1 for row in body if len(row) >= 2) < 2:
+        return None
+    held = [Rect.of(w["bbox"]) for row in rows[k:k + 1 + len(body)] for w in row
+            if rule.x0 - 0.5 <= w["bbox"][0] and w["bbox"][2] <= rule.x1 + 0.5]
+    return union_all([rule, *held])
+
+
 class TablesMixin(PageState):
     """PageClassifier's tables (the first of its mixins: they call no other)."""
 
@@ -78,10 +146,13 @@ class TablesMixin(PageState):
                  and Rect.of(d["bbox"]).w < 0.5 * self.W]
         for group in rules.values():
             if len(group) == 1:
-                # One \hline over a row of shaded cells (a heatmap's header rule): the table's.
+                # One \hline over a row of shaded cells (a heatmap's header rule), or under a
+                # head row of cells over rows of them (`head_rule`): the table's. (A {lrr}
+                # tabular's head rule 183.8 pt wide on a 362.8 pt page stayed a hairline baked
+                # into the background, the table native without it: hline.pdf, fr1 p2.)
                 _, r = group[0]
                 row = [f for f in cells if min(abs(f.y0 - r.cy), abs(f.y1 - r.cy)) <= 0.6 and r.x0 - 1 <= f.x0 and f.x1 <= r.x1 + 1]
-                if len(row) >= 2:
+                if len(row) >= 2 or head_rule(r, self.raw["spans"]):
                     out.add(group[0][0])
                 continue
             x0, x1 = min(r.x0 for _, r in group), max(r.x1 for _, r in group)

@@ -10,7 +10,7 @@ of pdflatex reproducers (beamer, 11pt, 4:3: 362.83 x 272.13 pt):
 
 from beamer2slides import ir
 from beamer2slides.classify import Rect, classify_page
-from beamer2slides.classify_graphics import head_rule
+from beamer2slides.classify_tables import head_rule
 from beamer2slides.raw_types import RawDrawing, RawImage, RawPage, RawSpan
 
 W, H = 362.83, 272.13
@@ -157,4 +157,44 @@ def test_a_head_rule_needs_rows_of_cells_on_both_sides():
 def test_a_lone_rule_under_a_title_stays_out_of_tables():
     words = spans([("Results", 122.84, 239.93, 106.07, 114.59)], BODY, 0) + spans(ROWS[:1] + ROWS[4:5], BODY, 1)
     slide = classify_page(page(words, [], [rule(0, HEAD_RULE.x0, HEAD_RULE.x1, HEAD_RULE.y0)]), BODY)
+    assert not any(e["kind"] == "table" for e in slide["elements"])
+
+
+# hline.pdf page 1: \begin{tabular}{lrr} Model & Accuracy & Parameters \\\hline ResNet-50 & 0.761
+# & 25 600 000 \\ ..., centred: its head rule is 183.75 pt wide on a 362.83 pt page, over half of
+# it, which `is_decoration` takes for a theme hairline unless `table_hairlines` vouches for it
+WIDE_HEAD = [("Model", 95.52, 123.9, 102.44, 110.97), ("Accuracy", 162.97, 204.38, 102.44, 110.97),
+             ("Parameters", 216.46, 267.19, 102.44, 110.97)]
+WIDE_ROWS = [("ResNet-50", 95.52, 142.63, 116.39, 124.91), ("0.761", 179.57, 204.41, 116.39, 124.91),
+             ("25", 216.36, 227.27, 116.39, 124.91), ("600", 230.92, 247.28, 116.39, 124.91),
+             ("000", 250.91, 267.28, 116.39, 124.91),
+             ("ViT-B/16", 95.52, 140.06, 129.94, 138.46), ("0.812", 179.57, 204.41, 129.94, 138.46),
+             ("86", 216.36, 227.27, 129.94, 138.46), ("000", 230.9, 247.27, 129.94, 138.46),
+             ("000", 250.9, 267.26, 129.94, 138.46),
+             ("Our", 95.52, 112.9, 143.49, 152.01), ("method", 116.53, 151.0, 143.49, 152.01),
+             ("0.834", 179.56, 204.4, 143.49, 152.01), ("31", 216.35, 227.26, 143.49, 152.01),
+             ("200", 230.89, 247.26, 143.49, 152.01), ("000", 250.9, 267.26, 143.49, 152.01)]
+WIDE_TITLE = [("Wide", 8.5, 38.43, 9.84, 21.06), ("head", 43.11, 70.47, 9.84, 21.06), ("rule", 75.16, 96.66, 9.84, 21.06)]
+
+
+def test_a_head_rule_wider_than_half_the_page_is_the_tables():
+    words = spans(WIDE_TITLE, 14.346, 0) + spans(WIDE_HEAD + WIDE_ROWS, BODY, 3)
+    slide = classify_page(page(words, [], [rule(0, 89.54, 273.29, 115.23)]), BODY)
+    tables = [e for e in slide["elements"] if e["kind"] == "table"]
+    # (was a table of the rows with no rule, the rule baked into the background, and then a
+    # second one of the cells' long rows, "0.761 25 600 000", set over it: plain_tables')
+    assert len(tables) == 1
+    assert [r["row"] for r in tables[0]["rules"]] == [1]
+    assert [["".join(r["text"] for r in cell) for cell in row] for row in tables[0]["cells"]] == [
+        ["Model", "Accuracy", "Parameters"], ["ResNet-50", "0.761", "25 600 000"], ["ViT-B/16", "0.812", "86 000 000"],
+        ["Our method", "0.834", "31 200 000"]]
+    assert slide["left_in_background"] == []
+
+
+def test_a_wide_rule_under_a_title_stays_a_hairline():
+    # The same rule between a line of words and prose: no head row of cells, a decoration still.
+    words = spans([("Measured", 95.52, 267.19, 102.44, 110.97)], BODY, 0) + \
+        spans([("We", 95.52, 110.0, 116.39, 124.91), ("profile", 113.6, 146.4, 116.39, 124.91),
+               ("every", 150.0, 175.5, 116.39, 124.91), ("job.", 179.1, 196.0, 116.39, 124.91)], BODY, 1)
+    slide = classify_page(page(words, [], [rule(0, 89.54, 273.29, 115.23)]), BODY)
     assert not any(e["kind"] == "table" for e in slide["elements"])
