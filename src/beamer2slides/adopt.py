@@ -2840,13 +2840,14 @@ def video_block(el: TargetImage, video: Video, ctx: AdoptContext, ind: str, tree
 def wordart_block(el: TargetText, ctx: AdoptContext, ind: str) -> str:
     """WordArt: its words stretched to its box, as Slides draws them (Slides keeps no size for them,
     only the box), turned with the element. Fill and outline are not in the API: the text colour."""
-    from .inverse import latex_escape
+    from .inverse import kept_breaks, latex_escape
     x0, y0, x1, y1 = el.box if isinstance(el.box, tuple) else el.bbox
     w, h = max(x1 - x0, 0.1), max(y1 - y0, 0.1)
     lines = ["".join(r.text for r in p.runs) for p in el.paragraphs]
     colour = next((r.color for p in el.paragraphs for r in p.runs if r.color), None)
-    text = latex_escape(lines[0]) if len(lines) == 1 else \
-        "\\begin{tabular}{@{}c@{}}" + "\\\\".join(latex_escape(t) for t in lines) + "\\end{tabular}"
+    # (a line opening on `[` after its row's `\\` is that one's length: `kept_breaks`)
+    text = latex_escape(lines[0]) if len(lines) == 1 else kept_breaks(
+        "\\begin{tabular}{@{}c@{}}" + "\\\\".join(latex_escape(t) for t in lines) + "\\end{tabular}")
     ctx.packages.add("\\usepackage{graphicx}")
     ctx.packages.add(TEXTPOS)
     # bold: Slides draws WordArt with a heavy outline around the letters, so thin strokes read wrong

@@ -131,8 +131,17 @@ def latex_escape(text: str) -> str:
     # thin spaces before the space at inline code's edges, mono_edges; the same character alone
     # between CJK and Latin text is TeX's own glue there, cjk_glue)
     text = as_tex(re.sub(EDGE_SPACE + "+ ", " ", text.replace("\u2008 ", " ")))
-    out = "".join(ESCAPE.get(c, c) for c in text)
+    out = kept_breaks("".join(ESCAPE.get(c, c) for c in text))
     return re.sub(r"(\d)(?=pt)", r"\1{}", out) if GUARD_UNITS else out
+
+
+def kept_breaks(tex: str) -> str:
+    """`tex` with each line break `\\\\` that a `[` or `*` follows written `\\\\{}`. `\\\\` reads
+    both after it, spaces skipped, as its own: a cell "Size<VT>[MB]" (\\makecell{Size\\\\[MB]},
+    one cell since `TableCells.join_broken`) adopted as `Size\\\\ [MB]` stopped the build ("Missing
+    number, treated as zero"), and "a<VT>*b" lost its star to `\\\\*`. A `\\\\` that is the tail of
+    an escaped backslash or a control symbol (`\\\\\\ `) is none: the backslashes before it pair up."""
+    return re.sub(r"(?<!\\)((?:\\\\)*)\\\\ ?(?=\s*[\[*])", r"\1\\\\{}", tex)
 
 
 def colour_name(hex_colour: str, defined: dict[str, str]) -> str:
@@ -450,7 +459,7 @@ def runs_latex(runs: Sequence[RunIn], base: TextStyle, ctx: "Context") -> str:
         out.append(run_latex(r, r.text, base, ctx))
     # Two breaks in a row are an empty line, and a second `\\` with nothing on its line stops a
     # ragged or centred paragraph ("There's no line here to end"): the line gets an empty box.
-    return re.sub(r"(?<=\\\\ )(\s*)(?=\\\\)", r"\1\\mbox{}", "".join(out))
+    return kept_breaks(re.sub(r"(?<=\\\\ )(\s*)(?=\\\\)", r"\1\\mbox{}", "".join(out)))
 
 
 def compare_colour(a: str, b: str | None) -> bool:

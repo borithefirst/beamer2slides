@@ -18,7 +18,7 @@ from beamer2slides.json_types import Json, JsonObject
 from .irs import deck_ir
 from beamer2slides.deck_ir_types import parse_target
 from beamer2slides.inverse import (BEAMER_PT, LoopParagraph, LoopRun, TextStyle, fresh_context, loop_paragraph,
-                                   loop_run, paragraphs_latex, runs_latex)
+                                   kept_breaks, latex_escape, loop_run, paragraphs_latex, runs_latex)
 
 from .deck_records import target_filled
 from .json_reads import jnum, jnums, jobj, jobjs
@@ -209,6 +209,17 @@ def test_two_soft_breaks_in_a_row_leave_an_empty_line_that_compiles():
     """A second `\\\\` on an empty line is "There's no line here to end" in ragged text."""
     out = runs_latex(loop_runs({"text": "a\x0b\x0bb"}), NO_BASE, fresh_context(BEAMER_PT))
     assert out == "a\\\\ \\mbox{}\\\\ b"
+
+
+def test_a_soft_break_takes_no_bracket_or_star_after_it_for_its_own():
+    """`\\\\` reads a `[length]` or `*` after it, spaces skipped: "Size<VT>[MB]" stopped the build
+    ("Missing number, treated as zero") and "a<VT> *b" lost its star (`kept_breaks`)."""
+    out = runs_latex(loop_runs({"text": "Size\x0b[MB]\x0b *note"}), NO_BASE, fresh_context(BEAMER_PT))
+    assert out == "Size\\\\{}[MB]\\\\{} *note"
+    assert runs_latex(loop_runs({"text": "a\x0b\x0b[b]"}), NO_BASE, fresh_context(BEAMER_PT)) == "a\\\\ \\mbox{}\\\\{}[b]"
+    assert latex_escape("x\x0b[1]") == "x\\\\{}[1]", "notes and WordArt lines too"
+    assert kept_breaks("a\\\\\\ [b]") == "a\\\\\\ [b]", "a break then a control space: the backslashes pair up"
+    assert latex_escape("\\[x]") == "\\textbackslash{}[x]"
 
 
 # -------------------------------------------------------------------------------------- the fonts

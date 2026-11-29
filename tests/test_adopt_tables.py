@@ -26,6 +26,7 @@ from .irs import deck_ir
 from .json_reads import jarr, jint, jnum, jnums, jobj, jobjs, jstr
 
 from .test_adopt import at, pt, presentation
+from .test_adopt_macros import compiled, lualatex_found
 
 SCALE = 720 / 453.54          # Slides pt per PDF pt on a 16:9 deck
 
@@ -431,6 +432,36 @@ def test_a_merged_cell_spans_its_rows_and_columns(tmp_path: Path):
     assert re.fullmatch(r"\\multicell\{2\}\[[^\]]*\]\{Quarter\}", head[1]), "columns 1-2 merged"
     assert re.fullmatch(r"\\multicell\{1\}\[[^\]]*rows=2[^\]]*\]\{Revenue\}", revenue[0]), "rows 1-2 merged"
     assert last[0] == "20", "the row under it leaves its column out"
+
+
+def broken_cell_table() -> JsonObject:
+    """`table_of`'s table with its middle cell broken into lines by hand, as `TableCells.join_broken`
+    makes \\makecell{Size\\\\[MB]\\\\*note}: one cell whose lines a soft break ends."""
+    t = table_of("g1a2b3c_0_7", (100, 60, 60), (30, 30, 30))
+    jarr(jobj(jarr(jobj(t, "table"), "tableRows")[1]), "tableCells")[1] = cell(1, 1, "Size\x0b[MB]\x0b*note", PLAIN)
+    return t
+
+
+def test_a_cell_broken_by_hand_is_its_lines_in_one_cell_of_one_row(tmp_path: Path):
+    """The soft breaks are `\\\\` inside the braced `\\cell{...}`, where slidetable never reads a row's
+    end, and a `[` or `*` after one is no argument of it (`inverse.kept_breaks`): `Size\\\\ [MB]`
+    stopped the build ("Missing number, treated as zero") and `\\\\ *note` lost its star."""
+    t = table_source(source(tmp_path, broken_cell_table()))
+    assert re.search(r"& \\cell\{\s*Size\\\\\{\}\[MB\]\\\\\{\}\*note\} & \\cell\[valign=bottom\]\{12\} \\\\\n", t), t
+
+
+@pytest.mark.skipif(not lualatex_found(), reason="lualatex not found")
+def test_a_cell_broken_by_hand_compiles_to_its_lines_in_its_column(tmp_path: Path):
+    source(tmp_path, broken_cell_table())
+    chars = compiled(tmp_path / "tree" / "main.tex")[0].chars()
+    first = {c.c: c.origin for c in reversed(chars)}            # each character's first drawing
+    size = chars[[c.c for c in chars].index("z") - 2]
+    assert size.c == "S"
+    (x, y), (bx, by), (sx, sy) = size.origin, first["["], first["*"]
+    assert bx == pytest.approx(x, abs=0.5) and sx == pytest.approx(x, abs=0.5), "one column's left edge"
+    assert first["Q"][1] < y < by < sy and by - y == pytest.approx(sy - by, abs=0.1), \
+        "three lines under the header at one pitch (a row ended at each was a row of its own)"
+    assert first["1"][0] > x + 20 and first["1"][1] == pytest.approx(sy, abs=0.5), "12 at the foot of their row"
 
 
 def test_fills_are_drawn_and_not_rendered_ones_are_not(tmp_path: Path):
