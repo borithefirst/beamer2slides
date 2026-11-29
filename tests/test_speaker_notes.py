@@ -198,6 +198,37 @@ def test_the_slides_pdf_is_replaced_whole_under_a_reader_of_it(tmp_path: Path) -
     assert sorted(p.name for p in tmp_path.iterdir()) == ["first.pdf", "second.pdf", "slides.pdf"]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_the_slides_pdf_has_the_mode_any_file_written_has(tmp_path: Path) -> None:
+    """The umask's mode, as `write_bytes` gave it: written through mkstemp it was 0600."""
+    old = os.umask(0o022)
+    try:
+        notes.write_slides(tmp_path / "slides.pdf", b"%PDF-1.7")
+    finally:
+        os.umask(old)
+    assert os.stat(tmp_path / "slides.pdf").st_mode & 0o777 == 0o644
+
+
+def test_a_slides_pdf_that_cannot_be_replaced_is_written_in_place(tmp_path: Path,
+                                                                  monkeypatch: pytest.MonkeyPatch) -> None:
+    """Windows refuses to replace a file held open without FILE_SHARE_DELETE: tried again after
+    each wait, then written in place as `write_bytes` did, whole, and nothing left beside it."""
+    tries: list[str] = []
+
+    def refused(src: object, dst: object) -> None:
+        tries.append(str(dst))
+        raise PermissionError(13, "in use", str(dst))
+
+    (tmp_path / "slides.pdf").write_bytes(b"%PDF-1.7 the old slides, longer than the new")
+    monkeypatch.setattr(notes, "REPLACE_WAITS", (0.0, 0.0))
+    monkeypatch.setattr(os, "replace", refused)
+    notes.write_slides(tmp_path / "slides.pdf", b"%PDF-1.7 new")
+    monkeypatch.undo()
+    assert len(tries) == 3
+    assert (tmp_path / "slides.pdf").read_bytes() == b"%PDF-1.7 new"
+    assert [p.name for p in tmp_path.iterdir()] == ["slides.pdf"]
+
+
 def test_a_page_carries_its_notes_and_those_of_a_note_after_the_frame_before() -> None:
     """The blocks beside a page, two page widths right: this page's under `beamer2slides notes`,
     the page before's under `beamer2slides notes before`; overlay steps beamer hides further off

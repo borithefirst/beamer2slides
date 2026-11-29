@@ -28,8 +28,9 @@ from __future__ import annotations
 import functools
 import os
 import re
+import secrets
 import shutil
-import tempfile
+import time
 import unicodedata
 from collections import Counter
 from collections.abc import Callable
@@ -691,20 +692,36 @@ def _second_screen(doc: PdfDocument) -> tuple[Side, dict[int, float]] | None:
     return None
 
 
+REPLACE_WAITS = (0.05, 0.1, 0.2, 0.4)   # s between tries to move slides.pdf into place (Windows)
+
+
 def write_slides(path: Path, data: bytes) -> None:
     """Write the notes-free slides PDF to `path` so that no reader ever sees part of it: under a
     name of its own beside it, then moved into place. PDFium reads a document's pages from its
     file as they are asked for, and `write_bytes` emptied the file that another classify of the
     same PDF into the same folder had open: its `render_debug` failed "Data format error" or
     "page 4: Failed to load page" (1 run in 9, three processes on one folder; the review's
-    baselines built by two runs at once). A replaced file stays whole for whoever has it open
-    (POSIX; Windows refuses to replace a file another process has open, and the writer fails,
-    not the reader). The bytes are new on every run (PDFium writes a fresh second /ID)."""
-    fd, part = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
+    baselines built by two runs at once). A replaced file stays whole for whoever has it open.
+    The name is this process's and random, not a fixed `.part` two runs would share, and the file
+    is opened as `write_bytes` opens one, so it has the umask's mode (mkstemp's 0600 survived
+    the move). Windows refuses to replace a file another process holds open without
+    FILE_SHARE_DELETE (a pypdfium2 document opened by path, Defender, the indexer), which
+    `write_bytes` never did: the move is tried again after each of `REPLACE_WAITS`, then the
+    file is written in place as before. (The bytes are new on every run, PDFium writing a fresh
+    second /ID, so an unchanged file cannot be left alone.)"""
+    part = path.with_name(f".{path.name}.{os.getpid()}-{secrets.token_hex(4)}.part")
     try:
-        with os.fdopen(fd, "wb") as f:
+        with open(part, "xb") as f:
             f.write(data)
-        os.replace(part, path)
+        for wait in (*REPLACE_WAITS, None):
+            try:
+                os.replace(part, path)
+                return
+            except PermissionError:
+                if wait is None:
+                    break
+                time.sleep(wait)
+        path.write_bytes(data)
     finally:
         if os.path.exists(part):
             os.unlink(part)
