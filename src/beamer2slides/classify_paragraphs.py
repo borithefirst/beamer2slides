@@ -469,6 +469,15 @@ class ParagraphsMixin(LinesMixin):
             left = True
             right = True
             self.join_indent = par.x0 - line.x0
+        elif len(par.lines) == 1 and not par.bullet and 0.5 * par.size <= par.x0 - line.x0 <= 3 * par.size and \
+                opens_on_mark(par.first):
+            # beamer's footnote: its mark in a box 1.8 em wide set in by 1 em, the note's wrapped
+            # lines flush left and ragged. Nothing else need say where its measure is - the
+            # navigation symbols stand beside its last line and an item's bullet set the text
+            # margin right of its start ('1Baker, ... Naturally occurring' / 'p16Ink4a-positive
+            # cells ... (2016)', talks r_footcol): the wrap tests below say whether it wrapped.
+            left = True
+            self.join_indent = par.x0 - line.x0
         if par.bullet and right and reads_rtl(par.first) and reads_rtl(line):
             # A right-to-left item's next line starts under its words at their right end, as a
             # left-to-right one's starts at their left (the "left" case below, mirrored): unless

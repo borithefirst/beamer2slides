@@ -336,3 +336,44 @@ def test_bibliography_entries_a_little_further_apart_than_the_body_pitch_stay_ap
         words += words_of(SFSS9, 8.966, base, row)
     texts = paragraphs(page(WIDE, words, []), 10.9)
     assert len([t for t in texts if t != "References"]) == 4, texts
+
+
+NOTE_MARKED = [("Baker,", 44.93, 69.54), ("D.", 72.61, 81.83), ("J.,", 84.91, 94.37), ("Childs,", 97.44, 123.31),
+               ("B.", 126.38, 135.09), ("G.,", 138.16, 149.41), ("Durik,", 152.49, 176.3), ("M.", 179.37, 189.97),
+               ("et", 193.05, 200.47), ("al.", 203.54, 212.7), ("Naturally", 216.8, 252.01), ("occurring", 255.09, 290.71)]
+NOTE_WRAPPED = [("p16Ink4a-positive", 28.35, 95.4), ("cells", 98.47, 114.58), ("shorten", 117.64, 145.59),
+                ("healthy", 148.66, 176.44), ("lifespan.", 179.51, 210.82), ("Nature", 214.91, 241.16), ("530,", 244.23, 260.58),
+                ("184–189", 263.66, 295.86), ("(2016)", 298.93, 324.48)]
+
+
+def footnote_page(first: list[tuple[str, float, float]], wrapped: list[tuple[str, float, float]]) -> RawPage:
+    """An item with a footnote at full width (talks r_footcol frame 2): the item's bullet sets
+    the text margin at 36.22, right of where the note's wrapped line starts (28.35), and the
+    navigation symbols stand beside that line, under the note's first line's end."""
+    words = words_of(SS12, 14.346, 21.06, [("Footnote", 8.5, 61.1)])
+    words.append(("▶", "MSAM10", 10.909, 36.22, 44.7, 120.09))
+    words += words_of(SS10, 10.909, 121.33, [("Clearance", 50.16, 93.77), ("improves", 97.4, 137.22),
+                                             ("healthspan", 140.85, 189.4), ("in", 193.03, 201.26), ("mice", 204.9, 225.85)])
+    words.append(("1", SS8, 7.97, 226.04, 230.28, 117.37))
+    words += [("1", SS8, 5.978, 41.26, 44.43, 253.37)] + words_of("CMSS9", 8.966, 257.18, first)
+    words += words_of("CMSS9", 8.966, 268.14, wrapped)
+    navigation = [drawing(k, [("re", [[x0, 264.64], [x1, 268.64]])], None, "#adade0", 0.4)
+                  for k, (x0, x1) in enumerate(((256.73, 272.73), (278.07, 294.07), (299.4, 315.4), (340.88, 359.28)))]
+    return page(PLAIN, words, navigation)
+
+
+def test_a_ragged_footnote_wrapped_beside_the_navigation_symbols_stays_whole():
+    """beamer's footnote is ragged: its first line, set in for the mark, ends at 290.71 and
+    'p16Ink4a-positive' (reach 360 pt) would not have fitted after it. Nothing said where the
+    note's measure was - the navigation symbols stand beside its last line, and the margin
+    was the bullet's - so the note was two boxes."""
+    texts = [t.replace(" ", "") for t in paragraphs(footnote_page(NOTE_MARKED, NOTE_WRAPPED), 10.9)]  # (TeX's wide gap after 'al.')
+    assert "1" + " ".join(w for w, _, _ in NOTE_MARKED + NOTE_WRAPPED) in texts, texts
+
+
+def test_a_footnote_line_ended_by_hand_stays_apart():
+    """The note's first line ends after 'Childs,' (123.31): 'p16Ink4a-positive' would have
+    fitted after it, so TeX did not wrap there."""
+    texts = paragraphs(footnote_page(NOTE_MARKED[:4], NOTE_WRAPPED), 10.9)
+    assert "1Baker, D. J., Childs," in texts, texts
+
