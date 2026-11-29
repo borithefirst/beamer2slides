@@ -596,6 +596,13 @@ class ReasonsMixin(FiguresMixin):
 
         segments: list[list[Span]] = []
         for s in spans:
+            if s.info.family == "icon":
+                # An icon glyph is a hole of its own, never a formula's piece: "\faPhone\ +1 555
+                # 0100" after "dana@example.org \quad" took the phone number (digits, mathish)
+                # into one complex segment with the icon's tofu, the number a picture. Alone, the
+                # icon is its own small hole and the number words.
+                segments += [[s], []]
+                continue
             if not mathish(s):
                 segments.append([])
                 continue
@@ -611,6 +618,14 @@ class ReasonsMixin(FiguresMixin):
             else:
                 segments.append([s])
         segments = [seg for seg in segments if seg]
+        icons = [seg for seg in segments if seg[0].info.family == "icon"]
+        if icons and not bars and all(seg in icons or not any(
+                s.info.family == "math" or script_of(s, line) or extension_font(s.font) or "�" in s.text for s in seg)
+                for seg in segments):
+            # Icons among words and digits, no formula: the icons are the holes, whatever few
+            # words the line has ("Tel. \faPhone\ +1 555 0100" holds one word, and as a display
+            # it became one picture, its number with it).
+            return icons
         # (operator names are the formula's: "ln Q = α + β Reform" has one word)
         words = [s.text.strip() for s in spans if not any(s in seg for seg in segments) and s.text.strip() not in OPERATOR_NAMES]
         prose_words = [w for w in WORD_RE.findall(" ".join(words)) if len(w) >= 3 and w not in OPERATOR_NAMES]
@@ -626,7 +641,7 @@ class ReasonsMixin(FiguresMixin):
 
         def complex_segment(seg: list[Span]) -> bool:
             rect = union_all(s.rect for s in seg)
-            if any(extension_font(s.font) or "�" in s.text for s in seg):
+            if any(extension_font(s.font) or "�" in s.text or s.info.family == "icon" for s in seg):
                 return True
             if any(b.expand(1).intersects(rect) and not any(abs(b.x0 - sb.x0) < 0.1 and abs(b.y0 - sb.y0) < 0.1
                                                               for sb in simple_bars) for b in bars):
