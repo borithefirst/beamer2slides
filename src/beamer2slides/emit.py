@@ -48,8 +48,9 @@ from .emit_model import (
     ElementDict, JsonMap, ObjectMap, Place, Placeholder, PptxTable, PptxText, Shell, Template, TemplateKey, box_of,
     dict_of, json_number, objects_of, set_text, table_of,
 )
-from .emit_pptx import TEMPLATE_LAYOUTS, api_error, batch, build_pptx, shape_element_requests
-from .emit_pptx import shape_requests, template_key  # noqa: F401 (callers take these from here)
+from .emit_pptx import TEMPLATE_LAYOUTS, api_error, batch, fitted_pptx, pptx_pictures, shape_element_requests
+from .emit_upload import PICTURE_BUDGET, UPLOAD_FOLDER, fit_pictures, fit_warning
+from .emit_pptx import build_pptx, shape_requests, template_key  # noqa: F401 (callers take these from here)
 from .emit_pptx import _add_table, _add_template_shapes, _add_text_shell  # (DeckPlan.contain tries what the .pptx carries)
 from .emit_pptx import NO_TABLE_STYLE, NS_A, VARIANT  # noqa: F401 (callers take these from here)
 from .emit_tables import cell_picture_shifts, pptx_table_of, table_element_requests
@@ -431,7 +432,14 @@ def build_deck(slides: SlidesService, drive: DriveService, deck: ObjectMap, out:
         "shells": plan.shells(s),
         "templates": plan.uses_templates[_page(s)],
     } for s in written_slides]
-    pptx = build_pptx(page_w, page_h, plan.keys, pages, master_fill, dict(theme.decorations) if theme else None)
+    decorations = dict(theme.decorations) if theme else None
+    # (Drive converts a .pptx up to 100 MB: past the budget the largest pictures go up smaller)
+    fit = fit_pictures(pptx_pictures(page_w, page_h, pages, master_fill, decorations), out / UPLOAD_FOLDER,
+                       PICTURE_BUDGET)
+    said = fit_warning(fit, PICTURE_BUDGET)
+    if said:
+        print(said)
+    pptx = fitted_pptx(page_w, page_h, plan.keys, pages, master_fill, decorations, fit)
     pres = import_presentation(slides, drive, title, page_w, page_h, pptx, existing)
     pid = as_str(pres["presentationId"], "presentationId")
     sources = as_objects(pres.get("slides", []), "the imported slides")
@@ -612,8 +620,17 @@ def build_deck(slides: SlidesService, drive: DriveService, deck: ObjectMap, out:
         delete_scratch(client, pid, scratch)
     state = emit_state.EmitState(presentation_id=pid, url=f"https://docs.google.com/presentation/d/{pid}/edit",
                                  scale=scale, slides=tuple(slide_states), contained=contained, theme=theme_state,
-                                 previous=None)
+                                 previous=None, uploaded=uploaded_names(fit.files, out))
     return Emitted(state=state, deck=written), refused  # (the deck as built, for the sync snapshot)
+
+
+def uploaded_names(files: Mapping[str, Path], out: Path) -> dict[str, str] | None:
+    """emit.json's `uploaded`: each picture `fit_pictures` made smaller, and the file that went up
+    for it, both relative to the out folder; None when every file went up as it is."""
+    def name(f: "Path | str") -> str:
+        p = Path(f)
+        return (p.relative_to(out) if p.is_relative_to(out) else p).as_posix()
+    return {name(f): name(to) for f, to in files.items()} or None
 
 
 def delete_scratch(client: Callable[[], SlidesService], pid: str, scratch: Sequence[str]) -> None:

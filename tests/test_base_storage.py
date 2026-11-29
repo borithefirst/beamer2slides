@@ -743,7 +743,7 @@ def test_a_failed_drive_save_of_the_base_is_said_not_only_printed(monkeypatch: p
             raise http_error(403)
 
     slides = after_convert_without_writes(monkeypatch, read_deck, PID)
-    state = EmitState(presentation_id=PID, url="u", scale=1.0, slides=(), contained=None, theme=None, previous=None)
+    state = EmitState(presentation_id=PID, url="u", scale=1.0, slides=(), contained=None, theme=None, previous=None, uploaded=None)
     with google_auth.use_services({"slides": slides, "drive": Refusing({}, {}, False)}):
         problems: list[str] = []
         snapshot.snapshot_after_convert({"slides": []}, tmp_path, state, {"pdf": "x", "sha1": None}, "last", problems)

@@ -1144,8 +1144,10 @@ def test_sync_deletes_only_the_staging_deck_it_just_created(tmp_path: Path) -> N
     drive = a_drive()
     me = sync_work.bare_sync()
     me.drive, me.slides, me.pid = drive, FakeSlides(staged), "P1"
-    me.plan = DeckPlan.__new__(DeckPlan)   # (only its slides' size is read: the staging deck's page)
-    me.plan.deck = {"slides": [{"size": [720, 405]}]}
+    me.plan = DeckPlan.__new__(DeckPlan)   # (only its slides are read: the staging deck's page, what they show)
+    deck: JsonObject = {"slides": [{"size": [720, 405], "elements": []}]}
+    me.plan.deck, me.plan.page_width = deck, 720.0
+    me.ours_out = tmp_path
     fid = me.stage(sync_work.staged([], (), {str(picture_file): "figure"}), None, None)
     assert fid == "NEW1" != me.pid
     assert me.urls == {str(picture_file): "https://staged"}

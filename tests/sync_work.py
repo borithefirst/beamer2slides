@@ -56,6 +56,7 @@ def bare_sync() -> sync.Sync:
     s.overruns = []
     s.refit_moves = []
     s.urls = {}
+    s.uploaded = {}
     s.recovery = sync.no_recovery()
     s.cleanup_ids = []
     s.cleanup_requests = []

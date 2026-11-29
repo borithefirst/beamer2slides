@@ -601,6 +601,7 @@ def main() -> None:
     if args.command == "sync":
         from . import merge
         from .adopt_sync import FirstSyncRefused
+        from .emit_upload import PptxTooLarge
         from .sync import sync
         note = None if args.dry_run else record_sync_point(args.pdf, args.deck, args.out, args.backup)
         try:
@@ -611,7 +612,7 @@ def main() -> None:
             take = [p.strip() for arg in args.take_source for p in str(arg).split(",") if p.strip()]
             result = sync(args.pdf, args.deck, args.out, args.dry_run, args.overlays, not args.predict_places,
                           note, args.backup, args.force_adopted, args.follow_labels, take)
-        except FirstSyncRefused as refused:
+        except (FirstSyncRefused, PptxTooLarge) as refused:
             raise SystemExit(str(refused)) from None
         # Only a sync that wrote asked for its way back; one that did not is not kept waiting.
         kept = note.kept() if note else None
@@ -637,11 +638,12 @@ def main() -> None:
     if args.command == "classify":
         classify_pdf(args.pdf, out, args.overlays, args.check_labels, args.tex, True)
     elif args.command == "convert":
+        from .emit_upload import PptxTooLarge
         from .guard import RebuildRefused
         try:
             cmd_convert(args.pdf, out, args.title, args.new_deck, args.overlays, not args.predict_places,
                         args.force_rebuild, args.backup, args.check_labels, args.tex, args.debug)
-        except RebuildRefused as refused:
+        except (RebuildRefused, PptxTooLarge) as refused:
             raise SystemExit(str(refused)) from None
     elif args.command == "fidelity":
         from .fidelity import measure, print_report

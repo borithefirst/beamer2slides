@@ -661,6 +661,12 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   (`@tool(local=(job, kw))`, a refusing provider). Keep the parts' words in `PARTS` only.
 - `presentations.create` ignores `pageSize` (always 16:9), hence the .pptx route. `createImage`
   needs a fetchable URL and letterboxes. Object ids are 5-50 chars. `getThumbnail` LARGE = 1600 px.
+- **Drive converts a .pptx only up to 100 MB** (`emit_upload`): convert's and sync's staging
+  pictures are totalled first; past `PICTURE_BUDGET` (90 MB) the largest go up at the size they are
+  shown at (`SHRINK_STEPS`, photographs as JPEG, `photographic`; never one with alpha), under
+  `upload/`, named in a warning and in emit.json `uploaded` / `Sync.uploaded`, whose files the
+  signatures read; under it the .pptx is today's byte for byte; what cannot fit is `PptxTooLarge`
+  (agent `refused`) before any upload.
 - Emit robustness: a refused batch is retried per slide, then per element, then the deck is rebuilt
   once with pictures of refused regions (`fallback_pictures`). An element emit cannot even *plan*
   (a field its producer never wrote) is the picture of its region too, with a warning

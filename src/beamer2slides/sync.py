@@ -1952,6 +1952,7 @@ class Sync:
         self.overruns: list[Json] = []        # warn_about_overruns, for the report
         self.refit_moves: list[Json] = []     # what `refit` moved or grew, for the report
         self.urls: dict[str, str] = {}  # picture file (str) -> contentUrl from the staging deck
+        self.uploaded: dict[str, Path] = {}  # picture file (str) -> the smaller file staged for it (`stage`)
         self.recovery = no_recovery()   # what an interrupted earlier sync left (plan_recovery)
         self.cleanup_ids: list[str] = []      # old objects and slides, deleted after everything else
         self.cleanup_requests: list[SlidesRequest] = []
@@ -2680,7 +2681,9 @@ class Sync:
         `drive` / `slides`: the clients to use, where this runs on a thread of its own
         (`stage_in_background`) and may not touch the ones this sync is using meanwhile; None:
         this sync's own."""
-        from .emit import PPTX_MIME, build_pptx
+        from .emit import PPTX_MIME
+        from .emit_pptx import fitted_pptx
+        from .emit_upload import PICTURE_BUDGET, UPLOAD_FOLDER, fit_pictures, fit_warning
         from .gapi import media_upload
 
         drive, slides = drive or self.drive, slides or self.slides
@@ -2697,7 +2700,15 @@ class Sync:
                 for n, f in enumerate(pictures[k:k + 40])]})
         for f in backgrounds:
             pages.append({"layout": "BLANK", "fill": {"picture": Path(f)}, "templates": False, "pictures": []})
-        pptx = build_pptx(page_w, page_h, [], pages, {"color": "#ffffff"}, None)
+        # (a staged picture is shown at its fitted box: what decides how small it may go up is the
+        # box it is shown in on its slide, `shown_boxes`)
+        shown = self.shown_boxes({f: work.pictures[f] for f in needed}, page_w, page_h)
+        fit = fit_pictures(shown, self.ours_out / UPLOAD_FOLDER, PICTURE_BUDGET)
+        said = fit_warning(fit, PICTURE_BUDGET)
+        if said:   # (the report's warnings, which the command prints)
+            self.warnings.append(said.removeprefix("warning: "))
+        self.uploaded.update(fit.files)
+        pptx = fitted_pptx(page_w, page_h, [], pages, {"color": "#ffffff"}, None, fit)
         # The marker outlives a killed sync: nothing deletes a staging deck from a file's word, so
         # `tools/drive_usage.py` needs to be able to say which files are certainly leftovers.
         from .drive_folder import place
@@ -2726,6 +2737,26 @@ class Sync:
             execute(drive.files().delete(fileId=fid))
             raise
         return fid
+
+    def shown_boxes(self, files: Mapping[str, str | None], page_w: float,
+                    page_h: float) -> dict[str, tuple[float, float]]:
+        """Each of `files` (as `Work.pictures` names them: "background" for a slide's) and the
+        largest box it is shown in on the new deck's slides, in slide pt of a slide `SLIDE_W` wide
+        (`emit_upload.fit_pictures`): a background's, or a picture's no slide places, the page."""
+        from .emit import SLIDE_W
+
+        k = SLIDE_W / self.plan.page_width
+        page = (SLIDE_W, SLIDE_W * page_h / page_w)
+        boxes: dict[str, tuple[float, float]] = {}
+        for slide in self.plan.slides():
+            for e, (x0, y0, x1, y1) in self.plan.pictures(slide):
+                file = e.get("file")
+                if not isinstance(file, str) or not file:
+                    continue
+                f = str(self.ours_out / file)
+                was = boxes.get(f, (0.0, 0.0))
+                boxes[f] = (max(was[0], (x1 - x0) * k), max(was[1], (y1 - y0) * k))
+        return {f: page if kind == "background" else boxes.get(f, page) for f, kind in files.items()}
 
     def _fit(self, path: str) -> list[float]:
         w, h = png_size(Path(path))
@@ -3444,8 +3475,9 @@ class Sync:
 
     def written_files(self, work: Work) -> dict[str, Path]:
         """The file each picture this sync created was made from - an image's objectId, or a
-        slide's for the background picture written on it - so the new base signs them from their
-        bytes (`snapshot.upload_signatures`) instead of downloading what it has just uploaded."""
+        slide's for the background picture written on it, the smaller one staged in its place
+        where there is one (`uploaded`) - so the new base signs them from their bytes
+        (`snapshot.upload_signatures`) instead of downloading what it has just uploaded."""
         ours_slides, master = self.plan.slides(), self.master_key()
         files: dict[str, Path] = {}
         for w in work.slides:
@@ -3459,11 +3491,13 @@ class Sync:
                 el = source[i]
                 file = el.get("file")
                 if el["kind"] == "image" and file and w.new_oid.get(i):
-                    files[w.new_oid[i]] = self.ours_out / as_str(file, "image file")
+                    path = self.ours_out / as_str(file, "image file")
+                    files[w.new_oid[i]] = self.uploaded.get(str(path), path)
             key = self.background_written(p)
             background = slide.get("background")
             if key.startswith("png:") and key != master and background:
-                files[sid] = self.ours_out / as_str(background, "slide background")
+                path = self.ours_out / as_str(background, "slide background")
+                files[sid] = self.uploaded.get(str(path), path)
         return files
 
     def background_written(self, p: merge.SlidePlan) -> str:

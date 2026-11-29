@@ -232,7 +232,7 @@ def test_convert_signs_what_it_uploaded_without_downloading_it(monkeypatch: pyte
     state = EmitState(presentation_id=PID, url="u", scale=1.0,
                       slides=(SlideState(page=0, object_id="S1", elements=("A", "B"), objects=None, groups=None,
                                          table_margins=None),),
-                      contained=None, theme=None, previous=None)
+                      contained=None, theme=None, previous=None, uploaded=None)
     asked: list[str] = []
 
     def fetch(url: str) -> bytes:

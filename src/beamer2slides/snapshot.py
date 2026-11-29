@@ -437,9 +437,11 @@ def written_json(s: JsonObject, where: str) -> WrittenSlide:
                         table_margins={int(i): _margins(m, f"{where}: table_margins") for i, m in margins.items()})
 
 
-def converted_files(deck: JsonObject, out: Path, written: Sequence[WrittenSlide], pres: Presentation) -> dict[str, Path]:
+def converted_files(deck: JsonObject, out: Path, written: Sequence[WrittenSlide], pres: Presentation,
+                    uploaded: Mapping[str, str]) -> dict[str, Path]:
     """What emit uploaded for each picture of the deck it just made: an image element's file, a
-    slide's own background picture (`upload_signatures`' `files`)."""
+    slide's own background picture (`upload_signatures`' `files`); `uploaded`: the files that went
+    up smaller in their place (`EmitState.uploaded`)."""
     images = picture_urls(pres)[0]
     files: dict[str, Path] = {}
     for slide, s in zip(as_objects(deck.get("slides", []), "deck.slides"), written):
@@ -447,24 +449,24 @@ def converted_files(deck: JsonObject, out: Path, written: Sequence[WrittenSlide]
             file = el.get("file")
             if el.get("kind") == "image" and isinstance(file, str) and file:
                 for oid in [o for o in oids if o in images][:1]:
-                    files[oid] = out / file
+                    files[oid] = out / uploaded.get(file, file)
         background = slide.get("background")
         if s.object_id and isinstance(background, str) and background and not slide.get("background_color"):
-            files[s.object_id] = out / background
+            files[s.object_id] = out / uploaded.get(background, background)
     return files
 
 
-def uploaded_files(deck: JsonObject, out: Path) -> list[Path]:
+def uploaded_files(deck: JsonObject, out: Path, uploaded: Mapping[str, str]) -> list[Path]:
     """Every file `converted_files` may name, known before the deck is read (`sign_files`)."""
     files: list[Path] = []
     for slide in as_objects(deck.get("slides", []), "deck.slides"):
         for el in as_objects(slide["elements"], "slide.elements"):
             file = el.get("file")
             if el.get("kind") == "image" and isinstance(file, str) and file:
-                files.append(out / file)
+                files.append(out / uploaded.get(file, file))
         background = slide.get("background")
         if isinstance(background, str) and background and not slide.get("background_color"):
-            files.append(out / background)
+            files.append(out / uploaded.get(background, background))
     return files
 
 
@@ -1732,11 +1734,12 @@ def snapshot_after_convert(deck: JsonObject, out: Path, state: EmitState, pdf: "
     # downloaded, while the tags are written: they hang off contentUrls, not off a Google client -
     # only the fetcher, resolved here (`net`). What no download brought is exported afterwards,
     # on this thread.
-    files = pool.submit(sign_files, uploaded_files(deck, out))
+    uploaded = state.uploaded or {}
+    files = pool.submit(sign_files, uploaded_files(deck, out, uploaded))
     fetch = fetcher_for_threads()
 
     def sign(read: Presentation) -> tuple[dict[str, str], dict[str, str]]:
-        local = upload_signatures(read, converted_files(deck, out, written, read), files.result())
+        local = upload_signatures(read, converted_files(deck, out, written, read, uploaded), files.result())
         try:
             return local, picture_signatures(read, PICTURE_WORKERS, fetch, local, None)
         except Exception:  # noqa: BLE001 (left unsigned: exported below)

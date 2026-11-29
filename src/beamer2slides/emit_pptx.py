@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import io
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .emit_metrics import SLIDE_W, xml_text
+from .emit_upload import PPTX_LIMIT, PptxTooLarge, UploadFit
 from .emit_model import (
     JsonMap, PptxTable, PptxText, SetShape, Template, TemplateKey, set_shape, shape_measures_of, shape_of, template_of,
 )
@@ -417,12 +418,65 @@ def build_pptx(page_w: float, page_h: float, keys: Sequence[TemplateKey], pages:
       cell margins the API cannot set), its text shells (bullets no API preset draws) and, if it
       needs any, the template shapes (shadows, exact corner radii).
 
-    emit copies each source slide under our own object IDs and then deletes it."""
+    emit copies each source slide under our own object IDs and then deletes it. What emit and sync
+    upload is `fitted_pptx`: this, with the pictures held under what Drive converts."""
+    return _build_pptx(page_w, page_h, keys, [pptx_page(p) for p in pages], master_fill, decorations)
+
+
+def pptx_pictures(page_w: float, page_h: float, pages: Sequence[Mapping[str, object]], master_fill: PageFill,
+                  decorations: Mapping[str, Path | None] | None) -> dict[str, tuple[float, float]]:
+    """Every picture file `build_pptx` puts in the .pptx of these arguments, and the largest box it
+    is shown in (slide pt, `SLIDE_W` wide): a picture's own, a background's or decoration's the
+    page (`emit_upload.fit_pictures`)."""
+    page = (SLIDE_W, SLIDE_W * page_h / page_w)
+    shown: dict[str, tuple[float, float]] = {}
+
+    def show(file: str, w: float, h: float) -> None:
+        was = shown.get(file, (0.0, 0.0))
+        shown[file] = (max(was[0], w), max(was[1], h))
+
+    for fill in [master_fill, *(p.fill for p in map(pptx_page, pages))]:
+        if fill is not None and "picture" in fill:
+            show(str(fill["picture"]), *page)
+    for picture in (decorations or {}).values():
+        if picture:
+            show(str(picture), *page)
+    for p in map(pptx_page, pages):
+        for pic in p.pictures:
+            x0, y0, x1, y1 = pic.bbox
+            show(pic.file, x1 - x0, y1 - y0)
+    return shown
+
+
+def fitted_pptx(page_w: float, page_h: float, keys: Sequence[TemplateKey], pages: Sequence[Mapping[str, object]],
+                master_fill: PageFill, decorations: Mapping[str, Path | None] | None, fit: UploadFit) -> io.BytesIO:
+    """`build_pptx` with each picture `fit` made smaller in its file's place
+    (`emit_upload.fit_pictures` of `pptx_pictures`). Raises `PptxTooLarge` for a .pptx Drive would
+    refuse to convert after the whole upload."""
+    def uploaded(fill: PageFill) -> PageFill:
+        if "picture" not in fill:
+            return fill
+        return {"picture": fit.files.get(str(fill["picture"]), fill["picture"])}
+
+    parsed = [replace(p, fill=None if p.fill is None else uploaded(p.fill),
+                      pictures=tuple(replace(pic, file=str(fit.files.get(pic.file, pic.file))) for pic in p.pictures))
+              for p in map(pptx_page, pages)]
+    decorated = None if decorations is None else \
+        {k: None if f is None else fit.files.get(str(f), f) for k, f in decorations.items()}
+    buf = _build_pptx(page_w, page_h, keys, parsed, uploaded(master_fill), decorated)
+    size = len(buf.getbuffer())
+    if size > PPTX_LIMIT:
+        raise PptxTooLarge(f"the .pptx is {size / 10**6:.1f} MB, more than the {PPTX_LIMIT / 10**6:.0f} MB "
+                           f"Drive converts to Slides; convert the PDF in parts (fewer pages each)")
+    return buf
+
+
+def _build_pptx(page_w: float, page_h: float, keys: Sequence[TemplateKey], parsed: Sequence[PptxPage],
+                master_fill: PageFill, decorations: Mapping[str, Path | None] | None) -> io.BytesIO:
     from pptx import Presentation
     from pptx.parts.slide import BaseSlidePart
     from pptx.util import Emu
 
-    parsed = [pptx_page(p) for p in pages]
     prs = Presentation()
     height = SLIDE_W * page_h / page_w
     default_h = prs.slide_height

@@ -64,6 +64,10 @@ class EmitState:
     contained: tuple[Contained, ...] | None
     theme: ThemeState | None
     previous: JsonObject | None
+    uploaded: dict[str, str] | None
+    """Each picture uploaded smaller than its file (`emit_upload.fit_pictures`: the .pptx was over
+    budget) -> the file that went up for it, both relative to the out folder, which the base's
+    signatures are made from (`snapshot.converted_files`); None when every file went up as it is."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -121,7 +125,7 @@ def theme_state(v: Json, where: str) -> ThemeState:
 
 
 def emit_state(v: Mapping[str, Json], where: str) -> EmitState:
-    contained_, theme, previous = v.get("contained"), v.get("theme"), v.get("previous")
+    contained_, theme, previous, uploaded = v.get("contained"), v.get("theme"), v.get("previous"), v.get("uploaded")
     return EmitState(
         presentation_id=as_str(v.get("presentationId"), f"{where}: presentationId"),
         url=as_str(v.get("url"), f"{where}: url"), scale=_num(v.get("scale"), f"{where}: scale"),
@@ -129,7 +133,9 @@ def emit_state(v: Mapping[str, Json], where: str) -> EmitState:
         contained=None if contained_ is None else tuple(contained(c, f"{where}: contained")
                                                         for c in as_array(contained_, f"{where}: contained")),
         theme=None if theme is None else theme_state(theme, f"{where}: theme"),
-        previous=None if previous is None else as_object(previous, f"{where}: previous"))
+        previous=None if previous is None else as_object(previous, f"{where}: previous"),
+        uploaded=None if uploaded is None else {k: as_str(f, f"{where}: uploaded")
+                                                for k, f in as_object(uploaded, f"{where}: uploaded").items()})
 
 
 def read(out: Path) -> EmitState:
@@ -179,6 +185,9 @@ def emit_state_json(s: EmitState) -> JsonObject:
         out["theme"] = theme_state_json(s.theme)
     if s.previous is not None:
         out["previous"] = s.previous
+    if s.uploaded is not None:
+        uploaded: JsonObject = {k: f for k, f in s.uploaded.items()}
+        out["uploaded"] = uploaded
     return out
 
 

@@ -504,6 +504,7 @@ def _upload(j: Job, out_dir: Path, prepared: "Mapping[str, Json]", title: str | 
     finding out inside the retry.
     """
     from ..emit import emit
+    from ..emit_upload import PptxTooLarge
     from ..guard import RebuildRefused
     from ..json_types import as_array, as_object, as_str
     from ..snapshot import snapshot_after_convert
@@ -538,6 +539,11 @@ def _upload(j: Job, out_dir: Path, prepared: "Mapping[str, Json]", title: str | 
     except RebuildRefused as refused:
         # Asked again immediately before the write, in case the deck was edited in between.
         _refuse_rebuild(j, refused, source, out_dir)
+    except PptxTooLarge as exc:
+        # (emit_upload: the pictures do not fit a .pptx Drive converts, even written smaller;
+        # nothing was uploaded)
+        j.suggest("convert the PDF in parts (fewer pages each), or use smaller pictures in the source")
+        raise Refused("refused", str(exc), out=j.ctx.workspace.ref(out_dir)) from None
     state = built.state
     for c in state.contained or ():
         # emit.DeckPlan.contain: an element emit could not plan went up as the picture of its region.
@@ -714,6 +720,7 @@ def deck_sync(
     Costs 20-60 s and many Google calls. dry_run=True plans the whole merge and writes nothing,
     which is the right first call on any deck you did not just convert.
     """
+    from ..emit_upload import PptxTooLarge
     from ..sync import BaseMismatch, NoSyncBase, sync as run_sync
 
     _check_backup(backup)
@@ -752,6 +759,10 @@ def deck_sync(
         raise Refused("no_base", str(exc.code) if exc.code not in (0, None) else
                       f"there is no sync base for {deck}, so a three-way merge is impossible",
                       deck=deck, out=j.ctx.workspace.ref(out_dir)) from None
+    except PptxTooLarge as exc:
+        # (emit_upload: the staging deck's pictures do not fit what Drive converts, even smaller)
+        j.suggest("sync the PDF in parts, or use smaller pictures in the source")
+        raise Refused("refused", str(exc), deck=deck, out=j.ctx.workspace.ref(out_dir)) from None
     except BaseMismatch:
         # The opposite case, and the reason it has a code of its own: the deck exists and may
         # well be edited, so `deck_convert` - the way forward from `no_base` - would make a

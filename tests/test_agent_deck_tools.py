@@ -365,7 +365,7 @@ def fake_google(monkeypatch: pytest.MonkeyPatch, base_problems: list[str]) -> Up
         seen.emitted, seen.named, seen.slides, seen.backup = True, named, len(slides), backup
         seen.backgrounds = sorted(p.name for p in (out_dir / "backgrounds").glob("*"))
         state = EmitState(presentation_id="PID123", url="https://docs.google.com/presentation/d/PID123/edit",
-                          scale=1.0, slides=(), contained=None, theme=None, previous=None)
+                          scale=1.0, slides=(), contained=None, theme=None, previous=None, uploaded=None)
         return Emitted(state=state, deck={"presentationId": "PID123", "slides": []})
 
     def snapshot_after_convert(deck: JsonObject, out: Path, state: EmitState, pdf: Path | str | JsonObject | None,
