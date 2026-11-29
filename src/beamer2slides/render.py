@@ -1030,8 +1030,12 @@ def _render_slides(pdf: Path, raw: RawDoc, deck: JsonObject, out: Path, kept_sha
                 # widening the figure over the ball column took half of each ball, and the Slides
                 # bullets came out in each item's first word's colour; and a photo under a hole
                 # stays whole, the hole's ground: cut out, it left a white box that showed, over
-                # the next word, wherever Slides set the words off the PDF's place)
-                ground = [key for key, po in eraser.objects.items() if fig.get("anchor") and not fig.get("image") and
+                # the next word, wherever Slides set the words off the PDF's place; so does one
+                # under a native table or diagram, which has no crop to show it: a photo over 75%
+                # of the page under a table of white words left them on a white box, and a red
+                # highlight on a screenshot an empty outline)
+                on_ground = (fig.get("anchor") and not fig.get("image")) or fig["kind"] in ("table", "diagram")
+                ground = [key for key, po in eraser.objects.items() if on_ground and
                           po.type in (OBJ_IMAGE, OBJ_SHADING) and _inside(_grow(b, -0.5), eraser.bounds[key])]
                 eraser.remove_images_in(b, bullet_objects + ground)
                 # Stroked paths reach past the figure box by half their width, arrow tips further.

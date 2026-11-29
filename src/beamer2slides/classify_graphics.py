@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .classify_model import (
-    SMALL_IMAGE_PT, Line, Rect, Span, box_outline, cluster_rects, extension_font, new_span, overlap, union_all,
+    PHOTO_TOUCH, PICTURE_MIN_PT, SMALL_IMAGE_PT, Line, Rect, Span, box_outline, cluster_apart, extension_font, new_span,
+    overlap, union_all,
 )
 from .classify_shapes import HEAD_ORDER, head_shape
 from .classify_state import BareFrame, Frame, Panel, PathKey, Rule
@@ -825,7 +826,12 @@ class GraphicsMixin(TablesMixin):
                 self.small_images.append((im, r))  # bullets, block shadows
             elif self.is_decoration(r):
                 self.decorations.append(r)  # sidebar/header shading
-            elif r.w >= 0.6 * self.W:
+            elif r.w >= 0.6 * self.W and any(r.contains(w.cx, w.cy) for w in words):
+                # A wide picture with words set on it (a banner, a title page's photo) is their
+                # ground, as a panel is: the words stay native over it in the background. One
+                # with none is a picture like any other: as a panel nothing emitted it, and a
+                # \includegraphics at 0.8\textwidth (245 pt of 363) was baked into the
+                # background, its file lost.
                 self.panels.append(Panel(bbox=r, fill=None, id=im["id"], rounded=False,
                                          corners={}, opacity=1.0, image=True, frame=None, tiles=[]))
             else:
@@ -835,10 +841,17 @@ class GraphicsMixin(TablesMixin):
         graphics += [Rect.of(s["bbox"]) for s in self.raw["spans"] if font_info(s["font"]).family == "icon"]
         self.graphics = graphics
         self._artwork = None  # see artwork_of
-        self.regions = cluster_rects(graphics, gap=3.0) if graphics else []
+        # Two pictures each a figure's size (`PICTURE_MIN_PT`) join only where they touch (an
+        # image sliced into tiles): a 2x2 grid of \includegraphics, its rows 1.0 pt apart, was
+        # two pictures of a column each and lost the authors' files. Through a drawing or a
+        # label between them they still join.
+        apart = [any(g is r for r in rasters) and max(g.w, g.h) >= PICTURE_MIN_PT for g in graphics]
+        self.regions = cluster_apart(graphics, 3.0, apart, PHOTO_TOUCH) if graphics else []
         # (a raster joined to drawings - a pgfplots heatmap's axes, a TikZ node's icon an arrow
         # leaves 3.3 pt from, its label=below under it - is a figure of both, labels and all)
         drawn = [g for g in graphics if not any(g is r for r in rasters)]  # (by identity, as above)
+        self.photo_regions = [reg for reg in self.regions if any(reg.contains_rect(r, tol=0.01) for r in rasters)
+                              and not any(reg.contains_rect(g, tol=0.01) for g in drawn)]
         self.raster_regions = [reg for reg in self.regions if any(reg.contains_rect(r, tol=0.01) for r in rasters)
                                and not any(reg.expand(PHOTO_CLEAR_EM * self.body).intersects(g) for g in drawn)]
         self.title_bridges = []  # see axis_titles

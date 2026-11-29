@@ -218,7 +218,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   its width, 1.35 em or its listing's own pitch apart (`at_listing_pitch`: scaled mono, 1.55 em).
 - `image`: figure regions (TikZ, plots, raster images with their labels) as pictures. A bare
   `\includegraphics` keeps the author's file byte for byte when it decodes identically
-  (`classify.bare_image`, `render.image_file`). A chart's tick rows and centred titles belong to its
+  (`classify.bare_image`, `render.image_file`); one wider than 0.6 W is an image panel only with
+  words set on it; pictures of a figure's size (`PICTURE_MIN_PT`) join only touching
+  (`cluster_apart`, `PHOTO_TOUCH`, `photo_regions`), or through a drawing or label between them. A chart's tick rows and centred titles belong to its
   picture (`tick_row`, `axis_titles`, `axis_label_column`, `release_stranded_labels`); a caption
   ("Figure:") stays text, and a short line beside a photo is no label (rasters with no drawing
   within `PHOTO_CLEAR_EM`, `raster_regions`: its labels are its pixels). A legend box is never a
@@ -776,7 +778,8 @@ markers.
   soft-masked shadows leaves black bars.
 - Figure removal switches off paths within the figure box + 5 pt; panel removal 1.5 pt, then 5 pt.
   An image or shading covering the page (`render.PAGE_GROUND`, a background canvas) is never cut
-  under a figure or table: it left a white box there.
+  under a figure or table: it left a white box there; nor one holding a native table's or
+  diagram's box (they have no crop to show it; `checks.cut_grounds` sees one cut).
 - Slides ignores spaceAbove/spaceBelow between bulleted items (docs/calibration.md) unless the
   lower item says NEVER_COLLAPSE, written after createParagraphBullets (`emit_text.LIST_SPACING`,
   `tools/probe_list_spacing.py`): emit puts each list gap there, not in lineSpacing.

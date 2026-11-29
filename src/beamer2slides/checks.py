@@ -11,7 +11,8 @@ problem from deck.json and the rendered backgrounds:
   paragraph without a bullet;
 - `lost_ink`: whatever the slide no longer shows (not in the background, or hidden under a
   shape) is carried by something: native text, a bullet, a picture, a table or diagram, a text
-  decoration, a shape's rim, strip or shadow;
+  decoration, a shape's rim, strip or shadow; but no table or diagram carries the picture it
+  lies on (`cut_grounds`);
 - `structure_problems`: hole runs each have one picture no wider than the hole (after
   emit.fit_holes), number pictures lie on their ball, overlays have anchor, marks and drawings,
   underline / strike / highlight runs have their drawing in the text's strokes, shape bullets
@@ -612,9 +613,39 @@ def lost_ink(rendered: Rendered, slide: JsonObject | RenderedSlide) -> list[Find
     if original.shape != shown.shape:
         return [finding(check="lost_ink", page=s.page, element=None, bbox=None,
                         detail=f"background {shown.shape} vs page {original.shape}")]
-    gone = inked(original, shown) & ~carried(s, raw_page(rendered, s), shown.shape, k)
+    differs = inked(original, shown)
+    page = raw_page(rendered, s)
+    gone = differs & ~carried(s, page, shown.shape, k)
     return [finding(check="lost_ink", page=s.page, element=None, bbox=b, detail=f"{pixels} px")
-            for b, pixels in components(gone, k) if pixels >= MIN_INK_PX]
+            for b, pixels in components(gone, k) if pixels >= MIN_INK_PX] + cut_grounds(s, page, differs, k)
+
+
+GROUND_CUT = 0.5  # share of a native table's or diagram's ground the background no longer shows
+
+
+def cut_grounds(slide: RenderedSlide, page: RawPage, differs: Mask, k: float) -> list[Finding]:
+    """A raster image or shading reaching out of a native table's or diagram's box is the ground
+    it lies on: the box carries its words, rules and fills, never that picture's pixels, which
+    the background must keep. (Cut out under a table of white words on a photo, it left them on
+    a white box, and `carried`, which counts the whole box, saw nothing.) A picture element
+    carries its own image."""
+    pictures = [el.bbox for el in slide.elements if isinstance(el, (RenderedImage, FallbackImage))]
+    out: list[Finding] = []
+    for el in slide.elements:
+        if not isinstance(el, (TableElement, DiagramElement)):
+            continue
+        for im in page.images:
+            if contains(grow(el.bbox, 0.5), im.bbox, 0) or not intersects(im.bbox, el.bbox) or \
+                    any(contains(p, im.bbox, 1) for p in pictures):
+                continue
+            a = (max(el.bbox[0], im.bbox[0]), max(el.bbox[1], im.bbox[1]),
+                 min(el.bbox[2], im.bbox[2]), min(el.bbox[3], im.bbox[3]))
+            a0, b0, a1, b1 = px_box(a, k, differs.shape)
+            area = differs[b0:b1, a0:a1]
+            if area.size >= MIN_INK_PX and float(area.mean()) > GROUND_CUT:
+                out.append(finding(check="lost_ink", page=slide.page, element=el.id, bbox=a,
+                                   detail=f"{float(area.mean()):.0%} of {im.id} under it cut out"))
+    return out
 
 
 # ---------------------------------------------------------------- invariant 3

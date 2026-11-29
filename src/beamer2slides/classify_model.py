@@ -89,6 +89,12 @@ def union_all(rects: Iterable[Rect]) -> Rect:
 
 def cluster_rects(rects: list[Rect], gap: float) -> list[Rect]:
     """Merge rectangles that come within `gap` of each other, transitively."""
+    return cluster_apart(rects, gap, [False] * len(rects), gap)
+
+
+def cluster_apart(rects: list[Rect], gap: float, apart: Sequence[bool], touch: float) -> list[Rect]:
+    """`cluster_rects`, where two rectangles both marked `apart` meet only within `touch` of
+    each other (they may still join through a third between them)."""
     parent = list(range(len(rects)))
 
     def find(i: int) -> int:
@@ -98,6 +104,8 @@ def cluster_rects(rects: list[Rect], gap: float) -> list[Rect]:
         return i
 
     for i, j in _pairs_within(rects, gap):
+        if apart[i] and apart[j] and not rects[i].expand(touch).intersects(rects[j]):
+            continue
         parent[find(i)] = find(j)
     groups: dict[int, list[Rect]] = {}
     for i, r in enumerate(rects):
@@ -517,5 +525,7 @@ OUTLINE_MIN = 0.3  # pt: a stroke this wide around a filled bullet shows as an o
 
 
 SMALL_IMAGE_PT = 12
+PICTURE_MIN_PT = 25  # a cluster of graphics this long (either way) or longer is a figure (`figures`)
+PHOTO_TOUCH = 0.5  # pt: pictures each a figure's size join only this near (`cluster_apart`), tiles of one
 
 HOLE_PAD = 1.0  # pt of page around an inline formula picture (antialiasing, italic overhang)

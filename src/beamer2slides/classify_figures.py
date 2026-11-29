@@ -10,8 +10,8 @@ from typing import Literal
 
 from . import curves
 from .classify_model import (
-    ACCENTS, HOLE_PAD, Line, Paragraph, Rect, Span, cluster_rects, extension_font, miter_reach, new_line, new_paragraph,
-    overlap, polygon_shape, union_all, upright_ellipse,
+    ACCENTS, HOLE_PAD, PHOTO_TOUCH, PICTURE_MIN_PT, Line, Paragraph, Rect, Span, cluster_apart, cluster_rects, extension_font,
+    miter_reach, new_line, new_paragraph, overlap, polygon_shape, union_all, upright_ellipse,
 )
 from .classify_paragraphs import ParagraphsMixin
 from .classify_shapes import (
@@ -380,8 +380,12 @@ class FiguresMixin(ParagraphsMixin):
         if not regions:
             return out
         rects = regions + [s.rect for s in label_spans] + self.title_bridges + self.column_bridges
-        for c in cluster_rects(rects, gap=0.8 * self.body):
-            if max(c.w, c.h) < 25:
+        # (photos side by side, a word space apart (3.65 pt), are two pictures: each keeps its
+        # file; a label between them still joins them)
+        apart = [any(r is p for p in self.photo_regions) and max(r.w, r.h) >= PICTURE_MIN_PT for r in regions]
+        apart += [False] * (len(rects) - len(regions))
+        for c in cluster_apart(rects, 0.8 * self.body, apart, PHOTO_TOUCH):
+            if max(c.w, c.h) < PICTURE_MIN_PT:
                 continue
             if c.w * c.h > 0.8 * self.W * self.H:
                 self.diagram_refusals.append(DiagramRefusal(box=c, reason="too_large", detail=f"{c.w:.0f}x{c.h:.0f} pt"))
