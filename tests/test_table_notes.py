@@ -1,15 +1,18 @@
 """A table's notes and heads, on the geometry of the v0.15.1 review's pdflatex reproducers (beamer
-11 pt, lmodern T1 under \\footnotesize, 362.83 x 272.13 pt; hunt talks2-4):
+11 pt, lmodern T1 under \\footnotesize, 362.83 x 272.13 pt; hunt talks2-4, talks2-7):
 
 - a threeparttable note's sentence space, 0.92 em after 'parentheses.' on a line justified to the
   table's width, was a gutter by the column gaps of the table's rows a \\bottomrule above it, and
   '∗p<0.1,' a label baked into the table's figure (`LinesMixin.sentence_space`);
 - such a note's first line ends at the table's rules, and measured at the page's margin its next
   word would have fitted: its second line was a paragraph of its own
-  (`ParagraphsMixin.ends_under_figure`).
+  (`ParagraphsMixin.ends_under_figure`);
+- a siunitx S column's head {$f$ / \\si{\\hertz}} leaves 0.55 em after its italic f, and every
+  data cell's digits run across that gap: the head was two columns, each data cell a merge of both
+  (`TableRows.covered_gaps_joined`);
 
-And what must hold still: two columns' gutter after a line ending on a full stop, abutting
-columns after one."""
+and what must hold still: two columns' gutter after a line ending on a full stop, a \\multicolumn
+head over its columns' cells, columns set closer than a word space."""
 
 from beamer2slides import ir
 from beamer2slides.classify import PageClassifier, classify_page
@@ -199,6 +202,121 @@ def test_a_line_ending_short_of_the_table_above_is_measured_at_the_page() -> Non
     found = [text_of(p) for e in slide(rows, NOTED_RULES, 10.91)["elements"] if e["kind"] == "text"
              for p in e["paragraphs"]]
     assert not any("firm" in t and "Firms" in t for t in found), found
+
+
+def cells(s: ir.Slide) -> list[list[str]]:
+    (table,) = [e for e in s["elements"] if e["kind"] == "table"]
+    return [["".join(r["text"] for r in cell) for cell in row] for row in table["cells"]]
+
+
+# mix.tex frame 4: c S[table-format=1.3e1] S[table-format=3.1(2)] c under booktabs rules
+S_COLUMNS: list[Word] = [
+    ('Mode', 82.68, 108.46, 76.39, 87.30, 84.91, 10.91, 'CMSS10'),
+    ('f', 131.89, 135.21, 76.39, 87.30, 84.91, 10.91, 'CMSSI10'),
+    ('/', 141.22, 146.68, 76.39, 87.30, 84.91, 10.91, 'CMSS10'),
+    ('Hz', 150.31, 162.77, 76.39, 87.30, 84.91, 10.91, 'CMSS10'),
+    ('Q', 203.89, 211.92, 76.39, 87.30, 84.91, 10.91, 'CMSSI10'),
+    ('Material', 242.40, 280.11, 76.39, 87.30, 84.91, 10.91, 'CMSS10'),
+] + [w for k, (base, digits, q) in enumerate(((104.10, ("1", "254"), ("412", "0(51)")),
+                                              (117.65, ("3", "871"), ("388", "5(47)")),
+                                              (131.20, ("7", "902"), ("301", "2(39)"))))
+     for w in [
+         (str(k + 1), 92.85, 98.30, base - 8.53, base + 2.38, base, 10.91, 'CMSS10'),
+         (digits[0], 120.42, 125.88, base - 8.53, base + 2.38, base, 10.91, 'CMSS10'),
+         ('.', 125.88, 128.90, base - 8.53, base + 2.38, base, 10.91, 'CMMI10'),
+         (digits[1], 128.91, 145.27, base - 8.53, base + 2.38, base, 10.91, 'CMSS10'),
+         (' ×', 145.27, 156.17, base - 8.67, base + 2.24, base, 10.91, 'CMSY10'),
+         (' 10', 156.17, 169.51, base - 8.53, base + 2.38, base, 10.91, 'CMSS10'),
+         ('3', 169.51, 173.75, base - 10.19, base - 2.22, base - 3.96, 7.97, 'CMSS8'),
+         (q[0], 186.20, 202.56, base - 8.53, base + 2.38, base, 10.91, 'CMSS10'),
+         ('.', 202.56, 205.59, base - 8.53, base + 2.38, base, 10.91, 'CMMI10'),
+         (q[1], 205.59, 230.42, base - 8.53, base + 2.38, base, 10.91, 'CMSS10'),
+         ('Si', 256.92, 265.57, base - 8.53, base + 2.38, base, 10.91, 'CMSS10')]]
+S_RULES = [rule(0, 76.7, 286.13, 71.84, 0.87), rule(1, 76.7, 286.13, 91.19, 0.55), rule(2, 76.7, 286.13, 137.64, 0.87)]
+
+
+def test_an_s_column_head_over_digits_is_one_cell() -> None:
+    """'f' 0.55 em before '/ Hz': every data cell's '254' runs across the gap, no column's."""
+    found = cells(slide(S_COLUMNS, S_RULES, 10.91))
+    assert found[0] == ["Mode", "f / Hz", "Q", "Material"], found
+    assert all(len(row) == 4 for row in found), found
+
+
+# mix.tex frame 3: lcccc, \multicolumn{2}{c}{OLS} and {IV} over \cmidrule(lr){2-3}\cmidrule(lr){4-5},
+# \multicolumn{5}{l}{\textit{Panel A: Employment}} rows whose words run across the first column's gap
+PANELS: list[Word] = [
+    ('OLS', 155.44, 172.39, 74.02, 82.99, 81.03, 8.97, 'CMSS9'),
+    ('IV', 251.02, 259.75, 74.02, 82.99, 81.03, 8.97, 'CMSS9'),
+    ('(1)', 135.58, 147.33, 90.40, 99.36, 97.40, 8.97, 'CMSS9'),
+    ('(2)', 180.45, 192.21, 90.40, 99.36, 97.40, 8.97, 'CMSS9'),
+    ('(3)', 227.01, 238.76, 90.40, 99.36, 97.40, 8.97, 'CMSS9'),
+    ('(4)', 273.57, 285.33, 90.40, 99.36, 97.40, 8.97, 'CMSS9'),
+    ('Panel', 66.85, 87.93, 106.99, 115.96, 114.00, 8.97, 'CMSSI9'),
+    ('A:', 91.01, 99.72, 106.99, 115.96, 114.00, 8.97, 'CMSSI9'),
+    ('Employment', 102.79, 150.65, 106.99, 115.96, 114.00, 8.97, 'CMSSI9'),
+    ('Bite', 66.85, 82.61, 117.95, 126.92, 124.96, 8.97, 'CMSS9'),
+    ('×', 85.69, 92.86, 117.83, 126.80, 124.96, 8.97, 'CMSY9'),
+    ('Post', 95.93, 113.02, 117.95, 126.92, 124.96, 8.97, 'CMSS9'),
+    ('−', 127.39, 134.55, 117.83, 126.80, 124.96, 8.97, 'CMSY9'),
+    ('0', 134.55, 139.15, 117.95, 126.92, 124.96, 8.97, 'CMSS9'),
+    ('.', 139.16, 141.72, 117.95, 126.92, 124.96, 8.97, 'CMMI9'),
+    ('012', 141.72, 155.52, 117.95, 126.92, 124.96, 8.97, 'CMSS9'),
+    ('−', 172.29, 179.45, 117.83, 126.80, 124.96, 8.97, 'CMSY9'),
+    ('0', 179.45, 184.05, 117.95, 126.92, 124.96, 8.97, 'CMSS9'),
+    ('.', 184.06, 186.62, 117.95, 126.92, 124.96, 8.97, 'CMMI9'),
+    ('009', 186.62, 200.42, 117.95, 126.92, 124.96, 8.97, 'CMSS9'),
+    ('−', 214.79, 221.96, 117.83, 126.80, 124.96, 8.97, 'CMSY9'),
+    ('0', 221.96, 226.56, 117.95, 126.92, 124.96, 8.97, 'CMSS9'),
+    ('.', 226.57, 229.12, 117.95, 126.92, 124.96, 8.97, 'CMMI9'),
+    ('031', 229.13, 242.93, 117.95, 126.92, 124.96, 8.97, 'CMSS9'),
+    ('∗∗', 242.95, 250.58, 116.40, 122.38, 121.15, 5.98, 'CMSY6'),
+    ('−', 263.28, 270.44, 117.83, 126.80, 124.96, 8.97, 'CMSY9'),
+    ('0', 270.45, 275.05, 117.95, 126.92, 124.96, 8.97, 'CMSS9'),
+    ('.', 275.05, 277.61, 117.95, 126.92, 124.96, 8.97, 'CMMI9'),
+    ('027', 277.61, 291.41, 117.95, 126.92, 124.96, 8.97, 'CMSS9'),
+    ('∗', 291.44, 295.25, 116.40, 122.38, 121.15, 5.98, 'CMSY6'),
+    ('(0.008)', 127.39, 155.50, 128.91, 137.88, 135.92, 8.97, 'CMSS9'),
+    ('(0.008)', 172.24, 200.35, 128.91, 137.88, 135.92, 8.97, 'CMSS9'),
+    ('(0.014)', 218.76, 246.87, 128.91, 137.88, 135.92, 8.97, 'CMSS9'),
+    ('(0.015)', 265.29, 293.40, 128.91, 137.88, 135.92, 8.97, 'CMSS9'),
+    ('Panel', 66.84, 87.93, 139.87, 148.83, 146.88, 8.97, 'CMSSI9'),
+    ('B:', 91.01, 99.72, 139.87, 148.83, 146.88, 8.97, 'CMSSI9'),
+    ('Wages', 102.79, 127.89, 139.87, 148.83, 146.88, 8.97, 'CMSSI9'),
+    ('Bite', 66.84, 82.61, 150.83, 159.79, 157.84, 8.97, 'CMSS9'),
+    ('×', 85.69, 92.86, 150.71, 159.68, 157.84, 8.97, 'CMSY9'),
+    ('Post', 95.93, 113.02, 150.83, 159.79, 157.84, 8.97, 'CMSS9'),
+    ('0', 124.98, 129.58, 150.83, 159.79, 157.84, 8.97, 'CMSS9'),
+    ('.', 129.60, 132.16, 150.83, 159.79, 157.84, 8.97, 'CMMI9'),
+    ('061', 132.16, 145.96, 150.83, 159.79, 157.84, 8.97, 'CMSS9'),
+    ('∗∗∗', 145.98, 157.42, 149.28, 155.25, 154.03, 5.98, 'CMSY6'),
+    ('0', 169.89, 174.49, 150.83, 159.79, 157.84, 8.97, 'CMSS9'),
+    ('.', 174.50, 177.06, 150.83, 159.79, 157.84, 8.97, 'CMMI9'),
+    ('058', 177.06, 190.86, 150.83, 159.79, 157.84, 8.97, 'CMSS9'),
+    ('∗∗∗', 190.88, 202.33, 149.28, 155.25, 154.03, 5.98, 'CMSY6'),
+    ('0', 216.47, 221.07, 150.83, 159.79, 157.84, 8.97, 'CMSS9'),
+    ('.', 221.08, 223.63, 150.83, 159.79, 157.84, 8.97, 'CMMI9'),
+    ('094', 223.64, 237.44, 150.83, 159.79, 157.84, 8.97, 'CMSS9'),
+    ('∗∗∗', 237.46, 248.90, 149.28, 155.25, 154.03, 5.98, 'CMSY6'),
+    ('0', 263.04, 267.64, 150.83, 159.79, 157.84, 8.97, 'CMSS9'),
+    ('.', 267.65, 270.21, 150.83, 159.79, 157.84, 8.97, 'CMMI9'),
+    ('090', 270.21, 284.01, 150.83, 159.79, 157.84, 8.97, 'CMSS9'),
+    ('∗∗∗', 284.03, 295.48, 149.28, 155.25, 154.03, 5.98, 'CMSY6'),
+    ('(0.007)', 127.39, 155.50, 161.79, 170.75, 168.79, 8.97, 'CMSS9'),
+    ('(0.007)', 172.24, 200.35, 161.79, 170.75, 168.79, 8.97, 'CMSS9'),
+    ('(0.012)', 218.76, 246.87, 161.79, 170.75, 168.79, 8.97, 'CMSS9'),
+    ('(0.012)', 265.29, 293.40, 161.79, 170.75, 168.79, 8.97, 'CMSS9'),
+]
+PANEL_RULES = [rule(0, 60.87, 301.97, 69.77, 0.87), rule(1, 124.47, 203.36, 86.42, 0.33),
+               rule(2, 214.27, 296.51, 86.42, 0.33), rule(3, 60.87, 301.97, 102.9, 0.55),
+               rule(4, 60.87, 301.97, 174.29, 0.87)]
+
+
+def test_multicolumn_heads_and_panel_rows_keep_the_columns_under_them() -> None:
+    """'OLS' runs across the gap between '(1)' and '(2)', 'Employment' across the one after
+    'Bite × Post': the rows of cells under them have their own gap there, and each stays."""
+    found = cells(slide(PANELS, PANEL_RULES, 10.91))
+    assert found[1] == ["", "(1)", "(2)", "(3)", "(4)"], found
+    assert found[3][:2] == ["Bite × Post", "−0.012"], found
 
 
 # variations h_columns h1: [T,onlytextwidth] columns, 'run.' ending its line 0.18 em before the

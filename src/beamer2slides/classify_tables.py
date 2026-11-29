@@ -653,6 +653,11 @@ MONO_SPACE_EM = 0.65
 MONO_GRID_COLUMNS = 0.02
 
 
+# A hole in a cell's ink no wider than this (per em) is a kern, an italic correction or a font
+# change inside one word, no gap between words (`TableRows.covered_gaps_joined`)
+CELL_KERN_EM = 0.1
+
+
 def word_space(a: Span, b: Span, size: float) -> float:
     """The widest gap between a and b that is a word space in a table of `size`: half an em,
     one column (`MONO_SPACE_EM`) when both are monospaced in one font and size and b starts a
@@ -1127,14 +1132,55 @@ class TableRows:
                 chunks.append([s])
         return sorted(chunks + cells, key=lambda ch: ch[0].rect.x0) if cells else chunks
 
+    def covered_gaps_joined(self, found: list[list[list[Span]]], i: int) -> list[list[Span]]:
+        """Row i's chunks (of `found`, every row's `chunks_of`), two neighbours joined where the
+        gap between them is no column's: the ink of a chunk of every other row reaching them
+        runs unbroken across it (no hole over CELL_KERN_EM in it there), two such rows or
+        more, and no vertical rule parts them. A siunitx S column's head {$f$ / \\si{\\hertz}}
+        left 0.55 em after its italic f, over a word space, and every data cell's '1.254 × 10³'
+        ran across the gap in its digits: the head was two columns, 'f' and '/ Hz', each data
+        cell a merge of both (hunt talks2-7). Columns closer than a word space (cut below) leave
+        a gap of their own in every row where the head's columns part; a \\multicolumn head over
+        a \\cmidrule has its columns' cells under it in other rows, and each joins nothing."""
+        chunks = found[i]
+        if len(chunks) < 2:
+            return chunks
+
+        def unbroken(ch: list[Span], x0: float, x1: float) -> bool:
+            """The ink of `ch` runs from before x0 to past x1 with no hole wider than a kern there."""
+            if ch[0].rect.x0 > x0 or max(s.rect.x1 for s in ch) < x1:
+                return False
+            reach = ch[0].rect.x1
+            for s in ch[1:]:
+                if s.rect.x0 - reach > CELL_KERN_EM * self.size and s.rect.x0 > x0 and reach < x1:
+                    return False
+                reach = max(reach, s.rect.x1)
+            return True
+
+        out = [chunks[0]]
+        for ch in chunks[1:]:
+            prev = out[-1]
+            x0, x1 = prev[-1].rect.x1, ch[0].rect.x0
+            lo, hi = prev[0].rect.x0, max(s.rect.x1 for s in ch)
+            reaching = [[c for c in other if c[0].rect.x0 < hi and lo < max(s.rect.x1 for s in c)]
+                        for k, other in enumerate(found) if k != i]
+            reaching = [r for r in reaching if r]
+            if len(reaching) >= 2 and not self.ruled(prev[-1], ch[0]) \
+                    and all(len(r) == 1 and unbroken(r[0], x0, x1) for r in reaching):
+                out[-1] = prev + ch
+            else:
+                out.append(ch)
+        return out
+
     def chunks(self) -> tuple[list[Chunk], list[list[float]]]:
         """The rows' chunks as (row index in grid_rows, row span, chunk), and the columns
         [x0, x1] the chunks that span no other fall into."""
         rows, between, vertical = self.rows, self.between, self.vertical
+        found = [self.chunks_of(row, i) for i, row in enumerate(rows)]
         items: list[Chunk] = []
         for i, row in enumerate(rows):
             r = sum(1 for j in range(i) if j not in between)
-            for ch in self.chunks_of(row, i):
+            for ch in self.covered_gaps_joined(found, i):
                 items.append((r - 1, 2, ch) if i in between else (r, 1, ch))
 
         # A chunk overlapping two separate chunks of another row (\multicolumn), or crossing a

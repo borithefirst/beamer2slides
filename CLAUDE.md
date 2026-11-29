@@ -387,7 +387,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   turned text boxes (`rotated_texts`), sloped ones (60°) under icon pictures of their line
   (`column_head`, `classify_turned.sloped_lines`). A plain table's row stands on one baseline
   (`one_baseline`); a lone line under a blank first cell continues the cell only when it runs on
-  (`TableRows.runs_on_below`). A wrapped `p{}` cell is one cell of several
+  (`TableRows.runs_on_below`). Two chunks of a row whose gap every other row's ink runs across
+  unbroken are one cell (`TableRows.covered_gaps_joined`: an S column's {$f$ / \si{\hertz}} head over
+  its digits). A wrapped `p{}` cell is one cell of several
   lines (`row_lines`, `wrapped`), its column wide enough for each PDF line (`emit.wrapped_width`);
   a row of next lines in every column, the first too, continues when one ends on a broken word or
   a full justified line (another line of other words ends there, `full`) and each runs on
