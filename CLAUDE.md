@@ -125,7 +125,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   placed by their right edge, "10." among "9." (`classify_paragraphs.numbers_flush`); a mark
   outlined in another colour is a picture),
   inline math as runs with scripts (down from 0.10 em, up from 0.12 em, beside \tiny words 0.85-0.95
-  of their size raised 0.3 em, `script_of`; raised rings and asterisks
+  of their size raised 0.3 em, `script_of`; a glyph of one style half an em above or below the pen
+  set forward is a span of its own, `extract.SCRIPT_STEP`: mhchem's charge after its subscript; raised rings and asterisks
   become `°`/`*` at line size, primes ′ ″ unscripted too, `unscripted_mark`, a script's own at its
   size, `prime_size`; a glyph right after a script gets U+200A hair spaces for Slides' short
   advance there, `script_space`, `script_tail`, added spaces read as nothing) and Unicode,

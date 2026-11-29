@@ -151,6 +151,12 @@ BACK_GAP = -0.6
 SAME_BASELINE = 0.05
 NEW_BASELINE = 0.8
 DROPPED_LINE = 0.5  # ems down, with the pen moved back: a new line (see `spans`)
+# A glyph of one style half an em above or below the pen with the pen moved forward is a script of
+# another level: mhchem's \ce{SO4^2-} sets its charge after the subscript, 6.06 pt (0.76 em of the
+# 7.97 pt script) above it with the pen 0.06 em on, under NEW_BASELINE, and '42-' was one subscript
+# span with the raised glyphs left in the background. TeX's raised or lowered letters of one size
+# step less (\TeX's E 0.22 em, an accent over a capital 0.25 em, set with the pen moved back).
+SCRIPT_STEP = 0.5
 # In a monospaced face a space is a whole advance (0.525 em in CMTT), and listings' default
 # columns=fixed spreads each token's glyphs over a basewidth grid wider than that advance: the
 # pen moves between two tokens with no space between them ("self" ",", "llama" "-") reach 0.2-0.42
@@ -1272,7 +1278,9 @@ def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
             # back to that letter's start at most (the holam of אֱלֹהִים stands at its lamed's
             # left edge, 0.65 em back from the lamed's end, and began a span of its own there).
             back = gap + prev.advance / size if combining_mark(ch.c) else gap
-            new_line = ch.dir != prev.dir or offset > NEW_BASELINE or gap > NEW_LINE_GAP or back < BACK_GAP or dropped
+            stepped = gap >= 0 and offset > SCRIPT_STEP and not combining_mark(ch.c)
+            new_line = ch.dir != prev.dir or offset > NEW_BASELINE or gap > NEW_LINE_GAP or back < BACK_GAP or dropped \
+                or stepped
             # (on a tight line a word space is read against the tracking: TIGHT_JOIN)
             join = tight[k] + TIGHT_JOIN if k in tight else JOIN_GAP
             kerned = not new_line and gap < -KERNED_BACK and round(ch.size, 3) != round(prev.size, 3)

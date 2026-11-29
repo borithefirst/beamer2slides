@@ -336,3 +336,40 @@ def test_a_kerned_capital_in_words_scaled_across_takes_no_space(tmp_path: Path, 
         if a.c in "AT" and b.c in "th":
             assert abs(a.origin[0] + a.advance - b.origin[0]) < 0.1 * a.size, (a, b)
     assert "Attach" in text and "There" in text, text
+
+
+def moved(chars: list[Char], dx: float, dy: float, first_obj: int) -> list[Char]:
+    """`chars` moved by (dx, dy) pt, their objects numbered on from `first_obj`."""
+    return [dataclasses.replace(ch, origin=(ch.origin[0] + dx, ch.origin[1] + dy), obj=first_obj + i,
+                                box=char_box(ch.origin[0] + dx, ch.origin[1] + dy, 1.0, 0.0, ch.advance, ch.size,
+                                             0.8, -0.2))
+            for i, ch in enumerate(chars)]
+
+
+def test_a_superscript_after_a_subscript_is_a_span_of_its_own() -> None:
+    # packages hunt m1_subsup: mhchem's \ce{SO4^2-} sets '4' on 117.41 and '2-' on 111.35 (6.06 pt,
+    # 0.76 em of the 7.97 pt script, under NEW_BASELINE), the pen 0.06 em on: one span '42-', all
+    # of it a subscript and the raised glyphs left in the background
+    size = 7.97
+    sub = glyphs([("4", 0)], font="CMSS8", size=size)
+    sup = moved(glyphs([("2-", 0)], font="CMSS8", size=size), sub[-1].advance + 0.06 * size, -6.06, 1)
+    assert texts(sub + sup, {}) == ["4", "2-"]  # (before: ["42-"])
+    # \textsuperscript after \textsubscript the other way round: down 0.76 em with the pen on
+    assert texts(sup[:1] + moved(sub, 2 * sup[0].advance, 0.0, 5), {}) == ["2", "4"]
+
+
+def test_glyphs_raised_or_lowered_less_than_a_script_stay_one_span() -> None:
+    # \TeX: the E lowered 0.22 em between T and X of one font, the pen kerned back 0.17 em
+    t, e, x = (glyphs([(c, 0)], font="CMR10", size=SIZE) for c in "TEX")
+    e = moved(e, t[0].advance - 0.17 * SIZE, 0.22 * SIZE, 1)
+    x = moved(x, e[0].origin[0] + e[0].advance - 0.11 * SIZE - x[0].origin[0], 0.0, 2)
+    assert texts(t + e + x, {}) == ["TEX"]
+    # a word a quarter em above the pen with the pen moved on (a Type 3 font's baselines jitter
+    # by far less): still the line's
+    head, tail = glyphs([("ab", 0)], font="CMR10", size=SIZE), glyphs([("cd", 0)], font="CMR10", size=SIZE)
+    assert texts(head + moved(tail, 2 * WIDTH * SIZE, -0.25 * SIZE, 2), {}) == ["abcd"]
+    # an OT1 accent over a capital, 0.25 em up, the pen going back to set the letter under it
+    accent = moved(glyphs([("´", 0)], font="CMR10", size=SIZE), 0.0, -0.25 * SIZE, 0)
+    letter = moved(glyphs([("E", 0)], font="CMR10", size=SIZE), -0.1 * SIZE, 0.0, 1)
+    rest = moved(glyphs([("t", 0)], font="CMR10", size=SIZE), letter[0].origin[0] + letter[0].advance - X0, 0.0, 2)
+    assert texts(accent + letter + rest, {}) == ["´Et"]
