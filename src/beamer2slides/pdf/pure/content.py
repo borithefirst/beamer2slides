@@ -211,9 +211,9 @@ class PObj:
     group: bool                    # a form with a transparency group (/Group /S /Transparency)
     active: bool
     marks: tuple[MarkItem, ...]    # CPDF_ContentMarks: the MarkItems open around the object, outermost first
-    # a render leaves it out on its own account, and a form what it holds: an optional content
-    # group off as the document opens (`optional.Layers.leaves_out`)
-    left_out: bool
+    # what leaves it out of a render on its own account, and a form what it holds: the name of
+    # an optional content group off as the document opens (`optional.Layers.leaves_out`), or None
+    left_out: str | None
 
     @property
     def has_transparency(self) -> bool:
@@ -235,7 +235,7 @@ def new_object(kind: int, matrix: Matrix) -> PObj:
                 points=[], fill_type=FILL_NONE, stroked=False, font=None, font_size=0.0, items=[],
                 kernings=[], text_mode=0, char_space=0.0, word_space=0.0, text_ctm=(1.0, 0.0, 0.0, 1.0),
                 original_rect=(0.0, 0.0, 0.0, 0.0), stream=None, name="", resources=None, children=[],
-                group=False, active=True, marks=(), left_out=False)
+                group=False, active=True, marks=(), left_out=None)
 
 
 @dataclass(frozen=True, kw_only=True, eq=False)

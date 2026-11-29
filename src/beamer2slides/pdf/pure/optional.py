@@ -190,55 +190,88 @@ class Layers:
             return self.group_on(d)
         return self._membership(d)
 
-    def leaves_out(self, obj: PObj) -> bool:
-        """Whether a render leaves this object out on its own account (CheckPageObjectVisible,
-        then a form's or an image's /OC): what it holds goes with a form."""
+    def _groups(self, d: PdfDict) -> list[PdfDict]:
+        """The groups a membership dictionary names: its /VE's leaves, else its /OCGs."""
+        r = self.pdf.resolve
+        out: list[PdfDict] = []
+        todo: list[PdfObject] = [d.get("VE") if "VE" in d else d.get("OCGs")]
+        while todo and len(out) < 64:
+            v = r(todo.pop(0))
+            if isinstance(v, dict):
+                out.append(v)
+            elif isinstance(v, list):
+                todo.extend(v)
+        return out
+
+    def name(self, d: PdfDict) -> str:
+        """What a viewer's layer list calls an optional content dictionary that is off: a group's
+        /Name; for a membership dictionary, the names of its groups that are off (all of them when
+        none is: an /AllOff one is off because they are on), joined by ', '."""
+        if self._string_for(d, "Type", "OCG") == "OCG":
+            return self._string(d.get("Name"))
+        groups = self._groups(d)
+        off = [g for g in groups if not self.group_on(g)] or groups
+        return ", ".join(dict.fromkeys(self._string(g.get("Name")) for g in off))
+
+    def leaves_out(self, obj: PObj) -> str | None:
+        """What leaves this object out on its own account as a render draws the page
+        (CheckPageObjectVisible, then a form's or an image's /OC), by its `name`; None when
+        nothing does. What a form holds goes with it."""
         for item in obj.marks:
-            if item.tag == b"OC" and item.holder is not None and not self.on(item.param()):
-                return True
+            if item.tag == b"OC" and item.holder is not None:
+                d = item.param()
+                if d is not None and not self.on(d):
+                    return self.name(d)
         if obj.type in (OBJ_FORM, OBJ_IMAGE) and obj.stream is not None:
             own = obj.stream if isinstance(obj.stream, dict) else obj.stream.dict
             oc = self._dict(own.get("OC"))
-            return oc is not None and not self.on(oc)
-        return False
+            if oc is not None and not self.on(oc):
+                return self.name(oc)
+        return None
 
-
-def names_layers(pdf: PdfFile, resources: PdfObject) -> bool:
-    """Whether a page whose resources these are can hold optional content: a /Properties entry
-    (which an /OC sequence names) in them or in a form's they hold, or an image or form with an
-    /OC of its own. Read without the content, as `painted.names_patterns`."""
-    r = pdf.resolve
-    seen: set[int] = set()
-    todo: list[PdfObject] = [resources]
-    while todo:
-        res = r(todo.pop())
-        if not isinstance(res, dict) or id(res) in seen:
-            continue
-        seen.add(id(res))
-        properties = r(res.get("Properties"))
-        if isinstance(properties, dict) and properties:
-            return True
-        xobjects = r(res.get("XObject"))
-        if not isinstance(xobjects, dict):
-            continue
-        for value in xobjects.values():
-            stream = r(value)
-            if isinstance(stream, Stream):
-                if "OC" in stream.dict:
+    def names_off(self, resources: PdfObject) -> bool:
+        """Whether a page whose resources these are names optional content that is off: a
+        /Properties entry (what an /OC sequence names) or an image's or form's /OC, in them or in
+        a form's they hold. Read without the content, as `painted.names_patterns`: nothing else
+        can leave an object out. ocgx2's footline layer on every page, or an Illustrator figure's
+        layers, all on, name none: such a page was parsed a second time for nothing (a page of
+        6000 pgfplots marks under a footline layer, objects() 0.04 -> 0.60 s)."""
+        r = self.pdf.resolve
+        seen: set[int] = set()
+        todo: list[PdfObject] = [resources]
+        while todo:
+            res = r(todo.pop())
+            if not isinstance(res, dict) or id(res) in seen:
+                continue
+            seen.add(id(res))
+            properties = r(res.get("Properties"))
+            if isinstance(properties, dict) and any(not self.on(self._dict(v)) for v in properties.values()):
+                return True
+            xobjects = r(res.get("XObject"))
+            if not isinstance(xobjects, dict):
+                continue
+            for value in xobjects.values():
+                stream = r(value)
+                if not isinstance(stream, Stream):
+                    continue
+                oc = self._dict(stream.dict.get("OC"))
+                if oc is not None and not self.on(oc):
                     return True
                 if r(stream.dict.get("Subtype")) == "Form":
                     todo.append(stream.dict.get("Resources"))
-    return False
+        return False
 
 
-def shown(objects: list[PObj]) -> list[bool]:
-    """Whether each of a page's objects (`content.Parser`'s, in order: a form before what it
-    holds) shows as the document opens: neither it nor a form it is drawn in left out
-    (`PObj.left_out`, which the parser sets from `Layers.leaves_out`)."""
-    out: dict[int, bool] = {}
-    flags: list[bool] = []
+def layers_off(objects: list[PObj]) -> list[str | None]:
+    """For each of a page's objects (`content.Parser`'s, in order: a form before what it holds),
+    None when it shows as the document opens, else the name of the layer that leaves it out:
+    its own (`PObj.left_out`, which the parser sets from `Layers.leaves_out`), else that of the
+    form it is drawn in."""
+    out: dict[int, str | None] = {}
+    names: list[str | None] = []
     for o in objects:
-        on = not o.left_out and (o.parent is None or out.get(id(o.parent), True))
-        out[id(o)] = on
-        flags.append(on)
-    return flags
+        name = o.left_out if o.left_out is not None else \
+            out.get(id(o.parent)) if o.parent is not None else None
+        out[id(o)] = name
+        names.append(name)
+    return names

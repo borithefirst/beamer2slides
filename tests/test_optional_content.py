@@ -8,13 +8,18 @@ hidden one. The states each case expects are PDFium's renders, measured."""
 
 import zlib
 from collections.abc import Mapping
+from pathlib import Path
 
 import pytest
 
 from beamer2slides import pdf
-from beamer2slides.extract import Visibility, extract_page
+from beamer2slides.agent import AgentContext
+from beamer2slides.agent.deck_tools import deck_inspect
+from beamer2slides.extract import Visibility, extract_page, layers_warning, page_warnings
 from beamer2slides.pdf.pure import foxit
 from beamer2slides.pdf.pure.backend import Document as PureDocument
+from beamer2slides.pdf.pure.backend import Page as PurePage
+from beamer2slides.pdf.pure.content import PObj
 
 BACKENDS = ["pdfium", "sandbox", "pure"]
 TEXT_BACKENDS = ["pdfium", "sandbox", pytest.param("pure", marks=pytest.mark.skipif(
@@ -155,6 +160,10 @@ def test_an_off_layer_buries_nothing_and_is_no_text(backend: str) -> None:
             doc.close()
     assert [d["fill"] or d["stroke"] for d in raw["drawings"]] == ["#6666ff", "#ff0000"]
     assert not raw["spans"] and raw.get("hidden_text") == ["Answer"]
+    assert raw.get("layers_off") == ["Answer"]
+    assert page_warnings(raw) == [
+        "warning: page 1: what the PDF's layer 'Answer' draws is left out, as the PDF opens with it off "
+        "(a viewer can turn it on: an answer shown on a click, an animation's other frames)"]
 
 
 @pytest.mark.parametrize("backend", TEXT_BACKENDS)
@@ -171,6 +180,7 @@ def test_a_layer_that_is_on_still_buries_what_it_covers(backend: str) -> None:
             doc.close()
     assert [d["fill"] for d in raw["drawings"]] == ["#ffffff"]
     assert [s["text"] for s in raw["spans"]] == ["Answer"]
+    assert "layers_off" not in raw and not page_warnings(raw)
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
@@ -189,19 +199,66 @@ def test_an_animation_of_layers_is_its_first_frame(backend: str) -> None:
         try:
             page = doc[0]
             assert [po.shown for po in page.objects()] == [True] * 3 + [False] * 6
+            assert [po.layer for po in page.objects()] == [""] * 3 + ["0.1"] * 3 + ["0.2"] * 3
             raw = extract_page(page, "1")
             pixels = page.render(1.0, None, False)
         finally:
             doc.close()
     assert [(d["fill"], d["bbox"][0]) for d in raw["drawings"]] == [("#ffffff", 0.0), ("#ff0000", 10.0)]
     assert pixels[300 - 30, 20, 1] < 128 and pixels[300 - 30, 70, 1] > 128   # frame 0's ball, not frame 1's
+    assert raw.get("layers_off") == ["0.1", "0.2"]
+    assert "2 layers ('0.1', '0.2') draw is left out" in page_warnings(raw)[0]
 
 
-def test_only_a_page_whose_resources_can_hold_layers_is_parsed_again() -> None:
-    """pdfium_backend asks the pure parser only of a page whose resources hold a /Properties entry
-    or an XObject with an /OC (`names_layers`, read without the content)."""
+def test_a_warning_names_a_few_of_many_layers() -> None:
+    warning = layers_warning(2, [f"0.{k}" for k in range(1, 100)])
+    assert warning.startswith("warning: page 3: what the PDF's 99 layers ('0.1', '0.2', '0.3', '0.4', '0.5', "
+                              "'0.6', 93 more) draw is left out")
+
+
+def test_the_agent_tools_warn_of_a_layer_left_out(tmp_path: Path) -> None:
+    (tmp_path / "talk.pdf").write_bytes(answer_page(b"<< /OCGs [5 0 R] /D << /OFF [5 0 R] >> >>"))
+    result = deck_inspect(AgentContext.offline(tmp_path), pdf="talk.pdf", checks=False, debug_images=False)
+    assert result.ok
+    assert [d.message for d in result.diagnostics if d.where == "pdf"] == [
+        "page 1: what the PDF's layer 'Answer' draws is left out, as the PDF opens with it off "
+        "(a viewer can turn it on: an answer shown on a click, an animation's other frames)"]
+
+
+ON_LAYERS = ("not in /OFF", "BaseState OFF, in /ON", "not in /OCGs", "/ViewState ON beats /OFF", "OCMD AnyOn",
+             "OCMD AnyOff", "VE Not", "a dictionary in the stream")
+
+
+def test_only_a_page_naming_a_layer_that_is_off_is_parsed_again() -> None:
+    """pdfium_backend asks the pure parser only of a page whose resources name an optional
+    content dictionary that is off (`names_layers_off`, read without the content): ocgx2's
+    footline layer, on, on every page made objects() of a 6000-mark pgfplots page 0.04 -> 0.60 s."""
     plain = document(SQUARE, {}, None, [], {}, (50, 50))
-    assert not PureDocument(plain)[0].names_layers()
-    for name in ("in /OFF", "a form's /OC", "an off layer in a form", "an image's /OC"):
-        content, properties, layers, objects, xobjects, _ = CASES[name]
-        assert PureDocument(document(content, properties, layers, objects, xobjects, (50, 50)))[0].names_layers()
+    assert not PureDocument(plain)[0].names_layers_off()
+    for name, (content, properties, layers, objects, xobjects, drawn) in CASES.items():
+        page = PureDocument(document(content, properties, layers, objects, xobjects, (50, 50)))[0]
+        assert page.names_layers_off() or drawn, name   # (an off group under another tag counts too)
+    for name in ON_LAYERS:
+        content, properties, layers, objects, xobjects, drawn = CASES[name]
+        assert drawn and not PureDocument(document(content, properties, layers, objects, xobjects,
+                                                   (50, 50)))[0].names_layers_off(), name
+
+
+@pytest.mark.parametrize("name", ON_LAYERS)
+def test_a_page_of_layers_all_on_is_read_once(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    parsed: list[int] = []
+    parse = PurePage._parse
+
+    def counted(self: PurePage) -> list[PObj]:
+        parsed.append(self.index)
+        return parse(self)
+
+    monkeypatch.setattr(PurePage, "_parse", counted)
+    content, properties, layers, objects, xobjects, _ = CASES[name]
+    with pdf.use_backend("pdfium"):
+        doc = pdf.Document(document(content, properties, layers, objects, xobjects, (50, 50)))
+        try:
+            assert all(po.shown for po in doc[0].objects())
+        finally:
+            doc.close()
+    assert parsed == []

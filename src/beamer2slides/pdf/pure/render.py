@@ -772,7 +772,7 @@ class Status:
                 return
 
     def render_single(self, obj: PObj, matrix: Matrix) -> None:
-        if obj.left_out:  # (CheckPageObjectVisible, ProcessForm's and the image renderer's /OC)
+        if obj.left_out is not None:  # (CheckPageObjectVisible, ProcessForm's and the image renderer's /OC)
             return
         self.process_clip(obj.clip_paths, matrix, obj.clip_texts)
         if obj.smask is not None or obj.blend != "Normal" or obj.type == OBJ_FORM:
@@ -895,7 +895,7 @@ def unported(objects: Iterable[PObj], ctx: Context | None) -> str | None:
     (render_transparency.Context) lets soft masks be looked into; without it they are refused."""
     for o in objects:
         p: PObj | None = o
-        while p is not None and p.active and not p.left_out:
+        while p is not None and p.active and p.left_out is None:
             p = p.parent
         if p is not None:
             continue

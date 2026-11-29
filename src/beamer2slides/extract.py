@@ -1316,6 +1316,34 @@ def widget_warning(index: int, widget: RawWidget) -> str:
     return f"warning: page {index + 1}: a form field is converted as its printed appearance only, a picture"
 
 
+LAYERS_NAMED = 6  # layers a warning names; an animation's 100 frames are 100 layers
+
+
+def layers_warning(index: int, layers: Sequence[str]) -> str:
+    """What the PDF's layers off as it opens leave out of a page (raw `layers_off`), for the run
+    to say: ocgx2's answer revealed by a click, animate's `method=ocg` frames but the first, a
+    `printocg=always` solution are not on the slide, as the PDF shows the page; nothing said so."""
+    named = [f"'{name}'" if name else "an unnamed one" for name in layers[:LAYERS_NAMED]]
+    if len(layers) > LAYERS_NAMED:
+        named.append(f"{len(layers) - LAYERS_NAMED} more")
+    if len(layers) == 1:
+        which, it = f"layer {named[0]} draws", "it"
+    else:
+        which, it = f"{len(layers)} layers ({', '.join(named)}) draw", "them"
+    return (f"warning: page {index + 1}: what the PDF's {which} is left out, as the PDF opens with {it} "
+            f"off (a viewer can turn {it} on: an answer shown on a click, an animation's other frames)")
+
+
+def page_warnings(page: RawPage) -> list[str]:
+    """What a run says of a page it read: its printed form fields (`widget_warning`) and its
+    layers left out (`layers_warning`)."""
+    out = [widget_warning(page["index"], widget) for widget in page.get("widgets", [])]
+    layers = page.get("layers_off", [])
+    if layers:
+        out.append(layers_warning(page["index"], layers))
+    return out
+
+
 def _marks_json(marks: Marks) -> list[RawMark]:
     return [(tag, dict(params)) for tag, params in marks]
 
@@ -2363,6 +2391,9 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
     widgets = printed_widgets(page)
     if widgets:
         out["widgets"] = widgets
+    layers = list(dict.fromkeys(po.layer for po in page.objects() if not po.shown))
+    if layers:
+        out["layers_off"] = layers
     return out
 
 
@@ -2924,8 +2955,8 @@ def extract_read(reading: Reading, labels: list[str] | None) -> RawDoc:
                            reading.page_chars(page))
              for page in doc]
     for page in pages:
-        for widget in page.get("widgets", []):
-            print(widget_warning(page["index"], widget))
+        for warning in page_warnings(page):
+            print(warning)
     for page in pages:
         page["frame_label"] = frames.get(page["index"])
     return {

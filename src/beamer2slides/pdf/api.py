@@ -132,6 +132,9 @@ class PageObject:
     # `pure.optional`). An off layer's glyphs and paths are listed like any others: ocgx2's hidden
     # answer box read as an opaque cover burying the diagram under it, its word as text.
     shown: bool
+    # The name of the layer that leaves it out, when not `shown`: the group's /Name (a membership
+    # dictionary's: its groups that are off, joined by ', '), "" when shown - extract's warning.
+    layer: str
 
 
 @dataclass(kw_only=True)

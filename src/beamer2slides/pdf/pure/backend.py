@@ -30,7 +30,7 @@ from ..api import AXIS, PageSpace, actual_text, fill_drawing, drawn_width, image
 from ..api import MASK_FILL_SAMPLES, encoded_texts, mask_fill, paints_its_box, unread_text, width_on_ink, with_origin
 from .content import FontCache, Parser, PObj
 from .fonts import Font
-from .optional import names_layers, shown
+from .optional import Layers, layers_off
 from .painted import Painted, grouped_alpha, names_patterns, painted
 from .render import render_page
 from . import navigation
@@ -184,10 +184,10 @@ class Page:
             self._painted = painted(self._parse())
         return self._painted
 
-    def names_layers(self) -> bool:
-        """Whether the page's resources can hold optional content (`optional.names_layers`),
-        without parsing its content."""
-        return names_layers(self.doc.pdf, self.dict.get("Resources"))
+    def names_layers_off(self) -> bool:
+        """Whether the page's resources name optional content that is off as the document opens
+        (`optional.Layers.names_off`), without parsing its content."""
+        return self.doc.layers.names_off(self.dict.get("Resources"))
 
     def names_patterns(self) -> bool:
         """Whether the page's resources can paint a pattern (`painted.names_patterns`), without
@@ -199,12 +199,12 @@ class Page:
             pobjs = self._parse()
             ids = {id(o): k for k, o in enumerate(pobjs)}
             out: list[PageObject] = []
-            for k, (o, on) in enumerate(zip(pobjs, shown(pobjs))):
+            for k, (o, layer) in enumerate(zip(pobjs, layers_off(pobjs))):
                 parent = ids[id(o.parent)] if o.parent is not None else None
                 container = out[parent].matrix if parent is not None else self.to_page
                 out.append(PageObject(id=k, type=o.type, matrix=mul(o.matrix, container), parent=parent,
                                       children=[], clip=None, marks=tuple(item.info() for item in o.marks),
-                                      shown=on))
+                                      shown=layer is None, layer=layer or ""))
                 if parent is not None:
                     out[parent].children.append(k)
             self._ids = ids
@@ -748,6 +748,7 @@ class Document:
         self._pages: dict[int, Page] = {}
         from .fonts import doc_fonts
         self._font_cache: FontCache = doc_fonts(self.pdf)
+        self.layers = Layers(self.pdf)   # which optional content is off (`Page.names_layers_off`)
         self._open = True
 
     def __len__(self) -> int:

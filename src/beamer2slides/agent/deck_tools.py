@@ -108,11 +108,14 @@ def _classify_into(j: Job, source: Path, out: Path, overlays: str,
     `fidelity` can go on using.
     """
     from ..classify import classify
-    from ..extract import select_overlays
+    from ..extract import page_warnings, select_overlays
     from ..ir import deck_json
     from ..notes import read_with_notes
 
     prepared, raw = read_with_notes(source, out)
+    for page in raw["pages"]:   # (what the CLI prints: a layer left out, an animation's poster frame)
+        for warning in page_warnings(page):
+            j.warn(warning.removeprefix("warning: "), where="pdf")
     pdf = prepared.pdf
     if pdf != out / "slides.pdf" and (out / "slides.pdf").exists():
         (out / "slides.pdf").unlink()  # stale from an earlier run of a PDF that had notes

@@ -194,7 +194,8 @@ def _page_object(field: Callable[[str], Wire]) -> PageObject:
                                                                                     "PageObject.children")],
                       clip=None if clip is None else as_box(clip, "PageObject.clip"),
                       marks=tuple(_mark(m) for m in as_tuple(field("marks"), "PageObject.marks")),
-                      shown=as_bool(field("shown"), "PageObject.shown"))
+                      shown=as_bool(field("shown"), "PageObject.shown"),
+                      layer=as_str(field("layer"), "PageObject.layer"))
 
 
 def _mark(value: Wire) -> Mark:

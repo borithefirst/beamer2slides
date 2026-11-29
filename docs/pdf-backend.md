@@ -121,9 +121,14 @@ renders case by case (`tests/test_optional_content.py`): a group's own /Usage /V
 first, then the first /Configs entry whose /Intent is View or All, else /D (/BaseState, /ON, /OFF,
 an /AS application for the View event), a group missing from /OCGs on; membership dictionaries by
 /VE, else /OCGs under /P. PDFium's API names no group's state, so `pdfium_backend` asks the pure
-parser, as for patterns: only for a page whose resources (or a form's in them) hold a /Properties
-entry or an XObject with an /OC (`names_layers`), and only where its objects are PDFium's one for
-one. `pure` renders without them as PDFium does (`PObj.left_out`).
+parser, as for patterns: only for a page whose resources (or a form's in them) name optional
+content that is off - a /Properties entry or an XObject's /OC, judged by the same rules
+(`names_layers_off`; an ocgx2 footline layer, on, on every page cost a 6000-mark pgfplots page's
+`objects()` 0.04 -> 0.60 s) - and only where its objects are PDFium's one for one. `pure` renders
+without them as PDFium does (`PObj.left_out`). Each such object also names the `layer` that
+leaves it out; extract lists them per page (raw `layers_off`) and the run warns
+(`extract.page_warnings`: the CLI's log, the agent tools' warnings), as it does of a printed
+widget: an answer revealed by a click is not on the slide.
 
 A drawing whose fill or stroke paints a **pattern** (a Pattern colour space: a shading or a tiling
 cell) says so (`fill_pattern`, `stroke_pattern`) and has no colour (`fill`/`color` None): PDFium

@@ -105,8 +105,10 @@ decorations) is a picture, or baked into a per-slide background picture.
   out; mark `Widget`/`b2sFrames` -> raw `widgets` -> diagram refusal `form_field` (a picture) and a
   warning naming the animation. An object of a PDF layer off as the document opens (ocgx2,
   animate `method=ocg`) is `PageObject.shown` False (`pure/optional.py`, CPDF_OCContext's rules,
-  pdfium_backend asking the pure parser where `names_layers`): extract drops it (`Visibility.unshown`:
-  hidden text, no cover, no picture), as a render does.
+  pdfium_backend asking the pure parser only where the resources name a layer that is off,
+  `names_layers_off`): extract drops it (`Visibility.unshown`: hidden text, no cover, no picture), as
+  a render does, and warns naming the layers (raw `layers_off`, `extract.page_warnings`, the agent
+  tools' warnings too).
 - **No public links**: pictures reach Slides inside the imported .pptx, never as shared Drive files.
 - **One page size per deck** (`page_fit.py`): a page of another size (an `\includepdf`'d 4:3 backup,
   a /Rotate page) is fitted whole and centred into the size most pages have. `DeckPlan` moves its

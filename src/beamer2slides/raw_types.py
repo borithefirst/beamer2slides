@@ -161,6 +161,9 @@ class RawPage(_RawPageKeys, total=False):
     """A marked page's hidden words, as spans."""
     widgets: list[RawWidget]
     """Its form fields drawn as printed (an animation's poster frame), where it has any."""
+    layers_off: list[str]
+    """The names of the PDF layers (optional content) off as the document opens that leave
+    something of the page out, where any do ('' for one without a name)."""
     frame_label: str | None
     """The frame's \\label (hyperref's anchor), if it has one."""
     notes: str | None
@@ -386,6 +389,8 @@ def parse_page(v: Json, where: str) -> RawPage:
         page["hidden_spans"] = _list(o["hidden_spans"], f"{where}.hidden_spans", parse_span)
     if "widgets" in o:
         page["widgets"] = _list(o["widgets"], f"{where}.widgets", parse_widget)
+    if "layers_off" in o:
+        page["layers_off"] = _list(o["layers_off"], f"{where}.layers_off", as_str)
     if "frame_label" in o:
         page["frame_label"] = as_optional_str(o["frame_label"], f"{where}.frame_label")
     if "notes" in o:
