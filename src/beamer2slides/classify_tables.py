@@ -634,10 +634,15 @@ STRETCHED_GAP_EM = 2.0  # a justified line's widest word space in a walled cell 
 ROW_RULE_DEPTH_EM = 0.3
 ROW_RULE_HEIGHT_EM = 0.6
 # A cell broken into lines by hand (`TableCells.join_broken`): its lines may stand closer than
-# this share of the table's other unruled rows (\thead's \footnotesize lines 10.96 pt apart,
-# 0.81 of the body's 13.55; a tabular's rows are its strut apart at least), it has at most
-# HAND_BROKEN_LINES of them, and they are written with Slides' soft line break between them.
+# any tabular's rows can, under HAND_BREAK_PITCH_EM of the body's size and HAND_BREAK_PITCH of
+# the table's other unruled rows (\thead's \footnotesize lines 10.96 pt apart, 1.0 em of the
+# 10.91 pt body and 0.81 of its 13.55 pt rows; a row is its strut tall at least, \baselineskip
+# at \arraystretch 1: 1.2-1.25 em). Closer than this table's other rows alone is no evidence:
+# rows set apart by \\[6pt] all but one pair, or \arraystretch 1.4 with one \\[-4pt] (13.55
+# and 14.99 pt, 1.24 and 1.37 em), are records of their own (codereview9 jb2). It has at most
+# HAND_BROKEN_LINES lines, written with Slides' soft line break between them.
 HAND_BREAK_PITCH = 0.9
+HAND_BREAK_PITCH_EM = 1.1
 # How far a row's wall (a `|` segment, drawn row by row) reaches over its first baseline and under
 # its last, per em: the row's strut, 0.87 em over 'raw' and 0.37 em under 'pixels' at 10.91 pt.
 # A segment starting at a baseline (a longtable's side rules, 7.97 pt pieces at a 7.12 pt pitch)
@@ -645,6 +650,7 @@ HAND_BREAK_PITCH = 0.9
 ROW_WALL_ASCENT_EM = 0.6
 ROW_WALL_DEPTH_EM = 0.2
 HAND_BROKEN_LINES = 6
+WRAPPED_LINE_WORDS = 3  # a broken cell's lines out to a left column's edge with as many words: TeX's wrap
 HAND_BREAK = chr(11)  # (emit_metrics.SOFT_BREAK: a line break inside a paragraph)
 # How far a loose line's word spaces may differ (TableRows.loose_line): TeX stretches every space
 # of a justified line alike (engtalk-8: 9.67-9.68 pt; PDF coordinates come rounded to 0.01 pt).
@@ -1438,8 +1444,9 @@ class TableCells:
           'families' where every other row's segment is 13.55 pt; 155.28-182.38 over 'raw' and
           'pixels', from 0.87 em over raw's baseline to 0.37 em under pixels'). Not shading, which
           a panel behind the table or a \\cellcolor over a \\multirow spreads over two rows too;
-        - or each line stands closer to the next than any other two rows of the table do without
-          a rule between (`HAND_BREAK_PITCH`): a row is at least the table's strut tall, and
+        - or each line stands closer to the next than any tabular row can, at the body's size,
+          and than any other two rows of the table do without a rule between
+          (`HAND_BREAK_PITCH_EM`, `HAND_BREAK_PITCH`): a row is at least its strut tall, and
           \\thead's \\footnotesize lines are 10.96 pt apart where the body's rows are 13.55.
 
         Columns, merges and alignments are found line by line first (`column_info`); a \\multirow
@@ -1450,6 +1457,7 @@ class TableCells:
         as the rows are after the join."""
         n = len(self.rows)
         base = [line_base(row) for row in self.rows]
+        body = statistics.median(s.size for row in self.rows for s in row)
 
         def ruled(r: int) -> bool:  # (a rule between rows r and r + 1)
             return any(base[r] + ROW_RULE_DEPTH_EM * size < u.rect.cy < base[r + 1] - ROW_RULE_HEIGHT_EM * size
@@ -1467,7 +1475,8 @@ class TableCells:
             if any(drawn_once(v.rect, g, h) for v in vertical):
                 return True
             others = [p for r, p in unruled.items() if not g <= r < h]
-            return bool(others) and all(base[r + 1] - base[r] < HAND_BREAK_PITCH * min(others) for r in range(g, h))
+            return bool(others) and all(base[r + 1] - base[r] < min(HAND_BREAK_PITCH * min(others), HAND_BREAK_PITCH_EM * body)
+                                        for r in range(g, h))
 
         blocks: list[tuple[int, int, list[int], list[tuple[int, int]]]] = []
         g = 0
@@ -1497,7 +1506,14 @@ class TableCells:
             for c in broken_cols:
                 lines = [self.cells[r][c] for r in range(g, h + 1)]
                 cells[g][c], cell_lines[g][c] = [s for line in lines for s in line], lines
-                broken.append((at[g], c))
+                # (lines of several words out to a left column's edge are TeX's wrap, a tabularx X
+                # cell `TableRows.find_wrapped` did not join: a wrapped cell, which Slides wraps
+                # again when a person types into it - not a soft break at the PDF's wrap)
+                x1 = col_info[c]["x1"]
+                if not (col_info[c]["align"] == "left" and all(
+                        abs(max(s.rect.x1 for s in line) - x1) <= 0.5 and
+                        len(" ".join(s.text for s in line).split()) >= WRAPPED_LINE_WORDS for line in lines[:-1])):
+                    broken.append((at[g], c))
             for r, c in entries:
                 cells[g][c], cell_lines[g][c] = self.cells[r][c], self.cell_lines[r][c]
                 m = merged.get((r, c))

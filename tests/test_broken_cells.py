@@ -252,3 +252,73 @@ def test_lines_with_words_in_every_column_stay_rows_whatever_wall_runs_over_them
     t = table(words, rules(lines, []))
     assert cells(t)[1:] == [["raw", "label"], ["pixels", "tag"], ["audio\x0bclip", "transcript"]]
     assert middle(t) == [(3, 1)]  # (audio and clip beside one transcript: still one row)
+
+
+# codereview9 jb2.tex: booktabs rows of their own set closer than the table's other rows.
+def records(task_base: list[float], rule_ys: tuple[float, float, float]) -> TableElement:
+    """Task | Owner | Due over Write | Ann | May, Review | Bob | (empty) and more rows, each on
+    its baseline; booktabs rules at rule_ys."""
+    rows = [("Task", "Owner", "Due"), ("Write", "Ann", "May"), ("Review", "Bob", ""), ("Ship", "Carl", "June"),
+            ("Plan", "Dora", "July"), ("Test", "Eve", "Aug")]
+    xs = ((34.32, 6.4), (78.09, 5.4), (119.71, 5.5))  # (x0, pt per character)
+    words: list[Word] = [(text, "CMSS10", BODY, x0, x0 + per * len(text), base - 8.53, base + 2.38, base)
+                         for (row, base) in zip(rows, task_base) for text, (x0, per) in zip(row, xs) if text]
+    top, mid, bottom = rule_ys
+    return table(words, rules([(28.35, y, 147.01, y) for y in (top, mid, bottom)], []))
+
+
+def test_records_closer_than_the_tables_other_rows_stay_rows():
+    # Every row ends in \\[6pt] but Write's: Write and Review 13.55 pt apart (1.24 em, a
+    # \baselineskip), the others 19.53. Review's empty Due was read as a broken cell's neighbour.
+    t = records([90.36, 109.54, 123.09, 142.62, 162.14, 181.67], (77.28, 96.63, 188.11))
+    assert cells(t)[1:3] == [["Write", "Ann", "May"], ["Review", "Bob", ""]] and "middle" not in t
+    # \arraystretch 1.4 with one \\[-4pt]: 14.99 pt (1.37 em) among 18.96 pt rows
+    t = records([97.5, 122.1, 137.09, 156.05, 175.02], (80.63, 105.4, 183.09))
+    assert cells(t)[1:3] == [["Write", "Ann", "May"], ["Review", "Bob", ""]] and "middle" not in t
+
+
+def test_a_multirow_centred_over_a_left_column_keeps_its_centring_in_the_joined_row():
+    # \thead{Deliverable} beside \thead{Due\\month} (\footnotesize lines 1.0 em apart in 10.91 pt
+    # rows 13.55 apart), over a left column: the head row is one row, Deliverable a cell of it
+    # set centred over its column as it was as a \multirow
+    def w(text: str, x0: float, base: float, size: float) -> Word:
+        return (text, "CMSS10", size, x0, x0 + 0.46 * size * len(text), base - 0.78 * size, base + 0.22 * size, base)
+    small = 8.966
+    words = [w("No.", 57.3, 101.7, small), w("Deliverable", 155.1, 101.7, small), w("Due", 300.0, 96.22, small),
+             w("month", 300.0, 107.18, small)]
+    for b, (no, what, due) in zip((128.57, 142.12, 155.67), (("D3.1", "Data harmonisation report", "M6"),
+                                                             ("D3.2", "Open source aggregation library", "M12"),
+                                                             ("D3.3", "Privacy accounting paper", "M18"))):
+        words += [w(no, 55.0, b, BODY), w(what, 100.0, b, BODY), w(due, 300.0, b, BODY)]
+    t = table(words, rules([(50.0, y, 330.0, y) for y in (82.0, 115.67, 162.0)], []))
+    assert cells(t)[0] == ["No.", "Deliverable", "Due\x0bmonth"]
+    assert middle(t) == [(0, 0), (0, 1)] and t["columns"][1].get("centred") == [0]
+    assert t["columns"][1]["align"] == "left"
+
+
+def test_a_tabularx_cell_tex_wrapped_is_a_wrapped_cell_not_a_hand_broken_one():
+    # jb.tex: |l|X| under \hline, its X cell's first line out to the column's edge under the
+    # row's one wall: TeX's wrap, written as a wrapped cell Slides wraps again (no soft break);
+    # \makecell[l]{Line one\\Line two} beside 'Third' stays a hand break.
+    first = "A long explanation that wraps onto a second line in the".split()
+    xs = [73.26, 84.21, 107.03, 162.53, 184.96, 214.86, 239.02, 247.93, 282.2, 301.55, 313.47]
+    ends = [80.52, 103.35, 158.84, 181.27, 211.17, 235.33, 244.26, 278.52, 297.87, 309.78, 327.88]
+    words: list[Word] = [("Key", "CMSS10", BODY, 34.72, 52.17, 95.15, 106.06, 103.67)]
+    words += [(t, "CMSS10", BODY, x0, x1, 95.15, 106.06, 103.67) for t, x0, x1 in zip(first, xs, ends)]
+    words += [(t, "CMSS10", BODY, x0, x1, 108.7, 119.61, 117.22) for t, x0, x1 in
+              [("X", 73.26, 80.52), ("column", 84.16, 116.97), ("of", 120.61, 129.4), ("the", 133.03, 147.44),
+               ("table.", 151.07, 176.34)]]
+    words += [("Other", "CMSS10", BODY, 34.72, 60.88, 122.65, 133.55, 131.17),
+              ("Short.", "CMSS10", BODY, 73.26, 100.77, 122.65, 133.55, 131.17),
+              ("Third", "CMSS10", BODY, 34.72, 59.72, 143.38, 154.29, 151.91),
+              ("Line", "CMSS10", BODY, 73.26, 92.23, 136.59, 147.5, 145.12),
+              ("one", "CMSS10", BODY, 95.86, 111.79, 136.59, 147.5, 145.12),
+              ("Line", "CMSS10", BODY, 73.26, 92.23, 150.14, 161.05, 158.67),
+              ("two", "CMSS10", BODY, 95.86, 112.11, 150.14, 161.05, 158.67)]
+    lines = [(28.35, y, 334.49, y) for y in (93.99, 121.49, 135.44, 162.93)]
+    lines += [(x, y0, x, y1) for y0, y1 in ((94.19, 121.29), (121.69, 135.24), (135.63, 162.73))
+              for x in (28.55, 67.08, 334.29)]
+    t = table(words, rules(lines, []))
+    assert cells(t) == [["Key", "A long explanation that wraps onto a second line in the X column of the table."],
+                        ["Other", "Short."], ["Third", "Line one\x0bLine two"]]
+    assert [(r, c) for r, c, _ in t.get("wrapped", [])] == [(0, 1)] and middle(t) == [(2, 0)]
