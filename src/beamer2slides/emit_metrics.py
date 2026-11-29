@@ -278,7 +278,7 @@ FaceStyle = Literal["regular", "bold", "italic", "bold_italic"]
 FACE_STYLES: tuple[FaceStyle, ...] = ("regular", "bold", "italic", "bold_italic")
 STYLE_KEY: dict[tuple[bool, bool], FaceStyle] = {(False, False): "regular", (True, False): "bold",
                                                  (False, True): "italic", (True, True): "bold_italic"}
-SLANTED = re.compile(r"CMB?X?SL\d|SFSL\d|SFBL\d|LMROMANSLANT")  # slanted roman: upright widths
+SLANTED = re.compile(r"(?:CM|VN)B?X?SL\d|SFSL\d|SFBL\d|LMROMANSLANT")  # slanted roman: upright widths
 
 
 def cm_face(run: JsonMap) -> str | None:

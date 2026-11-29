@@ -59,10 +59,39 @@ from beamer2slides.raw_types import RawSpan
     ("Sf-Kp-Regular", "sans", False, False, False), ("Sf-Kp-Medium-Slant_167", "sans", True, True, False),
     ("Sf-Kp-Regular-Slant_167", "sans", False, True, False), ("Sf-Kp-Sc-Regular", "sans", False, False, True),
     ("Tt-Kp-Regular", "mono", False, False, False), ("Tt-Kp-Medium", "mono", True, False, False),
+    # cbgreek's LGR (hunt european-5, m_gr_style.pdf: every Greek word a regular serif beside sans
+    # Latin ones): sans, its bold, italic, small caps, typewriter; roman, Olga, lcmss, lcmtt
+    ("gsmn1095", "sans", False, False, False), ("gsxn1095", "sans", True, False, False),
+    ("gsmi1095", "sans", False, True, False), ("gsmo1440", "sans", False, True, False),
+    ("gsmc1095", "sans", False, False, True), ("gsmu1095", "sans", False, False, False),
+    ("gttn1095", "mono", False, False, False), ("gtti1000", "mono", False, True, False),
+    ("grmn1000", "serif", False, False, False), ("grxi1200", "serif", True, True, False),
+    ("grbl1000", "serif", True, True, False), ("gmmn1000", "serif", False, False, False),
+    ("goxc1000", "serif", True, False, True), ("glmn1000", "sans", False, False, False),
+    ("glwn1000", "sans", True, False, False), ("gltn1000", "mono", False, False, False),
+    # vntex's T5 (m_vi_style.pdf: the Vietnamese deck plain PT Serif throughout)
+    ("VNSS10", "sans", False, False, False), ("VNSSBX10", "sans", True, False, False),
+    ("VNSSI10", "sans", False, True, False), ("VNCSC10", "serif", False, False, True),
+    ("VNTT10", "mono", False, False, False), ("VNR12", "serif", False, False, False),
+    ("VNBXTI10", "serif", True, True, False),
 ])
 def test_a_font_name_says_its_class_and_style(name: str, family: str, bold: bool, italic: bool, smallcaps: bool) -> None:
     info = font_info(name)
     assert (info.family, info.bold, info.italic, info.smallcaps) == (family, bold, italic, smallcaps)
+
+
+def test_cbgreek_and_vntex_have_computer_modern_optical_sizes() -> None:
+    # (both are Computer Modern: cbgreek names its size in hundredths, vntex in points)
+    assert font_info("gsmn1095").design_size == 10.95 and font_info("VNSS12").design_size == 12.0
+
+
+def test_names_like_cbgreeks_or_vntexs_are_no_such_face() -> None:
+    # a G name off cbgreek's letters or size, a VN name of no CM variant, VNI's and ABC's
+    # Vietnamese fonts: read by the general rules
+    for name in ("GSMN10", "GQMN1095", "VNX10", "VNI-Times", "VnTime", "GothamBold"):
+        info = font_info(name)
+        assert (info.design_size, info.smallcaps) == (None, False), name
+    assert font_info("GothamBold").bold
 
 
 def test_cm_bright_has_no_computer_modern_optical_size() -> None:

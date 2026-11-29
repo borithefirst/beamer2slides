@@ -85,6 +85,18 @@ EC_VARIANTS = {
     "ST": ("mono", False, True, False), "TC": ("mono", False, False, True),
 }
 EC_NAME_RE = re.compile(r"(SF|EC|TC|LA)([A-Z]{2})(\d{4})")
+# vntex's T5 (Vietnamese) Computer Modern: VN<CM variant><size> (VNSS10, VNSSBX10, VNCSC10,
+# VNTT10; t5cmr.fd, t5cmss.fd, t5cmtt.fd), CM's own Latin widths. Read as no CM name, a Vietnamese
+# beamer deck was plain PT Serif throughout, its bold, italic, small caps and code lost.
+CM_NAME_RE = re.compile(r"(?:CM|VN)([A-Z]+)(\d+)")
+# cbgreek's LGR (babel's greek under pdflatex): G<family><series><shape><size*100> (gsmn1095,
+# gsxn1095, gsmi1095, gsmc1095, gttn1095; lgrcmr.fd, lgrcmss.fd, lgrcmtt.fd, lgrcmro.fd,
+# lgrlcmss.fd, lgrlcmtt.fd), Computer Modern's Greek. Unread, every Greek word was a regular
+# serif beside the deck's sans Latin ones. Family: R(oman), O (cmro) and M (cmr's rs/ro shapes)
+# serif, S sans, T typewriter, L lcmss (series M X I W) or lcmtt (T J). Series X, B and W are
+# bold; shapes I(talic), O (slanted), L (li) and E (iv) italic, C small caps; N, U (ui: upright
+# italic) and A (uv) upright.
+CBGREEK_RE = re.compile(r"G([RSTOML])([MXBTIWJ])([NOICULEA])(\d{4})")
 # CM Bright (cmbright, Walter Schmidt's sans Computer Modern): its OT1 Type 1 names HFBR<variant>
 # <size> and its typewriter light HFTL / HFSLTL (hfbright.map), cm-super's T1 ones SFB<variant>
 # <size> (SFBMR10, SFBBX10, sfb*.pfb). They matched neither CM's names nor EC's: a cmbright deck
@@ -460,9 +472,15 @@ def font_info(name: str) -> FontInfo:
     if kp is not None:
         return kp
 
-    m = re.fullmatch(r"CM([A-Z]+)(\d+)", key)
+    m = CM_NAME_RE.fullmatch(key)
     if m and m.group(1) in CM_VARIANTS:
         return variant_face(CM_VARIANTS[m.group(1)], float(m.group(2)))
+    m = CBGREEK_RE.fullmatch(key)
+    if m:
+        face, series, shape, size = m.groups()
+        family = "mono" if face == "T" or face == "L" and series in "TJ" else "sans" if face in "SL" else "serif"
+        return FontInfo(family=family, bold=series in "XBW", italic=shape in "IOLE", smallcaps=shape == "C",
+                        design_size=int(size) / 100)
     m = EC_NAME_RE.fullmatch(key)
     if m and m.group(2) in EC_VARIANTS:
         return variant_face(EC_VARIANTS[m.group(2)], int(m.group(3)) / 100)
