@@ -798,6 +798,31 @@ class Page:
 
 
 @dataclass(frozen=True, kw_only=True)
+class Area:
+    """Where a text box must stay (Slides pt) in the frame its words are laid out in: the page, or
+    for a text turned a quarter (classify.rotated_texts) the page as that frame sees it (`own_area`)."""
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+
+
+def own_area(page: Page, rotation: float) -> Area | None:
+    """The page in the frame of a text box turned `rotation` degrees clockwise as `_text_requests`
+    writes it: upright the page itself; a quarter turn the transform's (x', y') = (-turn y, turn x)
+    read back, so a -90 degree text's right edge is the page's top (mechanics n_only: a date set up
+    the margin ran 11.6 pt above the slide). None for any other turn (a tilted box adopt wrote is
+    turned about the middle of its words, `turned_about`, and kept as it is)."""
+    if not rotation:
+        return Area(x0=0.0, y0=0.0, x1=page.width, y1=page.height)
+    if abs(abs(rotation) - 90) >= 0.01:
+        return None
+    if rotation > 0:
+        return Area(x0=0.0, y0=-page.width, x1=page.height, y1=0.0)
+    return Area(x0=-page.height, y0=0.0, x1=0.0, y1=page.width)
+
+
+@dataclass(frozen=True, kw_only=True)
 class Frame:
     """A text box as `_text_requests` sizes it (Slides pt), with each paragraph's (JUSTIFIED,
     indentEnd) (`paragraph_ends`) and the edge it is set against (`hugs_of`)."""
@@ -819,11 +844,11 @@ UNMEASURED_PAD = 0.05
 UNMEASURED_EM = GUESSED_PAD_EM
 
 
-def on_page(f: Frame, paras: Sequence[SetParagraph], bottom: float | None, page: Page, scale: float,
+def on_page(f: Frame, paras: Sequence[SetParagraph], bottom: float | None, page: Area, scale: float,
             fonts: FontMapper) -> Frame:
-    """A text box `f` brought within `page` as far as no word moves or wraps: Slides sets the
-    words from the box's left edge (PAD_X in) for left-aligned text, from its right edge for
-    right-aligned, from its middle for centred, so
+    """A text box `f` brought within `page` (`own_area`) as far as no word moves or wraps: Slides
+    sets the words from the box's left edge (PAD_X in) for left-aligned text, from its right edge
+    for right-aligned, from its middle for centred, so
 
     * a box of left-aligned paragraphs gives up room past its words on the right: down to
       `LINE_MARGIN` past the widest line as Slides sets it (`page_reach`: `_reach`, or for lines
@@ -832,6 +857,8 @@ def on_page(f: Frame, paras: Sequence[SetParagraph], bottom: float | None, page:
       lines being set out to that edge);
     * a box of right-aligned lines gives up room on the left, a box of centred lines the same on
       both sides (its middle stays), down to `LINE_MARGIN` past its widest line;
+    * a box of right-to-left paragraphs set against its right edge gives up room on the left, as
+      a left-aligned one does on the right (`page_reach_left`);
     * a top-aligned box (`bottom`: where its words end, None for one centred vertically) gives up
       the room under them.
 
@@ -842,9 +869,9 @@ def on_page(f: Frame, paras: Sequence[SetParagraph], bottom: float | None, page:
     edges: list[Align] = list(f.edges)
     aligns = set(edges)
     rtl = any(p.direction == "rtl" for p in paras)
-    if x + w > page.width and aligns == {"left"} and not rtl:
+    if x + w > page.x1 and aligns == {"left"} and not rtl:
         text_right = x + w - PAD_X
-        cut = x + w - page.width
+        cut = x + w - page.x1
         for p, (justify, end) in zip(paras, ends):
             allow = end
             if not justify:
@@ -853,25 +880,34 @@ def on_page(f: Frame, paras: Sequence[SetParagraph], bottom: float | None, page:
         if cut > 0:
             w -= cut
             ends = [(justify, max(0.0, end - cut)) for justify, end in ends]
-        if x + w > page.width + 0.01:
-            flush = flush_right(paras, w, page, scale, fonts)
+        if x + w > page.x1 + 0.01:
+            flush = flush_right(paras, w, page.x1, scale, fonts)
             if flush is not None:
                 x, w = flush
                 edges = ["right" for _ in paras]
                 ends = [(False, 0.0)] * len(paras)
-    elif (x < 0 or x + w > page.width) and aligns <= {"center", "right"} and len(aligns) == 1 and not rtl and \
+    elif x < page.x0 and aligns == {"right"} and rtl:
+        # (its bullets hang right of its words: the room given up is left of them; a JUSTIFIED
+        # paragraph's lines are set out to the box's left edge, never left inside the PDF's own)
+        text_left = x + PAD_X
+        cut = page.x0 - x
+        for p, (justify, _) in zip(paras, ends):
+            stop = min(ln.x0 for ln in p.lines) * scale if justify else page_reach_left(p, scale, fonts) - LINE_MARGIN
+            cut = min(cut, max(0.0, stop - text_left))
+        x, w = x + cut, w - cut
+    elif (x < page.x0 or x + w > page.x1) and aligns <= {"center", "right"} and len(aligns) == 1 and not rtl and \
             all(p.bullet is None and not p.tab_x0 for p in paras):
         lines = [_own_lines(p, scale, fonts) for p in paras]
         if all(ls is not None for ls in lines):
             free = w - 2 * PAD_X - max(ln.slides for ls in lines if ls is not None for ln in ls) - LINE_MARGIN
             if aligns == {"center"}:
-                cut = max(0.0, min(max(-x, x + w - page.width), free / 2))
+                cut = max(0.0, min(max(page.x0 - x, x + w - page.x1), free / 2))
                 x, w = x + cut, w - 2 * cut
             else:
-                cut = max(0.0, min(-x, free))
+                cut = max(0.0, min(page.x0 - x, free))
                 x, w = x + cut, w - cut
-    if bottom is not None and f.y + h > page.height:
-        h = max(min(h, page.height - f.y), bottom - f.y)
+    if bottom is not None and f.y + h > page.y1:
+        h = max(min(h, page.y1 - f.y), bottom - f.y)
     return Frame(x=x, y=f.y, w=w, h=h, ends=tuple(ends), edges=tuple(edges))
 
 
@@ -880,9 +916,10 @@ def on_page(f: Frame, paras: Sequence[SetParagraph], bottom: float | None, page:
 FLUSH_TOL = 1.0
 
 
-def flush_right(paras: Sequence[SetParagraph], w: float, page: Page, scale: float,
+def flush_right(paras: Sequence[SetParagraph], w: float, edge: float, scale: float,
                 fonts: FontMapper) -> tuple[float, float] | None:
-    """(x, w) of a left-aligned box of single lines, `w` wide, that must reach past `page` to keep its words
+    """(x, w) of a left-aligned box of single lines, `w` wide, that must reach past the page's right
+    `edge` to keep its words
     from wrapping (words set at the page's edge: a frame number in the footline), written
     right-aligned instead: the box ends `PAD_X` past where the PDF's lines end, and its room for a
     wider face lies on the left. Only where the lines end together, as the PDF draws them, and Slides
@@ -895,7 +932,7 @@ def flush_right(paras: Sequence[SetParagraph], w: float, page: Page, scale: floa
             any(abs(ln.slides - (ln.x1 - ln.x0)) > FLUSH_TOL for ln in own if ln.measured):
         return None
     right = max(ln.x1 for ln in own)
-    if right - min(ln.x1 for ln in own) > FLUSH_TOL or right + PAD_X > page.width:
+    if right - min(ln.x1 for ln in own) > FLUSH_TOL or right + PAD_X > edge:
         return None
     width = min(w, right + PAD_X)  # (its width, the room past the words now on their left; or to the page's edge)
     if width - 2 * PAD_X < max(ln.slides for ln in own) + LINE_MARGIN:
@@ -995,6 +1032,21 @@ def page_reach(p: SetParagraph, scale: float, fonts: FontMapper) -> float:
     if g is not None:
         return max(g[0] + guessed_chars(p.runs, scale, fonts) * GUESSED_PAD_EM * p.size * scale, pdf_right)
     return max(ln.x1 * scale + max(UNMEASURED_PAD * (ln.x1 - ln.x0) * scale, UNMEASURED_EM * p.size * scale)
+               for ln in p.lines)
+
+
+def page_reach_left(p: SetParagraph, scale: float, fonts: FontMapper) -> float:
+    """How far left (Slides pt) `on_page` lets a right-to-left paragraph set against its box's right
+    edge run, `page_reach` mirrored: its own lines as Slides sets them where every character's
+    advance is measured (`_own_lines`), else each PDF line and `UNMEASURED_PAD` of it, at least
+    `UNMEASURED_EM`. Hebrew and Arabic letters are measured in no face (`guessed_chars`), and a
+    guess was 30% wider than the PDF's Noto Sans Arabic (multilingual ar_talk s1: the line's single
+    line slack ran 51.7 pt past the slide's left edge)."""
+    lines = _own_lines(p, scale, fonts) if not guessed_chars(p.runs, scale, fonts) else None
+    pdf_left = min(ln.x0 for ln in p.lines) * scale
+    if lines is not None:
+        return min([pdf_left] + [ln.x1 - ln.slides for ln in lines])
+    return min(ln.x0 * scale - max(UNMEASURED_PAD * (ln.x1 - ln.x0) * scale, UNMEASURED_EM * p.size * scale)
                for ln in p.lines)
 
 
@@ -1137,8 +1189,8 @@ def text_requests_on_page(planned: Sequence[SlidesRequest], el: TextElement, sli
 
 def past_page(reqs: Sequence[SlidesRequest], object_id: str, base: tuple[float, float] | None, page: Page) -> bool:
     """Whether the box `reqs` create (or, with `base` - the size the imported object had -, place
-    by an ABSOLUTE transform) for `object_id` reaches past `page` (by 0.01 pt). A turned box is
-    never said to: `on_page` leaves it alone."""
+    by an ABSOLUTE transform) for `object_id` reaches past `page` (by 0.01 pt): its frame on the
+    page, turned as its transform turns it (`on_page` brings a quarter-turned one in)."""
     for r in reqs:
         made, moved = r.get("createShape"), r.get("updatePageElementTransform")
         if made is not None and made.get("objectId") == object_id:
@@ -1155,13 +1207,12 @@ def past_page(reqs: Sequence[SlidesRequest], object_id: str, base: tuple[float, 
             w, h = base
         else:
             continue
-        if t.get("shearX") or t.get("shearY"):
-            return False
         sx, sy = t.get("scaleX", 1.0), t.get("scaleY", 1.0)
-        x0, y0 = t.get("translateX", 0.0) / EMU_PER_PT, t.get("translateY", 0.0) / EMU_PER_PT
-        x1, y1 = x0 + sx * w, y0 + sy * h
-        return min(x0, x1) < -0.01 or min(y0, y1) < -0.01 or max(x0, x1) > page.width + 0.01 or \
-            max(y0, y1) > page.height + 0.01
+        shx, shy = t.get("shearX", 0.0), t.get("shearY", 0.0)
+        tx, ty = t.get("translateX", 0.0) / EMU_PER_PT, t.get("translateY", 0.0) / EMU_PER_PT
+        xs = [tx + sx * u + shx * v for u in (0.0, w) for v in (0.0, h)]
+        ys = [ty + shy * u + sy * v for u in (0.0, w) for v in (0.0, h)]
+        return min(xs) < -0.01 or min(ys) < -0.01 or max(xs) > page.width + 0.01 or max(ys) > page.height + 0.01
     return False
 
 
@@ -1356,10 +1407,11 @@ def _text_requests(text: SetText, slide_id: str, object_id: str, scale: float, f
 
     if placeholder is not None:
         y += placeholder.dy
-    if page is not None and not text.rotation:
+    area = own_area(page, text.rotation or 0.0) if page is not None else None
+    if area is not None:
         # (the words' bottom: emit's box keeps BOX_ROOM under it, which the page may take back)
         bottom = None if middle else last_baseline + DESCENT_EM * z_last + extra_below(ratios[-1], z_last)
-        framed = on_page(Frame(x=x, y=y, w=w, h=h, ends=tuple(ends), edges=tuple(edges)), paras, bottom, page,
+        framed = on_page(Frame(x=x, y=y, w=w, h=h, ends=tuple(ends), edges=tuple(edges)), paras, bottom, area,
                          scale, fonts)
         x, w, h, ends, edges = framed.x, framed.w, framed.h, list(framed.ends), list(framed.edges)
 

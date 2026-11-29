@@ -396,7 +396,7 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   (`curves.path_pieces`, line `sweep`): custGeom would lose its arrow heads; an arc whose turned
   copy's frame leaves the page is an upright copy, stretched copies, or fine chords
   (`emit_diagrams.arc_on_page`). Nothing emit writes reaches past the page where its words
-  allow (`emit_text.on_page`, `flush_right`; lines nobody measured by their PDF extent and a pad, `page_reach`; `test_elements_lie_within_the_page`). Dashes come from the
+  allow (`emit_text.on_page`, `flush_right`; lines nobody measured by their PDF extent and a pad, `page_reach`, right-to-left ones on the left, `page_reach_left`; a quarter-turned text in the page its own frame sees, `own_area`; `test_elements_lie_within_the_page`). Dashes come from the
   PDF (drawing `dash`, `classify_figures.dash_style`); circle/square/diamond tips are heads; a
   head over `TIP_SIZE` (TikZ's grow with the line, 9 pt ultra thick) is one when drawn right after
   its line (`HEAD_ORDER`), at its end, mirrored about its axis and pointing (`head_on`,

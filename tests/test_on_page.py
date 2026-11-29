@@ -10,13 +10,13 @@ import pytest
 
 from pptx import Presentation
 
-from beamer2slides import curves, emit, ir_types, text_layout
+from beamer2slides import curves, emit, emit_text, ir_types, text_layout
 from beamer2slides.emit_diagrams import ELLIPSE_SPAN, ELLIPSE_TOLERANCE, KINK, LABEL_ROOM, MAX_ELLIPSES, arc_plan, \
     diagram_requests_of, element_template_keys, element_template_keys_on, ellipse_axes, ellipse_pieces, fine_step, \
     label_width_on, upright_at
 from beamer2slides.emit_model import Template, TemplateKey, number_box_of
 from beamer2slides.emit_pptx import NS_A, _add_template_shapes, arc_heads
-from beamer2slides.emit_text import LINE_MARGIN, PAD_X, Page, number_box_requests_of
+from beamer2slides.emit_text import LINE_MARGIN, PAD_X, Area, Page, number_box_requests_of
 from beamer2slides.google_types import presentation, slides_json
 from beamer2slides.gslides import EMU_PER_PT
 from beamer2slides.ir_types import DiagramElement
@@ -198,6 +198,72 @@ def test_a_wrapped_paragraph_holding_a_hole_gives_up_the_room_past_its_measured_
     assert after[0] == pytest.approx(before[0], abs=0.01) and after[2] <= PAGE.width + 0.01
     assert not off_page(d, OFF_PAGE_TOLERANCE)
     assert_same_lines(lines, free_lines, oid, 0.01)
+
+
+ARABIC = "تعد اللغة العربية من أكثر اللغات انتشاراً في العالم، إذ يتحدث بها أكثر من 400"
+
+
+def rtl_ir(lines: list[tuple[float, float, float]], words: str) -> JsonObject:
+    """A right-to-left body text set against the right edge, in the PDF's Noto Sans Arabic."""
+    el = wrapped_ir([run(words, font="NotoSansArabic-Regular", size=10.91)], lines, 0.0, None)
+    para = jobj(el, "paragraphs", 0)
+    para.update(align="right", direction="rtl", size=10.91, wrap_limit=None if len(lines) == 1 else 400.0)
+    return el
+
+
+def kept_nowhere(deck: JsonObject, monkeypatch: pytest.MonkeyPatch) -> tuple[Emitted, Emitted]:
+    """(on its page, kept on none) replays of a deck: a huge page leaves its left and top edges
+    where they are, so the plan before boxes were kept there is one `own_area` gives no page."""
+    def nowhere(page: Page, rotation: float) -> Area | None:
+        return None
+    bounded = Emitted("on its page", deck)
+    with monkeypatch.context() as m:
+        m.setattr(emit_text, "own_area", nowhere)
+        free = Emitted("kept on none", deck)
+    return bounded, free
+
+
+def test_a_right_to_left_line_gives_up_the_room_left_of_its_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An Arabic line set from the right edge, 26 pt from the left one (multilingual ar_talk s1): its
+    single line's slack lay left of it, 51.7 pt past the slide. The box gives it up down to the
+    PDF's line and its unmeasured pad (`page_reach_left`): its left edge at the page's, its right
+    edge, where Slides sets the words from, where it was."""
+    d, free = kept_nowhere(deck_of(rtl_ir([(26.17, 351.93, 114.29)], ARABIC)), monkeypatch)
+    oid = "b2s_s000_t0"
+    before, after = frame(free, oid), frame(d, oid)
+    assert before[0] < -40, "the old box ran off the page"
+    assert after[0] == pytest.approx(0.0, abs=0.01) and after[2] == pytest.approx(before[2], abs=0.01)
+    assert not off_page(d, OFF_PAGE_TOLERANCE)
+
+
+def test_a_right_to_left_paragraph_keeps_its_pad_left_of_its_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cut stops where the PDF's lines and their pad do: a wrapped Arabic paragraph whose long
+    line comes 8 pt from the left edge keeps room left of it for a face nobody measured (5% of the
+    line) - past the page, as a left-aligned box's words at the edge stay."""
+    d, free = kept_nowhere(deck_of(rtl_ir([(8.0, 351.93, 114.29), (200.0, 351.93, 128.0)], ARABIC + " " + ARABIC)),
+                           monkeypatch)
+    oid = "b2s_s000_t0"
+    before, after = frame(free, oid), frame(d, oid)
+    pad = 0.05 * (351.93 - 8.0) * SCALE
+    assert after[0] == pytest.approx(8.0 * SCALE - pad - LINE_MARGIN - PAD_X, abs=0.01) and after[0] > before[0]
+    assert after[2] == pytest.approx(before[2], abs=0.01)
+
+
+def test_a_text_turned_up_the_margin_keeps_below_the_page_top(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A date turned -90 degrees up the left margin (mechanics n_only, \\rotatebox): laid out in its
+    own frame, whose right edge is the page's top, its single line's slack ran 11.6 pt above the
+    slide, and `past_page` said nothing of a turned box. Now its frame is the page as the text
+    sees it (`own_area`): on the page, its words starting where they did (the frame's bottom)."""
+    el = wrapped_ir([run("2026-11-29", font="CMSS9", size=8.97)], [(-56.69, -13.76, 22.68)], 0.0, None)
+    el.update(bbox=[15.67, 13.76, 24.64, 56.69], rotation=-90)
+    jobj(el, "paragraphs", 0).update(size=8.97, wrap_limit=None)
+    d, free = kept_nowhere(deck_of(el), monkeypatch)
+    oid = "b2s_s000_t0"
+    before, after = frame(free, oid), frame(d, oid)
+    assert before[1] < -5, "the old box ran above the page"
+    assert after[1] >= -0.01 and after[3] == pytest.approx(before[3], abs=0.01)
+    assert (after[0], after[2]) == pytest.approx((before[0], before[2]), abs=0.01)
+    assert not off_page(d, OFF_PAGE_TOLERANCE)
 
 
 def test_a_tilted_text_stands_on_its_words() -> None:
