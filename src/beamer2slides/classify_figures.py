@@ -147,8 +147,10 @@ def head_on(k: int, path: Sequence[PathItem], r: Rect, lines: Sequence[DiagramLi
 
 def bar_at_end(k: int, path: Sequence[PathItem], r: Rect, lines: Sequence[DiagramLine], drawn: dict[int, int]) -> bool:
     """A single straight stroke drawn just after a line, at its end: a |-| bar, which Slides has
-    no head for and a short line draws (as an OPEN_ARROW the interval read as a double arrow)."""
-    return len(path) == 1 and path[0][0] == "l" and any(
+    no head for and a short line draws (as an OPEN_ARROW the interval read as a double arrow).
+    A stroke of no length is none (`\\draw (3,0) -- (3,0);` after a line to (3,0), lalic's
+    appendix footer: `straight_runs` left no segment of it and the page failed to classify)."""
+    return len(path) == 1 and path[0][0] == "l" and math.dist(path[0][1][0], path[0][1][-1]) >= 0.05 and any(
         0 < k - drawn.get(id(ln), k) <= HEAD_ORDER and r.expand(1).contains(*ln[end]) for ln in lines for end in ENDS)
 
 
@@ -1074,6 +1076,8 @@ class FiguresMixin(ParagraphsMixin):
                     nodes.append(node)
             elif d["type"] == "s" and set(ops) == {"l"} and (max(r.w, r.h) > 6 or bar_at_end(k, path, r, lines, drawn)):
                 segments = straight_runs([(tuple(a), tuple(b)) for _, (a, b) in path])
+                if not segments:
+                    continue  # (strokes of no length: no line; Slides refuses one of no size)
                 stroke, width = d["stroke"] or "#000000", d["width"] or 0.4
                 first = len(lines)
                 (p0, p1), (p1b, p2) = segments[0], segments[-1]

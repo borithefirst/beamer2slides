@@ -126,6 +126,18 @@ def test_an_interval_bar_is_a_short_line_not_a_head():
     assert sorted(round(abs(ln["to"][1] - ln["from"][1]), 2) for ln in lines) == [0.0, 4.58, 4.58]
 
 
+def test_a_stroke_of_no_length_after_a_line_is_no_bar_and_the_page_classifies():
+    # \node[draw] (a) {Router}; \draw (a.east) -- (3,0); \draw (3,0) -- (3,0); (lalic's appendix
+    # footer): the point drawn right after the line, at its end, was taken for a |-| bar, whose
+    # segments `straight_runs` dropped, and the page failed to classify (IndexError)
+    words = spans([("Router", 133.05, 163.67, 118.31, 126.84)])
+    drawings = [box(0, 129.42, 115.63, 167.34, 130.47), stroke(1, (167.54, 123.05), (233.42, 123.05), 0.4),
+                stroke(2, (233.42, 123.05), (233.42, 123.05), 0.4)]
+    slide = classify_page(page(words, drawings), BODY)
+    (diagram,) = diagrams(slide)
+    assert [(ln["from"], ln["to"]) for ln in diagram["lines"]] == [([167.54, 123.05], [233.42, 123.05])]
+
+
 def test_a_sequence_diagram_keeps_its_messages_when_their_heads_grew_with_them():
     # Client and Server, their lifelines, and three \draw[->, thick] messages 226 pt long
     words = spans([("Client", 43.59, 70.15, 73.38, 81.9), ("Server", 269.54, 297.75, 73.38, 81.9),
