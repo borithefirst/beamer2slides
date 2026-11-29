@@ -26,6 +26,9 @@ PAGE_FRAME_INSET = 0.075  # of the page's width and height: how far in from each
 KERN_EM = 0.1  # em a gap between two spans is a kern of one word at most (the .06 em before OT1's "_"), never a space
 UNDERSCORE_SINKS_EM = 0.05  # em an underscore's rule may lie under the baseline (it stands on it; ulem's underlines lie 0.14 em or more under it)
 UNDER_RULE_EM = 1.05  # em below a short rule a baseline set under it lies within (`underscores`); the next line lies further
+BOND_GAP_EM = 0.28  # em (of the body) a bond may end short of its atom: chemfig's bond offset is 2 pt, a word space 0.33 em
+BOND_CLEAR_EM = 0.8  # em above and below a bond no word stands over it (a fraction's parts, \overline's words, a struck word)
+BOND_RAISED_EM = 0.15  # em over its atom's baseline a bond lies at least (an underscore's rule stands on it)
 
 Axis = Literal["h", "v"]
 Piece = tuple[float, float, float]
@@ -190,6 +193,58 @@ def box_edge(r: Rect, uprights: list[Rect]) -> bool:
     in the background (real_beamer-monodromy s12)."""
     return r.h <= 1.2 and all(any(abs(v.cx - x) <= 1.0 and min(abs(v.y0 - r.cy), abs(v.y1 - r.cy)) <= 1.0
                                   for v in uprights) for x in (r.x0, r.x1))
+
+
+def chemical_bonds(bars: list[Rect], spans: list[RawSpan], lines: list[Rect], body: float) -> tuple[list[Rect], list[Rect]]:
+    """The short level strokes of `bars` that are a structural formula's bonds (chemfig), and
+    their atoms. A bond runs from a word to a word, ending within `BOND_GAP_EM` of each (the 2 pt
+    of chemfig's bond offset), across their letters' height above the baseline, with no word over
+    or under it (a fraction's bar has its parts there, \\overline and a strike-out their words);
+    and it is one of a chain: an atom of it is another such bond's atom, or meets another stroke
+    (a vertical or slanted bond). An atom is its end's word with the spans abutting it (H, 3, C
+    of H3C). As fraction bars a bond 20.8 pt long (under 3 em) stayed in the background and its
+    atoms were loose text boxes, "H3 C", "CH2" and "OH" with their bonds left behind; the acetic
+    acid's two horizontal bonds, 5.9 pt clear of the vertical one, tore it into two pictures and
+    a native "H". (A rule set between words a word space off them, or alone between two, is no
+    bond.)"""
+    words = [s for s in spans if s["text"].strip()]
+    gap = BOND_GAP_EM * body
+
+    def atom(bar: Rect, side: Literal["left", "right"]) -> Rect | None:
+        end = [s for s in words if s["bbox"][1] < bar.cy < s["origin"][1] - BOND_RAISED_EM * s["size"]
+               and (-0.5 <= bar.x0 - s["bbox"][2] <= gap if side == "left" else -0.5 <= s["bbox"][0] - bar.x1 <= gap)]
+        if not end:
+            return None
+        got = Rect.of(end[0]["bbox"])
+        grown = True
+        while grown:
+            grown = False
+            for s in words:
+                r = Rect.of(s["bbox"])
+                if not got.contains_rect(r, tol=0.01) and r.y0 < got.cy < r.y1 and \
+                        max(r.x0 - got.x1, got.x0 - r.x1) <= 1.0:
+                    got = got.union(r)
+                    grown = True
+        return got
+
+    found: list[tuple[Rect, Rect, Rect]] = []
+    for b in bars:
+        clear = not any(s["bbox"][2] > b.x0 + 1 and s["bbox"][0] < b.x1 - 1 and s["bbox"][3] > b.y0 - BOND_CLEAR_EM * body
+                        and s["bbox"][1] < b.y1 + BOND_CLEAR_EM * body for s in words)
+        left, right = atom(b, "left"), atom(b, "right")
+        if clear and left is not None and right is not None:
+            found.append((b, left, right))
+    atoms = [a for _, left, right in found for a in (left, right)]
+    bonds: list[Rect] = []
+    held: list[Rect] = []
+    for b, left, right in found:
+        chained = any(sum(1 for a in atoms if a == mine) >= 2 or any(
+            not line.contains(mine.cx, mine.cy) and line.intersects(mine.expand(gap)) for line in lines)
+            for mine in (left, right))
+        if chained:
+            bonds.append(b)
+            held += [a for a in (left, right) if not any(a == h for h in held)]
+    return bonds, held
 
 
 def arrow_shaft(d: RawDrawing, drawings: list[RawDrawing]) -> bool:
@@ -899,6 +954,14 @@ class GraphicsMixin(TablesMixin):
         touching = [b for b in self.bars if any(b.expand(1.5).intersects(g) for g in graphics)]
         self.bars = [b for b in self.bars if b not in touching]
         graphics += touching
+        # A structural formula's bonds and their atoms are one picture, as a TikZ figure's lines
+        # and labels are (`chemical_bonds`).
+        strokes = {d["id"] for d in drawings if d["type"] == "s"}
+        lines = [r for i, r in self.graphic_drawings.items() if i in strokes]
+        bonds, atoms = chemical_bonds(self.bars, self.raw["spans"], lines, self.body)
+        self.bars = [b for b in self.bars if not any(b is o for o in bonds)]
+        graphics += bonds + atoms
+        touching += bonds
         self.graphic_drawings.update((i, r) for i, r in bar_ids if any(r is t for t in touching))
         rasters: list[Rect] = []
         for im in self.raw["images"]:
