@@ -505,7 +505,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
 - Theme: the most common background goes on the master, shared decoration onto layout pictures,
   layouts' placeholders get the deck's title/body style, frame counters ("3 / 9", "Slide 3 of
   9", `FRAME_COUNTER_RE`) become per-slide text, a one-slide deck's too (a band line whose number is
-  the page label, up to the body size, `frame_counter`; a footline badge is no figure for it).
+  the page label, no non-theme words right over or under it (a table's column), `frame_counter`; a footline badge is no
+  figure for it; on one slide only a number that is the page label).
   Words on different theme artwork or logo boxes are different lines (`artwork_of`); footline
   boxes beside band artwork are theme; runs of words repeated whole at one place in the header
   or footer band, or on artwork running down a side (`side_artwork`: a \small sidebar, under a quarter of the page wide), on half

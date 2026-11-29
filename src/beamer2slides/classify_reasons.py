@@ -137,12 +137,22 @@ class ReasonsMixin(FiguresMixin):
         """The frame's own number in the header or footer band, at most the body's size: "3",
         "3 / 9" (`FRAME_COUNTER_RE`), its first number the page's label, which beamer makes the
         frame number. A \\footnotesize number on a footline badge (8.97 pt of a 10.91 pt body,
-        over the 0.7 the band's theme test asks) was body text, or the badge's figure label."""
+        over the 0.7 the band's theme test asks) was body text, or the badge's figure label.
+        (The body size is rounded: 10.9 for a 10.91 pt \\normalsize counter.) Nothing but the
+        theme's small words stands right over or under it (within 1.5 of its size, across its
+        width): a table pushed to the page foot on frame 5 had its cell '5' (y0 237 of 272, 2 pt
+        under the '12' of the row above) taken for the counter, and the table fell apart. (Not
+        its row: a footline's date beside a "1 / 1" was as large as a one-slide deck's body.)"""
         text = line.text.strip()
         number = re.search(r"\d+", text)
-        return (line.rect.y1 <= 0.13 * self.H or line.rect.y0 >= 0.87 * self.H) and line.size <= self.body \
-            and number is not None and FRAME_COUNTER_RE.match(text) is not None \
-            and number.group() == self.raw["label"].strip()
+        if not ((line.rect.y1 <= 0.13 * self.H or line.rect.y0 >= 0.87 * self.H) and line.size <= self.body + 0.05
+                and number is not None and FRAME_COUNTER_RE.match(text) is not None
+                and number.group() == self.raw["label"].strip()):
+            return False
+        return not any(o is not line and o.text.strip() and min(o.rect.x1, line.rect.x1) > max(o.rect.x0, line.rect.x0)
+                       and max(o.rect.y0 - line.rect.y1, line.rect.y0 - o.rect.y1) <= 1.5 * line.size
+                       and o.size > 0.7 * self.body and not all(s.id in self.furniture for s in o.spans if s.text.strip())
+                       for o in self.all_lines)
 
     def prose_under_graphic(self, line: Line) -> bool:
         """A line of prose that a graphic is drawn over (a tikzmark arrow crossing it, a

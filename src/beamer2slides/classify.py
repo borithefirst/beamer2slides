@@ -454,7 +454,9 @@ def promote_theme_text(slides: list[ir.Slide]) -> list[ir.ThemeText]:
     - author, short title, institute, date - becomes text on the slide layouts, edited once
     for the whole deck. Slide numbers and section navigation differ per slide and stay put.
     A deck of one slide shares nothing with another, but its frame counter is still its footer
-    text: a \\footnotesize "1 / 1" that was body text (`frame_counter`) went into the background."""
+    text: a \\footnotesize "1 / 1" that was body text (`frame_counter`) went into the background.
+    There, with no other slide to differ from, a counter is one whose first number is the page
+    label, as `frame_counter` asks: a Madrid footline's \\date{2026} matched FRAME_COUNTER_RE."""
     keys = [{t["key"]: t for t in s["theme_texts"]} for s in slides]
     common = set(keys[0]).intersection(*keys[1:]) if len(slides) >= 2 else set()
     shifted = shifted_theme_texts(keys, common) if len(slides) >= 2 else set()
@@ -464,7 +466,8 @@ def promote_theme_text(slides: list[ir.Slide]) -> list[ir.ThemeText]:
         slide["on_layout"] = sorted(moved)
         # Frame counters ("3 / 9") differ per slide: a small text box on the slide. The rest
         # of the theme then often renders identically on every slide (one shared background).
-        counters = [t for k, t in by_key.items() if k not in mine and FRAME_COUNTER_RE.match(t["key"][0])]
+        counters = [t for k, t in by_key.items() if k not in mine and FRAME_COUNTER_RE.match(t["key"][0])
+                    and (len(slides) >= 2 or first_number(t["key"][0]) == slide["frame"].strip())]
         for j, t in enumerate(counters):
             counter: ir.TextElement = {"kind": "text", "role": "footer", "bbox": t["bbox"], "panel": t["panel"],
                                        "code": t["code"], "paragraphs": t["paragraphs"], "spans": t["spans"],
@@ -479,6 +482,12 @@ def promote_theme_text(slides: list[ir.Slide]) -> list[ir.ThemeText]:
         slide["stats"]["chars_native"] += sum(by_key[k]["chars"] for k in mine) + sum(t["chars"] for t in counters)
     placed = [keys[0][k] for k in common] + [shifted_place(keys, lk) for lk in shifted]
     return sorted(placed, key=lambda t: (t["key"][2], t["key"][1]))
+
+
+def first_number(text: str) -> str | None:
+    """The first run of digits in `text`, if any."""
+    m = re.search(r"\d+", text)
+    return m.group() if m else None
 
 
 LooseKey = tuple[str, int, str]

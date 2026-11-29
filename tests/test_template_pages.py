@@ -9,7 +9,10 @@ pdflatex PDFs (the reproducers' geometry, trimmed to what matters):
   it is the frame's footer counter (`frame_counter`, `promote_theme_text`);
 - a \\large frame title (1.096x the body) in a bar under a 3 pt progress bar, or in a TikZ bar
   drawn from the text margin off the page's right edge: no title bar (`in_title_bar` asked for
-  one from the page's top left corner), and the title was body text (`across_top`)."""
+  one from the page's top left corner), and the title was body text (`across_top`);
+- what the counter rule took that it should not, and missed: a table's cell at the page foot
+  equal to the frame number, a one-slide deck's footline year, a counter at the body size (code
+  review 11)."""
 
 from collections.abc import Sequence
 
@@ -177,3 +180,61 @@ def test_a_bar_under_the_frame_title_holds_no_second_title():
     drawings = [GROUND, box(1, 0.0, 0.0, W, 22.0, "#005959"), box(2, 0.0, 23.0, W, 40.0, "#007a7a")]
     slide = classify_page(numbered(1, "2", words, drawings), BODY)
     assert ("title", "Next steps") in roles(slide) and ("title", "Plans") not in roles(slide)
+
+
+def foot_page(index: int, label: str, words: list[RawSpan]) -> RawPage:
+    return numbered(index, label, words, [GROUND])
+
+
+def small(words: list[str], x0s: list[float], x1s: list[float], top: float, base: float) -> list[Word]:
+    return [(w, "CMSS10", 9.96, (x0, top, x1, top + 9.96), (x0, base), LEVEL) for w, x0, x1 in zip(words, x0s, x1s)]
+
+
+def footers(slide: ir.Slide) -> list[str]:
+    return [t for e in slide["elements"] if e["kind"] == "text" and e["role"] == "footer" for t in texts_of(e)]
+
+
+def test_a_table_at_the_page_foot_keeps_a_cell_that_is_the_frame_number():
+    # fc2.tex frame 5: a \small {lr} table "Team Pts / Red 12 / Blue 5" pushed down by a
+    # \vspace: its '5' stands in the bottom 13% of the page, beside 'Blue'
+    head = body_line(["Final", "standings."], [28.35, 54.24], [50.61, 99.74], 33.48, 42.01)
+    cells = small(["Team", "Pts"], [34.32, 69.34], [57.39, 83.11], 212.95, 220.74) + \
+        small(["Red", "12"], [34.32, 73.16], [50.31, 83.12], 224.9, 232.69) + \
+        small(["Blue", "5"], [34.32, 78.13], [52.89, 83.11], 236.86, 244.65)
+    words = spans([("Score", "CMSS12", 14.35, (8.5, 9.84, 40.18, 24.19), (8.5, 21.06), LEVEL)], "#3333b3", 0) + \
+        spans(head + cells, "#000000", 1)
+    slides = [classify_page(foot_page(4, "5", words), 10.9)]
+    promote_theme_text(slides)
+    assert [e["kind"] for e in slides[0]["elements"] if e["kind"] == "table"] == ["table"]
+    assert footers(slides[0]) == []
+
+
+def counter_page(index: int, label: str) -> RawPage:
+    # fc1.tex frame 3: "The answer is below." and, under a \vspace, a \normalsize "3" centred
+    line = body_line(["The", "answer", "is", "below."], [28.35, 49.87, 84.27, 94.67], [46.24, 80.63, 91.04, 123.67],
+                     33.48, 42.01)
+    number: Word = (label, "CMSS10", 10.91, (178.69, 242.62, 184.14, 253.53), (178.69, 251.15), LEVEL)
+    words = spans([("Big", "CMSS12", 14.35, (8.5, 9.84, 28.13, 24.19), (8.5, 21.06), LEVEL)], "#3333b3", 0) + \
+        spans(line + [number], "#000000", 1)
+    return foot_page(index, label, words)
+
+
+def test_a_counter_at_the_body_size_is_the_footer():
+    # (body_size rounds the 10.91 pt body to 10.9: a \normalsize counter is no larger than it)
+    slides = [classify_page(counter_page(i, str(i + 3)), 10.9) for i in range(2)]
+    promote_theme_text(slides)
+    assert [footers(s) for s in slides] == [["3"], ["4"]]
+
+
+def test_a_one_slide_decks_footline_year_is_no_counter():
+    # one.tex: Madrid's footline on one slide, \date{2026}
+    foot = [("A.", 37.81, 43.81), ("Author", 45.93, 64.16), ("(Inst)", 68.4, 83.09), ("One", 176.02, 186.8),
+            ("2026", 290.18, 302.88), ("1 / 1", 345.87, 357.5)]
+    band = spans([(t, "CMSS8", 5.98, (x0, 264.8, x1, 270.77), (x0, 269.47), LEVEL) for t, x0, x1 in foot], "#ffffff", 0)
+    words = band + spans(body_line(["A", "point."], [32.73, 43.63], [39.99, 70.2], 114.72, 123.24), "#000000", len(foot))
+    drawings = [GROUND, box(1, 0.0, 263.49, 120.94, H, "#191959"), box(2, 120.94, 263.49, 241.89, H, "#262686"),
+                box(3, 241.89, 263.49, W, H, "#3333b3")]
+    slides = [classify_page(numbered(0, "1", words, drawings), 10.9)]
+    promote_theme_text(slides)
+    assert footers(slides[0]) == ["1 / 1"]
+
