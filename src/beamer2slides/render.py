@@ -810,26 +810,49 @@ def hairline(page: Page) -> float:
 SHAPE_SAMPLE_ZOOM = 2.0
 
 
-def _fill_fraction(page: Page, rect: Box, fill: str, avoid: list[Box]) -> float:
-    """Share of sample points inside `rect` (away from text and pictures) that render in `fill`."""
+@dataclass(frozen=True, kw_only=True)
+class Veil:
+    """A translucent shape kept over another (`keep_visible_shapes`): the one under it shows
+    through it, its colour mixed with `fill` at `opacity`."""
+    box: Box
+    fill: str
+    opacity: float
+
+
+def _rgb(fill: str) -> Floats:
+    return np.array([int(fill[i:i + 2], 16) for i in (1, 3, 5)], dtype=float)
+
+
+def _fill_fraction(page: Page, rect: Box, fill: str, avoid: list[Box], veils: list[Veil]) -> float | None:
+    """Share of sample points inside `rect` (away from text and pictures) that render in `fill`;
+    under `veils` (from the top down) in `fill` seen through them. Samples within 1.5 pt of a
+    veil's edge, where it is anti-aliased, are not counted. None when no sample is counted."""
     width, height = rect[2] - rect[0], rect[3] - rect[1]
     zoom = max(SHAPE_SAMPLE_ZOOM, 8 / max(min(width, height), 0.01))  # hairlines: enough pixels across
     img = page.render(zoom, rect, transparent=False).astype(int)
     h, w = img.shape[:2]
-    target = np.array([int(fill[i:i + 2], 16) for i in (1, 3, 5)])
     ys = np.linspace(h * 0.2, h * 0.8 - 1, 12).astype(int)
     xs = np.linspace(w * 0.02, w * 0.98 - 1, 40).astype(int)
     # The 12 x 40 samples at once (one by one against every word's box: 1.4 s on a 57-slide deck)
     px, py = rect[0] + xs / zoom, rect[1] + ys / zoom
-    counted = np.ones((len(ys), len(xs)), bool)
-    if avoid:
-        a = np.array(avoid, dtype=float).reshape(-1, 4)
+
+    def inside(boxes: list[Box]) -> Mask:
+        """(sample row, sample column): inside any of `boxes`."""
+        if not boxes:
+            return np.zeros((len(ys), len(xs)), bool)
+        a = np.array(boxes, dtype=float).reshape(-1, 4)
         rows = (a[:, 1, None] <= py) & (py <= a[:, 3, None])  # (box, sample row)
         cols = (a[:, 0, None] <= px) & (px <= a[:, 2, None])  # (box, sample column)
-        counted = ~(rows[:, :, None] & cols[:, None, :]).any(axis=0)
+        return (rows[:, :, None] & cols[:, None, :]).any(axis=0)
+    counted = ~inside(avoid)
+    target = np.broadcast_to(_rgb(fill), (len(ys), len(xs), 3)).copy()
+    for veil in reversed(veils):  # (the lowest first)
+        counted &= ~(inside([_grow(veil.box, 1.5)]) & ~inside([_grow(veil.box, -1.5)]))
+        under = inside([veil.box])
+        target[under] = veil.opacity * _rgb(veil.fill) + (1 - veil.opacity) * target[under]
     total = count(counted)
-    hits = count(counted & (np.abs(img[np.ix_(ys, xs)] - target).max(axis=2) <= 12))
-    return hits / total if total else 0.0
+    hits = count(counted & (np.abs(img[np.ix_(ys, xs)][:, :, :3] - target).max(axis=2) <= 12))
+    return hits / total if total else None
 
 
 def _probe(el: JsonObject) -> Box:
@@ -894,7 +917,13 @@ def keep_visible_shapes(original: Page, slide: JsonObject, raw_page: RawPage) ->
     avoid: list[Box] = [_box(s["bbox"]) for s in raw_page["spans"]] + [_box(i["bbox"]) for i in raw_page["images"]] + \
         [_json_box(e["bbox"], "bbox") for e in elements if e["kind"] == "image"]
     keep: list[Json] = []
-    above: list[Box] = []  # (the shapes kept over the one judged)
+    above: list[Box] = []  # (the opaque shapes kept over the one judged)
+    veils: list[Veil] = []  # (the translucent ones)
+    # Dropped shapes over the one judged that show on the page: they stay in the background, which
+    # a native shape under them would hide. (A tcolorbox ring frame over an orange area, under its
+    # translucent body: the orange showed through the body, and kept native it hid the ring and
+    # its title bar, codereview10 tcb2 p1.)
+    baked: list[Box] = []
     for el in reversed(elements):
         if el["kind"] != "shape":
             keep.append(el)
@@ -906,10 +935,25 @@ def keep_visible_shapes(original: Page, slide: JsonObject, raw_page: RawPage) ->
             # (a translucent highlight shows its colour mixed with the page: not a shadow's black box)
             if not el.get("opacity"):
                 shown = _uncovered(probe, above)
-                if shown[3] <= shown[1] or _fill_fraction(original, shown, as_str(el["fill"], "fill"), avoid + above) < 0.9:
+                fraction = None if shown[3] <= shown[1] else \
+                    _fill_fraction(original, shown, as_str(el["fill"], "fill"), avoid + above, veils)
+                if fraction is None or fraction < 0.9 or any(_intersects(probe, b) for b in baked):
+                    if fraction is not None:  # (no sample of it shows: hidden, or a block's shadow)
+                        baked.append(_json_box(el["bbox"], "bbox"))
                     continue
         keep.append(el)
-        above.append(_grow(_json_box(el["bbox"], "bbox"), 1.5))  # (clear of its anti-aliased edge, as `_probe`)
+        # A translucent shape hides nothing: what is under it shows through it, mixed (`Veil`),
+        # and is judged there. A tcolorbox `enhanced jigsaw,opacityback=0.5` fills its frame as
+        # an even-odd ring (#404040) around a translucent body (#b3b3ff at 0.502): taken as
+        # covering, it left the frame judged on its title bar alone, kept as a panel over its
+        # whole box, and the body came out #7a7aa0 for the PDF's #d9d9ff (codereview10 tcb2 p0,
+        # p1). `enhanced,opacityback` fills the whole frame: #7a7aa0 shows there too, and it stays.
+        box = _json_box(el["bbox"], "bbox")
+        opacity = el.get("opacity")
+        if isinstance(opacity, (int, float)) and not isinstance(opacity, bool) and opacity:
+            veils.append(Veil(box=box, fill=as_str(el["fill"], "fill"), opacity=float(opacity)))
+        else:
+            above.append(_grow(box, 1.5))  # (clear of its anti-aliased edge, as `_probe`)
     slide["elements"] = keep[::-1]
 
 

@@ -99,3 +99,58 @@ def test_a_progress_bar_keeps_its_track_under_the_bar() -> None:
     rule: JsonObject = {"id": "p0r1", "kind": "shape", "role": "rule", "bbox": list(bar), "fill": "#ff0000",
                         "radius": 0.0, "spans": []}
     assert kept(page, (454, 255), [panel("p0s0", track, "#cccccc", 0.0), rule], []) == ["p0s0", "p0r1"]
+
+
+# codereview10 tcb2 / tcb (default theme, 4:3): a tcolorbox with a translucent back. `enhanced
+# jigsaw` fills its frame as an even-odd ring around the body, `enhanced` as a whole fill.
+JIG_FRAME: Box = (28.35, 106.19, 334.49, 152.52)
+JIG_BODY: Box = (29.76, 124.39, 333.07, 151.1)
+JIG_WORDS: list[Box] = [(43.94, 109.5, 127.84, 120.4), (43.94, 131.95, 189.91, 142.86)]
+
+
+def rect_path(b: Box, height: int) -> bytes:
+    return b"%g %g %g %g re " % (b[0], height - b[3], b[2] - b[0], b[3] - b[1])
+
+
+def ring(outer: Box, inner: Box, rgb: tuple[float, float, float], height: int) -> bytes:
+    """`outer` less `inner`, filled by the even-odd rule."""
+    return b"%g %g %g rg " % rgb + rect_path(outer, height) + rect_path(inner, height) + b"f*\n"
+
+
+def veiled(box: Box, rgb: tuple[float, float, float], height: int) -> bytes:
+    """A fill at 50% opacity (`pdf_page`'s /T5)."""
+    return b"q /T5 gs " + fill(box, rgb, height) + b"Q\n"
+
+
+def highlight(sid: str, box: Box, colour: str) -> JsonObject:
+    return {"id": sid, "kind": "shape", "role": "highlight", "bbox": list(box), "fill": colour, "radius": 2.83,
+            "opacity": 0.5, "spans": []}
+
+
+def test_a_ring_frame_under_a_translucent_body_stays_in_the_background() -> None:
+    """The body is no cover: the page shows through it, and the frame (#404040) is judged
+    there too, where it is not drawn. Kept as a panel over its whole box, it turned the body
+    #7a7aa0 for the PDF's #d9d9ff (tcb2 p0)."""
+    page = ring(JIG_FRAME, JIG_BODY, (0.25, 0.25, 0.25), 272) + veiled(JIG_BODY, (0.702, 0.702, 1), 272)
+    shapes = [panel("p0s0", JIG_FRAME, "#404040", 4.25), highlight("p0s1", JIG_BODY, "#b3b3ff")]
+    assert kept(page, (363, 272), shapes, JIG_WORDS) == ["p0s1"]
+
+
+def test_a_whole_frame_under_a_translucent_body_is_kept() -> None:
+    """`enhanced,opacityback` (tcb p7): the frame is filled under the body, which shows it mixed."""
+    page = fill(JIG_FRAME, (0.25, 0.25, 0.25), 272) + veiled(JIG_BODY, (0.702, 0.702, 1), 272)
+    shapes = [panel("p0s0", JIG_FRAME, "#404040", 4.25), highlight("p0s1", JIG_BODY, "#b3b3ff")]
+    assert kept(page, (363, 272), shapes, JIG_WORDS) == ["p0s0", "p0s1"]
+
+
+def test_a_panel_under_a_ring_frame_left_in_the_background_stays_there_too() -> None:
+    """tcb2 p1: an orange area under the ring frame shows through the white translucent body,
+    but kept native it would hide the ring and its title bar, which stay in the background."""
+    orange: Box = (28.35, 102.05, 311.81, 243.78)
+    frame: Box = (28.35, 114.32, 334.49, 160.65)
+    body: Box = (29.76, 132.52, 333.07, 159.23)
+    page = fill(orange, (1, 0.8, 0.6), 272) + ring(frame, body, (0.25, 0.25, 0.25), 272) + veiled(body, (1, 1, 1), 272)
+    shapes = [panel("p1s0", orange, "#ffcc99", 0.0), panel("p1s1", frame, "#404040", 4.25),
+              highlight("p1s2", body, "#ffffff")]
+    words: list[Box] = [(43.94, 117.63, 99.22, 128.53), (43.94, 140.08, 217.6, 150.99)]
+    assert kept(page, (363, 272), shapes, words) == ["p1s2"]

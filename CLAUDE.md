@@ -467,7 +467,8 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   dropped (`stacked`), a |-| bar is a short line (`bar_at_end`; `tests/test_grown_heads.py`).
 - `shape`: opaque panels such as beamer blocks (title bar + body built to survive resizing; a neighbour block's soft-masked shadow is no panel its shadow would fall onto, `blocks`).
   Render keeps a panel showing its fill on 90% of its samples clear of text, pictures and the shapes
-  kept over it (`render.keep_visible_shapes`, top down: a titled tcolorbox's frame under its body).
+  kept over it (`render.keep_visible_shapes`, top down: a titled tcolorbox's frame under its body;
+  seen mixed through a translucent one, `Veil`: a jigsaw ring frame is none; none under a dropped shape that shows).
   Frames (`frame_of`): a fully framed box (`\fcolorbox`, tcolorbox, `frame=single`) is a panel
   with an outline, a partial or bare frame rule shapes (`rule_frames`; the only two rules of an
   extent around code starting where they do are frame=lines/tb, `lines_frames`, `framed_listing`,
