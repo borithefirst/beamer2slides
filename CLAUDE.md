@@ -965,6 +965,23 @@ markers.
 - What a request cannot say is **reported, not guessed**: bullet nesting levels and glyphs
   (`unwritten_levels`, `unwritten_glyphs`), picture sizes and alt text, unmodelled properties
   (`doc_ir.unmodelled`). What a sync deletes is listed first in the report.
+- **The file's reader takes ordinary HTML** (`doc_ir._Reader`, docs/google-docs.md "Ordinary HTML at
+  the door"): cells with bare text, `<div>`/`<blockquote>`/`<body>` text, `<br>` (ends the paragraph,
+  as the importer does), `<pre>` (a paragraph per line, no-break spaces), optional end tags, a table
+  in a cell (read and kept; edits inside it are *not* written, and that is said), colours by name.
+  Markup may be ignored, **words never**: text in a list, a row or an unknown tag is `stray` and
+  refuses the file. `push` sends `to_html` of what was read, never the page. Its fuzz is
+  `tests/test_doc_html.py::mangled` (every character in a block or in `stray`).
+- **The file is a file**: `fuzz_docs.as_file` / judge `file_unsettled` read a settled file through
+  `to_html` -> `from_html`; what the dialect cannot say plans requests for ever (a list opening on an
+  indented item, `_list_html(base)`).
+- **Offline Google** (`devtools/doc_offline.py`: Docs + Drive over `doc_world`, an importer, a call
+  log; `offline()`): the real `push`/`sync`/`adopt` run on it (`tests/test_doc_offline.py`,
+  `fuzz_docs --through commands`, `tools/docs_offline.py push|edit|sync|show|adopt` = the product
+  with no account, round trips listed). Scale: `tools/doc_bench.py` (2,000 blocks: plan 0.26 s).
+  A sync that writes nothing is 3 calls, side by side (`doc_sync.same_base`, settle's `read`).
+- A moved table's neighbours are put back as read before the structural batch
+  (`doc_merge.mend_requests`); `embedded` sends `<code>` as its font; `as_imported` pairs a pushed Title.
 - Types: the IR is `doc_ir`'s TypedDicts (`Ir`, `Block`, `Run`), variable keys read through
   Literal accessors (`mark_of`, `measure_of`); plans `doc_merge.Plan`/`TabPlan`, reports
   `doc_sync.SyncReport`; requests and replies `google_types`' Docs types. `doc_world.World.apply`

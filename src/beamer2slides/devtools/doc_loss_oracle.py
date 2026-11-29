@@ -838,7 +838,7 @@ def _tab_findings(was: Ir | None, now: Ir, then: Ir | None, said: str,
                     tab, key))
             continue
         out += _words_findings(key, block, base_block, new[key], after_words, said, tab,
-                               words(part_text(was)))
+                               words(part_text(was)), file_blocks.get(key))
         out += _style_findings(key, block, base_block, after_styles, new[key],
                                after_words, said, tab, theme, file_blocks.get(key),
                                dropped=mine is not None and not touched
@@ -1166,7 +1166,7 @@ def _stands(key: str, block: Block, mine: Ir | None, then: Ir | None) -> bool:
 
 def _words_findings(key: str, block: Block, base_block: Block | None, after_block: Block,
                     after_words: Counter[str], said: str, tab: str | None,
-                    tab_was: Counter[str] | None) -> list[Finding]:
+                    tab_was: Counter[str] | None, mine_block: Block | None) -> list[Finding]:
     """Words the reader typed that the document does not say any more."""
     theirs = words(own_words(block))
     was = words(own_words(base_block)) if base_block else Counter[str]()
@@ -1180,12 +1180,38 @@ def _words_findings(key: str, block: Block, base_block: Block | None, after_bloc
     # of this block's. Everything else is measured against the block, as it must be.
     lost = Counter({w: n for w, n in lost.items()
                     if len(w) > 1
-                    and not joined_differently(w, after_words, was, tab_was, theirs)})
+                    and not joined_differently(w, after_words, was, tab_was, theirs)
+                    and not _twin_rewritten(w, block, base_block, mine_block, after_block)})
     if not lost or _named(said, key):
         return []
     return [finding("words_lost", "loss",
                     f"the block {key} lost words the reader typed: "
                     f"{' '.join(sorted(lost))[:80]}", tab, key)]
+
+
+def _twin_rewritten(token: str, block: Block, base_block: Block | None,
+                    mine_block: Block | None, after_block: Block) -> bool:
+    """A word the reader typed beside its own twin, where the source rewrote the twin.
+
+    `WORD` is `\\S+`, so `meadow` and `meadow.` are two tokens. The base said "in
+    meadow.", the reader typed a second one - "in meadow meadow." - and the source made
+    its "meadow." into "willow.": the merge says "in willow meadow.", which is both
+    edits, and the reader's bare `meadow` is now the token `meadow.` and reads as gone
+    (offline chain-8 seed 9400686, shape `between_tables`; the reader's two ops had drawn
+    the same fresh word). Counted as letters instead, nothing is missing: the document
+    has as many as the reader's had, less the ones the source took out of the base.
+
+    Only where the source did take one out - otherwise a twin the base already had
+    would stand in for a word the sync really dropped.
+    """
+    if base_block is None or mine_block is None or not PIECE.fullmatch(token):
+        return False
+
+    def count(of: Block) -> int:
+        return Counter(PIECE.findall(text_of(of)))[token]
+
+    removed = count(base_block) - count(mine_block)
+    return removed > 0 and count(after_block) >= count(block) - removed
 
 
 def _cored(counted: Counter[str]) -> Counter[str]:

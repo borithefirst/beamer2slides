@@ -1648,7 +1648,7 @@ def _blocks_html(blocks: Sequence[Block], depth: int) -> list[str]:
         block = blocks[index]
         if block["kind"] == "item":
             run = _item_run(blocks, index)
-            lines += _list_html(blocks[index:index + run], depth)
+            lines += _list_html(blocks[index:index + run], depth, 0)
             index += run
             continue
         if block["kind"] == "table":
@@ -1687,21 +1687,32 @@ def _item_run(blocks: Sequence[Block], start: int) -> int:
     return end - start
 
 
-def _list_html(items: Sequence[Block], depth: int) -> list[str]:
+def _list_html(items: Sequence[Block], depth: int, base: int) -> list[str]:
+    """A run of items as nested lists, `base` being the level this list's own items have.
+
+    The file says a level by how deep the `<li>` stands and in no other way, so an item
+    deeper than `base` goes into a list of its own inside this one **whether or not an
+    item of this list stands in front of it**. A list that opens on a level-1 item - what
+    is left when a reader deletes the item above an indented one, or drags it away - used
+    to be written at the top like any other, read back as level 0, and then every sync
+    planned the level's change, which no request can write: two requests and a note, for
+    ever, on a document nobody had touched. The same for a step of two levels at once.
+    """
     tag = "ol" if items[0].get("ordered") else "ul"
     pad = " " * depth
     lines, index = [pad + f"<{tag}>"], 0
     while index < len(items):
-        level = items[index].get("level", 0)
-        deeper = index + 1
-        while deeper < len(items) and items[deeper].get("level", 0) > level:
-            deeper += 1
+        if items[index].get("level", 0) > base:
+            deeper = index
+            while deeper < len(items) and items[deeper].get("level", 0) > base:
+                deeper += 1
+            lines += _list_html(items[index:deeper], depth + 1, base + 1)
+            index = deeper
+            continue
         lines.append(pad + f" <li{_key_attr(items[index])}"
                            f"{_paragraph_attrs(items[index])}>"
                            f"{_runs_html(items[index].get('runs', []))}</li>")
-        if deeper > index + 1:
-            lines += _list_html(items[index + 1:deeper], depth + 1)
-        index = deeper
+        index += 1
     lines.append(pad + f"</{tag}>")
     return lines
 
@@ -1858,19 +1869,83 @@ _SCRIPTS_SAID: Final[dict[str, Script]] = {"super": "super", "sub": "sub", "none
 _MARKS_SAID: Final[dict[str, Mark]] = {key: key for key, _ in MARK_FIELDS}
 
 
+#: Tags that have no end tag, so they are never among the open elements.
+_VOID: Final[frozenset[str]] = frozenset({
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source",
+    "track", "wbr"})
+#: Ordinary HTML whose own text is a paragraph, though the dialect never writes one of
+#: them: a file somebody wrote by hand, or a Markdown renderer did (`_Reader`).
+_LOOSE: Final[frozenset[str]] = frozenset({
+    "address", "article", "aside", "blockquote", "body", "caption", "dd", "details", "div",
+    "dt", "figcaption", "footer", "header", "html", "main", "nav", "section", "summary",
+    "td", "th"})
+#: Inline elements: text inside one belongs to whatever holds the element.
+_INLINE: Final[frozenset[str]] = frozenset({
+    "a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "data", "del", "dfn",
+    "em", "font", "i", "ins", "kbd", "label", "mark", "nobr", "q", "s", "samp", "small",
+    "span", "strike", "strong", "sub", "sup", "time", "tt", "u", "var"})
+#: Elements that end the paragraph in front of them, as they do in a browser.
+_ENDS_BLOCK: Final[frozenset[str]] = _LOOSE | {
+    "dl", "figure", "hr", "ol", "pre", "table", "tr", "ul"}
+#: A line break in the file with the indentation around it: layout, read as one space.
+#: The tags that mean inside a `<pre>` what they mean outside one.
+_IN_PRE: Final[frozenset[str]] = frozenset({"br", "pre", "script", "style"})
+_LAYOUT: Final = re.compile(r"[ \t]*\n[ \t\n]*")
+#: What `<mark>` paints, in a browser and so here.
+MARK_HIGHLIGHT: Final = "#ffff00"
+NBSP: Final = "\u00a0"
+_SPACES: Final = re.compile(r" {2,}")
+
+
 class _Reader(HTMLParser):
-    """The dialect's parser. Anything outside the dialect is ignored, not guessed at.
+    """The dialect's parser, and a reader of ordinary HTML that says the same things.
 
-    Markup, that is - never *words*. Text that lands in no block reaches the document
-    through nothing at all, and a sync writes the file again from what the document then
-    says, so it would go without a trace: one mistyped tag (`<it>` for `<li>`) and a
-    person's sentence is dropped twice over, in silence. Such text is collected in
-    `ir["stray"]` and `doc_sync.read_file` refuses the file until it is one the dialect
-    can read whole. The same rule as `checks.lost_ink` and `doc_ir.unmodelled`: what
-    nothing accounts for is said out loud.
+    **The dialect** is what `to_html` writes: one block per line, a block being a `<p>`,
+    an `<h1>`-`<h6>`, an `<li>` or a `<table>` whose cells hold `<p>`s. Reading it back
+    is exact, and nothing below changes what a file `to_html` wrote reads as.
 
-    A value the dialect does not have — a `data-script` of neither `super`, `sub` nor
-    `none`, a `data-off` naming no mark — is markup outside it, and ignored.
+    **Ordinary HTML** is what a person brings to the first `push`: a page written by
+    hand or by a Markdown renderer, which says `<td>words</td>`, nests a `<ul>` inside
+    its `<li>`, leaves `</p>` out, wraps an item in a `<p>`, breaks lines with `<br>` and
+    keeps code in a `<pre>`. All of that is HTML with one meaning, so it is read as that
+    meaning and nothing is guessed - and `push` then writes the file again in the
+    dialect, which is where the person sees what was understood:
+
+    * a block that opens while another is open ends it, as in a browser (`_open`): an
+      unclosed `<p>`, an `<li>` holding a nested list. Before this the open block was
+      dropped with its words, and those words were in no `stray` either - the one way a
+      sentence left a file with nothing said;
+    * text straight inside `<body>`, a `<div>`, `<blockquote>`, `<td>`, `<th>`, `<dt>`,
+      `<dd>`, `<caption>`, `<figcaption>` or one of HTML's sectioning elements is a
+      paragraph (`_LOOSE`), a `<th>`'s a bold one;
+    * the first `<p>` of an `<li>` is the item; cells and rows end where the next one
+      starts; a row shorter than its table (a `colspan`, which the IR has no word for) is
+      filled with empty cells, and that is said (`ir["unsupported"]`);
+    * a `<br>` ends the paragraph and starts another of its kind, which is what Drive's
+      importer does with one (measured 2026-11-28: `<p>a<br>b</p>` comes back as two
+      paragraphs; only inside a `<pre>` is it a soft break);
+    * a `<pre>` is a paragraph per line in `CODE_FAMILY`, its leading and repeated
+      spaces no-break ones: the importer keeps white space nowhere else (measured the
+      same day: runs of spaces collapse and leading ones go, in a `<code>` and under
+      `white-space:pre-wrap` alike, while no-break spaces and empty paragraphs arrive),
+      and a listing without its indentation is another listing;
+    * line breaks inside a block are layout with the indentation around them
+      (`_LAYOUT`), so a paragraph wrapped over several indented lines reads as its words;
+    * a `<section>` is a tab only when it says which (`title`, `data-tab`,
+      `data-parent`): a page divided into bare sections is one document, not a tab each.
+
+    What is still ignored is markup with no counterpart (a class, a `<style>` rule, an
+    `<hr>` - said, since no request can draw one), **never words**. Text that lands in no
+    block reaches the document through nothing at all, and a sync writes the file again
+    from what the document then says, so it would go without a trace: one mistyped tag
+    (`<it>` for `<li>`) and a person's sentence is dropped twice over, in silence. Such
+    text - straight inside a list, a table or a row, or in any tag this reader does not
+    know - is collected in `ir["stray"]` and `doc_sync.read_file` refuses the file until it is
+    one that can be read whole. The same rule as `checks.lost_ink` and
+    `doc_ir.unmodelled`: what nothing accounts for is said out loud.
+
+    A value the dialect does not have - a `data-script` of neither `super`, `sub` nor
+    `none`, a `data-off` naming no mark - is markup outside it, and ignored.
     """
 
     def __init__(self) -> None:
@@ -1886,11 +1961,23 @@ class _Reader(HTMLParser):
         self.row: list[list[Block]] | None = None
         self.table: Block | None = None
         self.target: list[Block] = self.ir["blocks"]  # the blocks of the tab being read
+        #: The tables around the one being read, innermost last: each with its open row
+        #: and the cell the inner table stands in.
+        self.outer: list[tuple[Block, list[list[Block]], list[Block]]] = []
+        self.open: list[str] = []            # the elements open now, outermost first
+        self.sections: list[bool] = []       # one per open <section>: is it a tab?
+        self.pre: list[Run] | None = None    # the runs of the <pre> being read
+        self.head = False                    # the open cell is a <th>: its words are bold
+        self.trailing = False                # the block's last text ended on a line break
+        self.broken = False                  # the open block was started by a <br>
+        self.said: set[str] = set()          # what `_note` has said once already
 
     # -- helpers
 
     def _style(self) -> Style:
         style: Style = {}
+        if self.head:
+            style["bold"] = True
         for frame in self.marks:
             apply_style(style, frame)
         return style
@@ -1900,6 +1987,13 @@ class _Reader(HTMLParser):
             self.cell.append(block)
         else:
             self.target.append(block)
+
+    def _note(self, what: str, line: str) -> None:
+        """Markup that says something no block can: named once, in `unsupported`, which
+        every command's report carries."""
+        if what not in self.said:
+            self.said.add(what)
+            self.ir.setdefault("unsupported", []).append(line)
 
     def _lost(self, cell: Sequence[Block]) -> None:
         """The words of a cell no table takes. A `<td>` outside a `<tr>`, a `<tr>` whose
@@ -1912,21 +2006,171 @@ class _Reader(HTMLParser):
         for block in cell:
             if text := runs_text(block.get("runs", [])).strip():
                 self.ir.setdefault("stray", []).append(" ".join(text.split()))
+            for row in block.get("rows", []):
+                for inner in row:
+                    self._lost(inner)
 
     def _open(self, block: Block) -> None:
+        """Start a block. One still open ends here, with its words: a `<p>` nobody
+        closed, an `<li>` whose nested list starts."""
+        self._close()
         self.block = block
 
-    def _close(self) -> None:
+    def _end_chip(self) -> None:
+        """The chip being read goes into its block. One whose `</span>` never came ends
+        where its block does, or where the next chip starts; one outside every block has
+        its words said like any others there (`stray`)."""
+        chip, self.chip = self.chip, None
+        if chip is None:
+            return
         if self.block is not None:
-            self.block["runs"] = merge_runs(self.block.get("runs", []))
-            self._emit(self.block)
-            self.block = None
+            self.block.setdefault("runs", []).append(chip)
+            self.trailing = False
+        elif text := chip["text"].strip():
+            self.ir.setdefault("stray", []).append(" ".join(text.split()))
+
+    def _close(self) -> None:
+        self._end_chip()
+        block, self.block = self.block, None
+        broken, self.broken = self.broken, False
+        trailing, self.trailing = self.trailing, False
+        if block is None:
+            return
+        runs = block.get("runs", [])
+        if trailing and runs and "chip" not in runs[-1]:
+            # The line break before the end tag is the file's layout, not a space typed.
+            runs[-1]["text"] = runs[-1]["text"].rstrip(" ")
+            if not runs[-1]["text"]:
+                runs.pop()
+        if broken and not runs:
+            return      # a <br> right before the end of its block starts nothing
+        block["runs"] = merge_runs(runs)
+        self._emit(block)
+
+    def _container(self) -> str | None:
+        """The element that text arriving now is straight inside, looking through the
+        inline ones - when it is one whose text is a paragraph (`_LOOSE`)."""
+        for tag in reversed(self.open):
+            if tag in _INLINE:
+                continue
+            return tag if tag in _LOOSE else None
+        return "body"       # a file that never says <body> is inside one all the same
+
+    def _break(self) -> None:
+        """A `<br>`: the block ends and another of its kind starts (the class docstring
+        says why it is not a soft break). The second one has no key - it is new."""
+        if self.pre is not None:
+            self.pre.append({"text": "\n"})
+            return
+        if (was := self.block) is None:
+            return
+        self._close()
+        after: Block = {"kind": was["kind"], "runs": []}
+        if (level := was.get("level")) is not None:
+            after["level"] = level
+        if (ordered := was.get("ordered")) is not None:
+            after["ordered"] = ordered
+        apply_measures(after, was)
+        self.block, self.broken = after, True
+
+    def _end_pre(self) -> None:
+        """The `<pre>` that just closed, as a paragraph per line (the class docstring)."""
+        runs, self.pre = self.pre or [], None
+        lines: list[list[Run]] = [[]]
+        for run in runs:
+            for index, piece in enumerate(run["text"].split("\n")):
+                if index:
+                    lines.append([])
+                if piece:
+                    part = run.copy()
+                    part["text"] = piece
+                    lines[-1].append(part)
+        # The break after <pre> and the one before </pre> are the file's, not the code's.
+        if len(lines) > 1 and not lines[0]:
+            lines.pop(0)
+        if len(lines) > 1 and not lines[-1]:
+            lines.pop()
+        for line in lines:
+            if not runs_text(line).strip():
+                line.clear()    # a line of nothing but indentation is an empty one
+            if line:
+                text = line[0]["text"]
+                kept = text.lstrip(" ")
+                line[0]["text"] = NBSP * (len(text) - len(kept)) + kept
+            for run in line:
+                # Inside a line too: of a run of spaces an import keeps one.
+                run["text"] = _SPACES.sub(lambda m: NBSP * (len(m.group()) - 1) + " ",
+                                          run["text"])
+                if "font" not in run:
+                    run["code"] = True
+            self._emit({"kind": "paragraph", "runs": merge_runs(line)})
+        if len(lines) > 1 or lines[0]:
+            self._note("pre", "<pre>: read as a paragraph per line in "
+                              f"{CODE_FAMILY}, leading and repeated spaces as "
+                              "no-break spaces (an import keeps white space no other way)")
+
+    def _end_cell(self) -> None:
+        self._close()
+        self.head = False
+        if self.cell is None:
+            return
+        if self.row is not None:
+            self.row.append(self.cell)
+        else:
+            self._lost(self.cell)
+        self.cell = None
+
+    def _end_row(self) -> None:
+        self._end_cell()
+        if self.table is not None and self.row is not None:
+            self.table.setdefault("rows", []).append(self.row)
+        elif self.row is not None:
+            for cell in self.row:
+                self._lost(cell)
+        self.row = None
+
+    def _end_table(self) -> None:
+        self._end_row()
+        if (table := self.table) is not None:
+            rows = table.get("rows", [])
+            width = max((len(row) for row in rows), default=0)
+            if any(len(row) < width for row in rows):
+                for row in rows:
+                    row.extend([{"kind": "paragraph", "runs": []}]
+                               for _ in range(width - len(row)))
+                self._note("ragged", "<table>: a row with fewer cells than the others "
+                                     "(a colspan or rowspan, which this file cannot say) "
+                                     "was filled with empty cells")
+            if self.outer:
+                self.table, self.row, self.cell = self.outer.pop()
+                self.cell.append(table)
+                # Read, kept and written back to the file - and that is all: the merge
+                # pairs a cell's paragraphs and has no word for a grid among them, so an
+                # edit made to it here is not written, and is taken back when the file
+                # is regenerated. Said on every read, because nothing else would say it.
+                self._note("nested", "a table inside a table's cell: the file shows it as "
+                                     "the document has it, but an edit made to it in the "
+                                     "file is not written to the document (edit it there)")
+                return
+            self._emit(table)
+        self.table = None
 
     # -- parser
 
     @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attr = dict(attrs)
+        if self.pre is not None and tag not in _INLINE and tag not in _IN_PRE:
+            # A listing has lines and nothing else: whatever block opens inside one (it
+            # may not, in HTML) starts a line of it, and its words stay the listing's.
+            if tag not in _VOID:
+                self.open.append(tag)
+            self.pre.append({"text": "\n"})
+            return
+        if tag in _ENDS_BLOCK:
+            self._close()
+        if tag not in _VOID:
+            self.open.append(tag)
         if tag == "meta":
             content = attr.get("content")
             if attr.get("name") == DOCUMENT_META and content:
@@ -1938,7 +2182,10 @@ class _Reader(HTMLParser):
         elif tag in ("script", "style"):
             self.quiet += 1
         elif tag == "section":
-            self._close()
+            is_tab = any(attr.get(name) for name in ("title", "data-tab", "data-parent"))
+            self.sections.append(is_tab)
+            if not is_tab:
+                return
             part: Ir = {"title": attr.get("title") or "", "blocks": []}
             if data_tab := attr.get("data-tab"):
                 part["tab"] = data_tab
@@ -1954,17 +2201,30 @@ class _Reader(HTMLParser):
                                     "runs": []}, attr))
         elif tag in ("p", "h1", "h2", "h3", "h4", "h5", "h6"):
             if attr.get("class") == "b2s-toc":
+                self._close()
                 toc: Block = {"kind": "toc", "frozen": True, "runs": []}
                 if key := attr.get("id"):
                     toc["key"] = key
                 self._emit(toc)
                 return
+            if (tag == "p" and self.block is not None and self.block["kind"] == "item"
+                    and not self.block.get("runs") and self.open[-2:] == ["li", "p"]):
+                return      # <li><p>: the item's own words, wrapped
             if tag != "p":
                 block: Block = {"kind": "heading", "level": int(tag[1]), "runs": []}
             else:
                 named = attr.get("data-style") or ""
                 block = {"kind": _STYLE_KINDS.get(named, "paragraph"), "runs": []}
             self._open(_said_block(block, attr))
+        elif tag == "br":
+            self._break()
+        elif tag == "hr":
+            self._note("hr", "<hr>: no request draws a horizontal rule, so the document "
+                             "gets none from the file (data-border-bottom on a paragraph "
+                             "draws a line under it)")
+        elif tag == "pre":
+            if self.pre is None:
+                self.pre = []
         elif tag == "img":
             # A picture is a frozen run like a chip — one index unit, never rewritten
             # as text — that a sync can nevertheless create (`doc_merge.writable`).
@@ -1980,6 +2240,7 @@ class _Reader(HTMLParser):
             width, height = _pixels(attr.get("width")), _pixels(attr.get("height"))
             if width and height:
                 run["size"] = [width, height]
+            self.trailing = False
             if self.block is None:
                 # A picture on its own, outside any paragraph: it is one.
                 self._open({"kind": "paragraph", "runs": [run]})
@@ -1987,27 +2248,41 @@ class _Reader(HTMLParser):
             else:
                 self.block.setdefault("runs", []).append(run)
         elif tag == "table":
+            if self.table is not None and self.row is not None and self.cell is not None:
+                self.outer.append((self.table, self.row, self.cell))   # a table in a cell
+                self.row = self.cell = None
+                self.head = False
+            elif self.table is not None:
+                self._end_table()     # the </table> a file left out
             self.table = {"kind": "table", "rows": []}
             if key := attr.get("id"):
                 self.table["key"] = key
         elif tag == "tr":
+            if self.row is not None:
+                self._end_row()      # the </tr> HTML lets a file leave out
             self.row = []
-        elif tag == "td":
+        elif tag in ("td", "th"):
+            if self.cell is not None:
+                self._end_cell()     # and the </td>
             self.cell = []
+            self.head = tag == "th"
         elif tag in ("b", "strong"):
             self.marks.append({"bold": True})
         elif tag in ("i", "em"):
             self.marks.append({"italic": True})
-        elif tag == "u":
+        elif tag in ("u", "ins"):
             self.marks.append({"underline": True})
         elif tag in ("s", "strike", "del"):
             self.marks.append({"strike": True})
-        elif tag == "code":
+        elif tag in ("code", "kbd", "samp", "tt"):
             self.marks.append({"code": True})
+        elif tag == "mark":
+            self.marks.append({"highlight": MARK_HIGHLIGHT})
         elif tag in ("sup", "sub"):
             self.marks.append({"script": "super" if tag == "sup" else "sub"})
         elif tag == "a":
-            self.marks.append({"link": attr.get("href") or ""})
+            # An <a> with no href is an anchor, not a link: it styles nothing.
+            self.marks.append({"link": href} if (href := attr.get("href")) else {})
         elif tag == "span":
             if attr.get("class") == "b2s-chip":
                 chip: Run = {"chip": attr.get("data-chip") or "object", "frozen": True, "text": ""}
@@ -2019,6 +2294,7 @@ class _Reader(HTMLParser):
                     chip["locale"] = locale
                 if mime := attr.get("data-mime"):
                     chip["mime"] = mime
+                self._end_chip()
                 self.chip = chip
                 self.marks.append({})
             else:
@@ -2034,41 +2310,42 @@ class _Reader(HTMLParser):
 
     @override
     def handle_endtag(self, tag: str) -> None:
+        if tag in self.open:
+            while self.open.pop() != tag:
+                pass
+        if self.pre is not None and tag not in _INLINE and tag not in _IN_PRE:
+            return
         if tag == "title":
             self.in_title = False
         elif tag in ("script", "style"):
             self.quiet = max(0, self.quiet - 1)
         elif tag == "section":
             self._close()
-            self.target = self.ir["blocks"]
+            if self.sections and self.sections.pop():
+                self.target = self.ir["blocks"]
         elif tag in ("ul", "ol"):
+            self._close()
             if self.lists:
                 self.lists.pop()
         elif tag in ("li", "p", "h1", "h2", "h3", "h4", "h5", "h6"):
             self._close()
-        elif tag == "td":
-            if self.row is not None:
-                self.row.append(self.cell or [])
-            else:
-                self._lost(self.cell or [])
-            self.cell = None
+        elif tag == "pre":
+            if self.pre is not None:
+                self._end_pre()
+        elif tag in ("td", "th"):
+            if self.cell is None:
+                self.cell = []      # a stray </td> is a cell with nothing in it, as it was
+            self._end_cell()
         elif tag == "tr":
-            if self.table is not None and self.row is not None:
-                self.table.setdefault("rows", []).append(self.row)
-            elif self.row is not None:
-                for cell in self.row:
-                    self._lost(cell)
-            self.row = None
+            self._end_row()
         elif tag == "table":
-            if self.table is not None:
-                self._emit(self.table)
-            self.table = None
-        elif tag in ("b", "strong", "i", "em", "u", "s", "strike", "del", "code", "a",
-                     "span", "sup", "sub"):
-            if tag == "span" and self.chip is not None:
-                chip, self.chip = self.chip, None
-                if self.block is not None:
-                    self.block.setdefault("runs", []).append(chip)
+            self._end_table()
+        elif tag in _LOOSE:
+            self._close()
+        elif tag in ("b", "strong", "i", "em", "u", "ins", "s", "strike", "del", "code",
+                     "kbd", "samp", "tt", "mark", "a", "span", "sup", "sub"):
+            if tag == "span":
+                self._end_chip()
             if self.marks:
                 self.marks.pop()
 
@@ -2077,22 +2354,34 @@ class _Reader(HTMLParser):
         if self.in_title:
             self.ir["title"] = self.ir.get("title", "") + data.strip()
             return
+        if self.quiet:
+            return          # a <script> or a <style>: markup, wherever it stands
         if self.chip is not None:
             self.chip["text"] += data
             return
+        if self.pre is not None:
+            listing: Run = {"text": data}
+            apply_style(listing, self._style())
+            self.pre.append(listing)
+            return
         if self.block is None:
-            # Words no block carries: the white space between the dialect's own lines is
-            # layout and says nothing, anything else is a tag that went wrong (see the
-            # class docstring). Kept whole here; whoever reports it decides how much of
-            # it to quote.
-            if data.strip() and not self.quiet:
+            if not data.strip():
+                return      # the white space between the file's lines says nothing
+            if self._container() is None:
+                # Words no block carries: a tag that went wrong (see the class
+                # docstring). Kept whole here; whoever reports it decides how much of
+                # it to quote.
                 self.ir.setdefault("stray", []).append(" ".join(data.split()))
-            return
+                return
+            self.block = {"kind": "paragraph", "runs": []}
         # Newlines in the file are layout, not content: the dialect puts one block per line.
-        text = data.replace("\n", " ")
+        text = _LAYOUT.sub(" ", data)
         runs = self.block.setdefault("runs", [])
-        if not text.strip() and not runs:
-            return
+        if not runs and "\n" in data[:len(data) - len(data.lstrip())]:
+            text = text.lstrip(" ")
+        if not text:
+            return      # nothing but the file's layout in front of the first word
+        self.trailing = "\n" in data[len(data.rstrip()):]
         run: Run = {"text": text}
         apply_style(run, self._style())
         runs.append(run)
@@ -2103,16 +2392,24 @@ class _Reader(HTMLParser):
         open `<td>` and `<tr>`, whose own end tags never came.
         """
         self._close()
+        if self.pre is not None:
+            self._end_pre()
         if self.cell is not None:
             self._lost(self.cell)
             self.cell = None
         for cell in self.row or []:
             self._lost(cell)
         self.row = None
-        for row in (self.table.get("rows", []) if self.table is not None else []):
-            for cell in row:
-                self._lost(cell)
+        tables = [table for table, _, _ in self.outer]
+        cells = [cell for _, row, cell in self.outer for cell in [*row, cell]]
+        if self.table is not None:
+            tables.append(self.table)
+        for table in tables:
+            cells += [cell for row in table.get("rows", []) for cell in row]
+        for cell in cells:
+            self._lost(cell)
         self.table = None
+        self.outer.clear()
 
 
 def _pixels(value: str | None) -> int | None:
@@ -2141,9 +2438,11 @@ def _span_style(style: str) -> Style:
     out: Style = {}
     for key, value in _css(style):
         if key == "color":
-            out["color"] = value
+            if (colour := _colour(value)) is not None:
+                out["color"] = colour
         elif key == "background-color":
-            out["highlight"] = value
+            if (colour := _colour(value)) is not None:
+                out["highlight"] = colour
         elif key == "font-family":
             # Read as written: one name, no fallback list (`_run_html` says why).
             out["font"] = value.strip("'\"")
@@ -2152,6 +2451,39 @@ def _span_style(style: str) -> Style:
             if size:
                 out["fontsize"] = size
     return out
+
+
+#: The colour names of HTML 4, and orange: what a person types instead of a number.
+_COLOURS: Final[dict[str, str]] = {
+    "black": "#000000", "silver": "#c0c0c0", "gray": "#808080", "grey": "#808080",
+    "white": "#ffffff", "maroon": "#800000", "red": "#ff0000", "purple": "#800080",
+    "fuchsia": "#ff00ff", "green": "#008000", "lime": "#00ff00", "olive": "#808000",
+    "yellow": "#ffff00", "navy": "#000080", "blue": "#0000ff", "teal": "#008080",
+    "aqua": "#00ffff", "orange": "#ffa500"}
+_HEX_COLOUR: Final = re.compile(r"#([0-9a-f]{3}|[0-9a-f]{6})$")
+_RGB_COLOUR: Final = re.compile(r"rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$")
+
+
+def _colour(value: str) -> str | None:
+    """A colour the file says, as the `#rrggbb` the document says it back in.
+
+    The dialect writes that and nothing else; a person writes `red`, `#a00` and
+    `rgb(170, 0, 0)` too, and until this read them `doc_merge._rgb` took the first six
+    characters of whatever stood there for hex digits - `color:red` in a file ended a
+    sync in a ValueError. One this cannot read is markup outside the dialect, as a length
+    in an unknown unit is: no colour at all, never a guess.
+    """
+    said = value.strip().lower()
+    if (named := _COLOURS.get(said)) is not None:
+        return named
+    if match := _HEX_COLOUR.match(said):
+        digits = match.group(1)
+        return "#" + (digits if len(digits) == 6 else "".join(d * 2 for d in digits))
+    if match := _RGB_COLOUR.match(said):
+        parts = [int(part) for part in match.groups()]
+        if all(part <= 255 for part in parts):
+            return "#" + "".join(f"{part:02x}" for part in parts)
+    return None
 
 
 def _paragraph_of(attr: Mapping[str, str | None]) -> Measures:
@@ -2174,7 +2506,7 @@ def _paragraph_of(attr: Mapping[str, str | None]) -> Measures:
             value: MeasureValue | None
             match measure:
                 case "shading":
-                    value = said
+                    value = _colour(said)
                 case "border_top" | "border_bottom" | "border_left" | "border_right":
                     value = _border_text(said)
                 case "page_break" | "keep_with_next":

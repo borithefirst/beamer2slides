@@ -19,6 +19,7 @@ Two things are different from the Slides side, and both come from measurement
 
 from __future__ import annotations
 
+import copy
 from bisect import bisect_left
 from collections import Counter
 from difflib import SequenceMatcher
@@ -560,6 +561,47 @@ def tidy_requests(live: Ir) -> list[DocsRequest]:
     return out
 
 
+def mend_requests(before: Ir, after: Ir, shaped: Sequence[Told]) -> list[DocsRequest]:
+    """What puts a moved table's neighbours back as they were read before the move.
+
+    A move deletes the table where the document has it, and where that delete takes a
+    paragraph mark with it - the empty paragraph a body that opens on a table starts
+    with, the mark in front of the body's last table (`_delete_range`) - Docs merges the
+    paragraphs on either side and keeps the first one's style. The block behind comes
+    out of the structural batch wearing it: a heading the reader had just made of the
+    paragraph under the table was body text again. And the words are planned against a
+    read made *after* that batch, so the plan took the damage for the document's own
+    state and nothing ever said so (offline seed 789, shape `opens_on_table`: reader
+    `heading`, source `move` + `collide`; the reader's heading undone).
+
+    `before` is the read the structural batch was planned on and `after` the one made
+    once it was sent; nothing but that batch wrote in between. Only the blocks beside a
+    table `shaped` says was moved are asked about, and only a difference is written:
+    the named style, the bullet, and the paragraph's own measurements whole - the
+    repairs `carry_unimported` makes for a delete in the batch of words, pointed at
+    the read instead of the plan, because here the read *is* what should have stayed.
+    """
+    moved = {told.key for told in shaped if told.moved and told.key}
+    blocks = before["blocks"]
+    wanted: list[Block] = []
+    for index, block in enumerate(blocks):
+        if block.get("kind") != "table" or block.get("key") not in moved:
+            continue
+        for beside in (index - 1, index + 1):
+            if 0 <= beside < len(blocks) and blocks[beside].get("kind") != "table" \
+                    and blocks[beside].get("key"):
+                was = copy.deepcopy(blocks[beside])
+                was["paragraph_merged"] = True
+                wanted.append(was)
+    if not wanted:
+        return []
+    scratch = copy.deepcopy(after)      # `carry_unimported` writes its findings on the blocks
+    if not carry_unimported(scratch, wanted):
+        return []
+    return (restore_bullets(scratch, True) + unimported_requests(scratch)
+            + restore_bullets(scratch, False))
+
+
 def unimported_requests(live: Ir) -> list[DocsRequest]:
     """The styling `carry_unimported` found missing, written with `batchUpdate`.
 
@@ -754,6 +796,8 @@ def _remarked(was: Block, now: Block) -> bool:
     """
     was_styles, now_styles = _char_styles(was), _char_styles(now)
     now_text = block_text(now)
+    if was_styles == now_styles and block_text(was) == now_text:
+        return False   # every character pairs with itself, and each is marked alike
     return any(now_text[i] != FROZEN and now_styles[i] != was_styles[w]
                for w, i in _word_pairs(block_text(was), now_text))
 
@@ -1685,8 +1729,10 @@ def _at_size(size: float) -> Callable[[Run], bool]:
 
 def _mask(block: Block, asks: Callable[[Run], bool]) -> list[bool]:
     """For each index unit of a block's words, whether its run is as `asks` wants."""
-    return [asks(run) for run in block.get("runs", [])
-            for _ in range(doc_ir.utf16_len(run.get("text", "")))]
+    out: list[bool] = []
+    for run in block.get("runs", []):
+        out += [asks(run)] * doc_ir.utf16_len(run.get("text", ""))
+    return out
 
 
 def _gaps(mine: list[bool], live: list[bool], at: int) -> list[list[int]]:
@@ -2726,15 +2772,45 @@ def text_requests(live: Block, target: str) -> list[DocsRequest]:
     """deleteContentRange / insertText turning a live block's text into `target`.
 
     Back to front, so the indices of the edits still to come stay valid, and never
-    across a frozen run: those characters are equal on both sides by construction,
-    so the diff never puts a hunk through one.
+    across a frozen run: no request can retype a chip, so a hunk that holds one is not
+    written.
+
+    Which is why the words are compared **between the chips**, stretch by stretch,
+    whenever both sides hold the same number of them. Compared whole, the matcher is
+    free to pair a word in front of a chip with the same word behind it: the source made
+    "zephyr [Ada] before [date]" into "meadow [Ada] zephyr [date]", the matcher kept
+    `zephyr` and read the rest as an insert and a delete that each took a chip along,
+    both hunks were skipped, and nothing was written at all - the file was then
+    regenerated from the document and the source's rewording was gone, with a report
+    that said nothing (offline chain-4 seed 54605, shape `chips`). A chip is a fixed
+    point of the paragraph; diffing around it is what "never across a frozen run" was
+    always meant to say.
     """
     current = block_text(live)
     if current == target:
         return []
     at = _positions(live)
+    mine, theirs = target.split(FROZEN), current.split(FROZEN)
+    if len(mine) != len(theirs):
+        # A chip added or taken away: the stretches do not pair, and the whole text is
+        # compared as it always was, a hunk through a chip left unwritten.
+        return _hunk_requests(at, 0, current, target)
+    out: list[DocsRequest] = []
+    starts: list[int] = []
+    offset = 0
+    for stretch in theirs:
+        starts.append(offset)
+        offset += len(stretch) + 1
+    for start, was, now in reversed(list(zip(starts, theirs, mine))):
+        out += _hunk_requests(at, start, was, now)
+    return out
+
+
+def _hunk_requests(at: Sequence[int], offset: int, current: str, target: str) -> list[DocsRequest]:
+    """The edits turning `current`, which starts `offset` characters into its block, into
+    `target`; `at` says where each character of the block stands in the document."""
     a, b = tokens(current), tokens(target)
-    offsets = [0]
+    offsets = [offset]
     for token in a:
         offsets.append(offsets[-1] + len(token))
     out: list[DocsRequest] = []
@@ -2743,7 +2819,7 @@ def text_requests(live: Block, target: str) -> list[DocsRequest]:
             continue
         start, end = at[offsets[i1]], at[offsets[i2]]
         insert = "".join(b[j1:j2])
-        if FROZEN in current[offsets[i1]:offsets[i2]] or FROZEN in insert:
+        if FROZEN in "".join(a[i1:i2]) or FROZEN in insert:
             continue  # never rewrite a chip
         # The new words go in at the *end* of the hunk, before the old ones leave.
         # Docs gives inserted text the style of the character in front of it, so

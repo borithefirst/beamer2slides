@@ -309,9 +309,13 @@ def _write_structure(world: doc_world.World, tab: str | None, ours: Ir, base: Ir
     for _ in range(3):
         if not result.structure:
             break
+        before = doc_world.part_ir(world, tab, ours, base)
         _send(world, doc_merge.on_tab(result.structure, tab), seen)
         shaped += result.shaped
         theirs = doc_world.part_ir(world, tab, ours, base)
+        if mend := doc_merge.mend_requests(before, theirs, result.shaped):
+            _send(world, doc_merge.on_tab(mend, tab), seen)
+            theirs = doc_world.part_ir(world, tab, ours, base)
         found = doc_merge.recover_tables(
             was, theirs, {key for t in result.shaped if (key := t.key)})
         anchored = doc_merge.anchor_tables(theirs, result.shaped)
@@ -1609,13 +1613,62 @@ def _settled(world: doc_world.World, ours: Ir, base: Ir, step: int,
         return [oracle.finding("unsettled", "report",
                                f"step {step}: the second sync is refused: {refused.why}",
                                None, None)]
+    if report["requests"]:
+        return [oracle.finding(
+            "unsettled", "report",
+            f"step {step}: a second sync still writes {report['requests']} request(s): "
+            f"{'; '.join(report['applied'][:3])}", None, None)]
+    seen["settled"] += 1
+    return _file_settled(world, ours, base, step, seen)
+
+
+def as_file(ir: Ir) -> Ir:
+    """The file as a sync reads it: written by `to_html`, read by `from_html`, keyed, its
+    pictures hashed (`doc_sync.read_file`, the world's stand-in for a hash).
+
+    Everywhere else in a round the "file" is the IR the settle handed back, which no
+    real sync ever sees: the IR is written to HTML and the HTML is what the next sync
+    reads. Whatever the dialect cannot say, or says and reads back otherwise, is a
+    difference between those two that only this function makes.
+    """
+    back = doc_ir.key_blocks(doc_ir.from_html(doc_ir.to_html(ir)))
+    if stray := back.get("stray"):
+        raise ValueError(f"the file the settle wrote has words in no block: {stray[:3]}")
+    for part in doc_ir.parts(back):
+        for block in doc_ir._all_blocks(part["blocks"]):
+            for run in oracle.runs_of(block):
+                src = run.get("src", "")
+                if run.get("chip") == "image" and src.startswith("media/"):
+                    run["sha"] = "sha-" + src[len("media/"):].rsplit(".", 1)[0]
+    return back
+
+
+def _file_settled(world: doc_world.World, ours: Ir, base: Ir, step: int,
+                  seen: Counter[str]) -> list[Finding]:
+    """And the same question with the file read as a file (`as_file`): a sync of a
+    document nobody touched, from the file the last sync wrote, writes nothing.
+
+    Found on its first 600 rounds (2026-11-28): a list that opens on an indented item
+    was written at the top level and came back at level 0, so every later sync planned
+    a level change no request can write - two requests and a note, for ever; and a
+    paragraph left opening on a space before a styled word (a reader deleted its first
+    word) was read without the space, which the next sync then took out of the document.
+    """
+    spare = world.copied()
+    try:
+        report, _, _ = sync_once(spare, as_file(ours), copy.deepcopy(base), Counter())
+    except Refused as refused:
+        return [oracle.finding("file_unsettled", "report",
+                               f"step {step}: the sync from the file as written is "
+                               f"refused: {refused.why}", None, None)]
     if not report["requests"]:
-        seen["settled"] += 1
+        seen["settled from the file"] += 1
         return []
     return [oracle.finding(
-        "unsettled", "report",
-        f"step {step}: a second sync still writes {report['requests']} request(s): "
-        f"{'; '.join(report['applied'][:3])}", None, None)]
+        "file_unsettled", "report",
+        f"step {step}: the file, written and read back, still plans "
+        f"{report['requests']} request(s): {'; '.join(report['applied'][:3])} "
+        f"{'; '.join(report['notes'][:2])}", None, None)]
 
 
 def _grid(block: Block | None) -> tuple[int, int] | None:
@@ -2175,6 +2228,9 @@ def offline_round(seed: int, chain: int, script: Script | None,
 
 #: What counts as the same failure, to the shrinker: the findings that still fail.
 Still = Callable[[list[Finding]], list[Finding]]
+#: What plays a round: `run_script` (the in-memory driver) or
+#: `fuzz_docs_commands.run_script` (through the real commands, `--through commands`).
+Play = Callable[[Script, Counter[str]], list[Finding]]
 
 
 def shrink(script: Script, rounds: int, still: Still | None) -> Script:
@@ -2186,6 +2242,11 @@ def shrink(script: Script, rounds: int, still: Still | None) -> Script:
     reduction at all — it would shrink the new defect away and print a reproduction
     of an old one. `rounds` bounds the reductions tried (200 from the command line).
     """
+    return shrink_with(script, rounds, still, run_script)
+
+
+def shrink_with(script: Script, rounds: int, still: Still | None, play: Play) -> Script:
+    """`shrink`, each reduction played by `play`."""
     fails: Still = still or oracle.failures
     best = script
     tried = 0
@@ -2196,7 +2257,7 @@ def shrink(script: Script, rounds: int, still: Still | None) -> Script:
             tried += 1
             if tried > rounds:
                 break
-            if fails(_quiet(candidate)):
+            if fails(_quiet_with(candidate, play)):
                 best, changed = candidate, True
                 break
     return best
@@ -2217,8 +2278,12 @@ def _reductions(script: Script) -> Iterator[Script]:
 
 
 def _quiet(script: Script) -> list[Finding]:
+    return _quiet_with(script, run_script)
+
+
+def _quiet_with(script: Script, play: Play) -> list[Finding]:
     try:
-        return run_script(script, Counter())
+        return play(script, Counter())
     except Exception:                                  # noqa: BLE001
         return [oracle.finding("crash", "loss", "the harness itself raised", None, None)]
 
@@ -2358,12 +2423,19 @@ def _unknown(found: list[Finding]) -> list[Finding]:
 
 def run_offline(rounds: int, seed: int, chain: int, do_shrink: bool,
                 shape: str | None, strict: bool) -> int:
+    return run_offline_with(rounds, seed, chain, do_shrink, shape, strict, run_script, "")
+
+
+def run_offline_with(rounds: int, seed: int, chain: int, do_shrink: bool,
+                     shape: str | None, strict: bool, play: Play, flag: str) -> int:
+    """`run_offline`, every round played by `play`; `flag` is what a replay line adds
+    to say which driver it was (`--through commands`)."""
     seen: Counter[str] = Counter()
     started, bad = time.time(), 0
     hit: Counter[str] = Counter()
     for n in range(rounds):
         script = draw(seed + n, chain, shape)
-        found = offline_round(seed + n, chain, script, seen)
+        found = play(script, seen)
         unknown, known = triage(found)
         hit.update(known)
         if not unknown and not (strict and known):
@@ -2373,12 +2445,12 @@ def run_offline(rounds: int, seed: int, chain: int, do_shrink: bool,
         print(oracle.describe(found))
         print(describe_script(script))
         if do_shrink:
-            small = shrink(script, 200, _unknown if unknown else None)
+            small = shrink_with(script, 200, _unknown if unknown else None, play)
             if small != script:
                 print("  shrunk to:")
                 print(describe_script(small))
-                print(oracle.describe(_quiet(small)))
-        print("  replay: --replay %d --chain %d" % (seed + n, chain))
+                print(oracle.describe(_quiet_with(small, play)))
+        print("  replay: --replay %d --chain %d%s" % (seed + n, chain, flag))
     took = time.time() - started
     print(f"\n{rounds} rounds, chain {chain}, {bad} failed, "
           f"{rounds / max(took, 1e-9):.1f} rounds/s")
@@ -2423,6 +2495,10 @@ def main(argv: list[str] | None) -> int:
     ap.add_argument("--shape", choices=SHAPES)
     ap.add_argument("--replay", type=int)
     ap.add_argument("--no-shrink", action="store_true")
+    ap.add_argument("--through", choices=["memory", "commands"], default="memory",
+                    help="memory (default): the in-memory re-implementation of the sync; commands: "
+                         "the real doc_sync.adopt/sync on a temporary folder against the offline "
+                         "Google (devtools/doc_offline.py)")
     ap.add_argument("--strict", action="store_true",
                     help="fail on the known defects too (KNOWN): how a fix is checked")
     args = ap.parse_args(argv)
@@ -2430,24 +2506,29 @@ def main(argv: list[str] | None) -> int:
     shape: str | None = args.shape
     strict: bool = args.strict
     shrinking = not args.no_shrink
+    play: Play = run_script
+    flag = ""
+    if args.through == "commands":
+        from . import fuzz_docs_commands
+        play, flag = fuzz_docs_commands.run_script, " --through commands"
     if args.replay is not None:
         replay: int = args.replay
         script = draw(replay, chain, shape)
-        found = offline_round(replay, chain, script, Counter())
+        found = play(script, Counter())
         print(describe_script(script))
         print(oracle.describe(found))
         unknown, known = triage(found)
         for bug in known:
             print(f"  known: {bug}")
         if oracle.failures(found) and shrinking:
-            small = shrink(script, 200, _unknown if unknown else None)
+            small = shrink_with(script, 200, _unknown if unknown else None, play)
             print("shrunk to:")
             print(describe_script(small))
-            print(oracle.describe(_quiet(small)))
+            print(oracle.describe(_quiet_with(small, play)))
         return 1 if unknown or (strict and known) else 0
     rounds: int = args.rounds
     seed: int = args.seed
-    return run_offline(rounds, seed, chain, shrinking, shape, strict)
+    return run_offline_with(rounds, seed, chain, shrinking, shape, strict, play, flag)
 
 
 if __name__ == "__main__":

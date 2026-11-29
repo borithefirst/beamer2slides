@@ -32,7 +32,7 @@ deck someone built in Slides and get a beamer source that compiles back to the s
 - **Your Drive stays private.** Its only Drive scope is `drive.file` (the files it creates itself),
   and pictures travel inside an imported .pptx, never behind a public link.
 - **Google Docs and agents too.** The same three-way loop keeps an HTML file and a Google Doc in
-  sync ([`docs push|sync|adopt`](docs/google-docs.md)), and eleven [agent tools](docs/agent-tools.md)
+  sync ([`docs push|sync|adopt`](docs/docs-guide.md), the study behind it in [google-docs.md](docs/google-docs.md)), and eleven [agent tools](docs/agent-tools.md)
   with an MCP server (`beamer2slides-mcp`) offer every journey with typed results and refusals.
 
 ![Google's render of four slides left of a moving divider, the page adopt's beamer source compiles to right of it](docs/media/adopt-swipe.gif)

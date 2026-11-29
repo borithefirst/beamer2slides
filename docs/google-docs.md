@@ -1151,6 +1151,170 @@ same door as any other stray text. Found the other way round, by a live test who
 helper moved a single line of a multi-line table — a mistake a person hand-editing the
 file makes as readily.
 
+### Ordinary HTML at the door
+
+The dialect is what `to_html` writes; what a person brings to the first `push` is a page
+written by hand or by a Markdown renderer. Tried on one (2026-11-28, the page in
+`tests/test_doc_html.py`), the reader did three different things, and only one of them was
+the refusal above:
+
+| The page said | The reader did |
+|---|---|
+| `<td>alpha</td>`, `<div>words</div>`, `<pre>code</pre>`, a `<caption>` | refused the file (`stray`) - honest, and it meant that no ordinary table, code block or `<div>` could be pushed at all |
+| `<li>outer<ul><li>inner</li></ul></li>` - how valid HTML nests a list | **dropped "outer" in silence**: the inner `<li>` overwrote the open block, so the words were in no block and in no `stray` |
+| `<p>one<p>two` - `</p>` is optional in HTML | **dropped "one" in silence**, the same way |
+| `a<br>b` | read "ab" |
+| `<section>` with no attributes | a document tab, named "" |
+| `<script>` inside an open block | its source, as words |
+
+`doc_ir._Reader` now reads ordinary HTML as what it means, and `push` writes the file again
+in the dialect, which is where the person sees what was understood. Its docstring is the
+list; the rule is unchanged - markup may be ignored, **words never** - and what makes it
+checkable is a campaign of its own: a page's tags are dropped, mistyped, added and swapped
+(`tests/test_doc_html.py::mangled`), and every character a browser would show must be in a
+block or in `stray`, and a page read whole must read the same from its dialect form. It
+found the two silent drops above and four more (a second `<pre>` or `<table>` opening
+inside the first threw the first away; a chip whose `</span>` never came went with its
+block; a run of nothing but no-break spaces at the head of a paragraph was taken for
+layout - a reader's own document can say that one; an `<a>` with no `href` was a link to
+nowhere that never merged with its neighbours). 60,000 seeds over three pages run clean;
+1,200 are kept in the suite.
+
+Text straight inside a list, a table, a row or a tag the reader does not know is still
+refused: that is the mistyped `<it>`, and tolerance is for HTML that means something.
+Text straight inside `<body>` is a paragraph, as it is in a browser and in the importer -
+a mistyped block tag there is still caught, because its words are inside the tag nobody
+knows.
+
+**What the importer does with the same page**, measured the same day through Drive (an
+HTML upload converted to a document, read back through its HTML and plain-text exports -
+the Drive connector reaches no `documents.get`, so this is the export's word, not the
+API's):
+
+| In the upload | In the document |
+|---|---|
+| `<p>a<br>b</p>` | **two paragraphs**. Only inside a `<pre>` is a `<br>` (or a newline) a soft break |
+| two or more spaces; leading spaces; `<code>    x</code>`; `white-space:pre-wrap` | collapsed to one; gone |
+| `&nbsp;` runs, also at the head of a paragraph | kept (4 and 8 of them, exactly) |
+| `<p></p>` | an empty paragraph, kept |
+| `<pre>` | one paragraph in Courier with soft breaks and its white space |
+| `<th>` | a plain cell - no bold, no centring |
+| `<td colspan="2">` | a merged cell (the export says `colspan="2"` back) |
+| `<blockquote>`, `<div>`, text straight in `<body>` | plain paragraphs, no indent |
+| `<dt>term</dt><dd>meaning</dd>` | **one** paragraph, "termmeaning" |
+| `<mark>`, `<ins>`, `<kbd>`, `<small>` | no styling at all |
+| `<hr>` | a horizontal rule |
+| a tab character | a space |
+
+So the reader's choices are the importer's where the importer has one (`<br>` ends the
+paragraph), better where it loses something (`<dt>`/`<dd>` are two paragraphs, a `<th>` is
+bold because we send `<b>`, `<mark>` is a highlight because we send the colour), and for a
+listing the one spelling that arrives: a paragraph per line, leading and repeated spaces
+as no-break spaces. `push` sends `to_html` of what was read, never the page itself, so
+nothing here depends on how the importer treats a tag the dialect does not write.
+
+A table inside a table's cell is read (the importer and a document both have them) and
+written back to the file, and that is all: the merge pairs a cell's paragraphs and has no
+word for a grid among them, so an edit made inside one in the file is not written and is
+taken back by the settle. It was worse before - the inner `<table>` threw the outer one
+away - and it is said on every read of such a file (`unsupported`), not fixed.
+
+Owed: a soft break a reader types (Shift+Enter) is U+000B in the document and a literal
+control character in the file, which round-trips offline and which no import can carry -
+the dialect has no spelling for it that survives `push`, and `<br>` cannot be it.
+
+### The file is a file
+
+Every round of the campaign below kept its "file" as the IR the settle handed back. No
+real sync ever sees that: the IR is written with `to_html` and the next sync reads the
+HTML. So whatever the dialect cannot say, or says and reads back otherwise, was a
+difference the campaign could not draw - 21,800 rounds on fresh seeds were clean
+(2026-11-28: 12,000 at chain 4, 700 per shape at chain 8) the same evening this was found
+by reading a settled file as a file (`fuzz_docs.as_file`, judge `file_unsettled`: the
+sync after a sync, from the file as written, plans nothing). Its first 600 rounds failed
+1 in 60:
+
+| What the IR held | What the file said | What every later sync did |
+|---|---|---|
+| a list opening on a level-1 item (a reader deleted, or dragged away, the item above an indented one), or stepping two levels at once | the item at the top of a `<ul>`: level 0 | planned the level's change, which no request can write: 2 requests and the `unwritten_levels` note, **for ever**, on a document nobody touched |
+| a paragraph opening on a space before a styled word (a reader deleted its first word) | `<p> <b>both</b>` - and the reader took a first run of white space for layout | **took the space out of the document**: one `deleteContentRange` nobody asked for |
+
+`_list_html` now nests a list as deep as its first item stands, and only white space
+holding a line break is layout. With the judge in place: 3,000 rounds at chain 2 and 8,000
+at chain 4 found nothing more; 3,000 at chain 8 found one thing, and it was the judge's
+(seed 9400686: a reader typed `meadow` beside the `meadow.` the source was rewriting, the
+merge kept both edits, and the loss oracle counted tokens - `_twin_rewritten`).
+
+### The commands themselves, offline
+
+The campaign's sync was a re-implementation (`fuzz_docs.sync_once`, `settle`, `_report`):
+the planning is the real `doc_merge`, but `doc_sync.push`, `sync` and `adopt` - the base
+in Drive, the file rewritten, the re-plan on a moved revision, the report, the staging of
+pictures - ran only in hand-written unit tests and in the live suite, which needs an
+account. `devtools/doc_offline.py` is a Docs and a Drive over `doc_world.World` that
+satisfy `google_types`' Protocols (`offline()` installs them with `use_services`): a
+refused request is a real 400, a stale `requiredRevisionId` is refused as Google refuses
+it, an HTML upload is imported as the study measured an import (keys, glyphs, Title,
+every `UNIMPORTABLE` attribute and `<code>`'s face do not arrive), and every call is
+logged. On it:
+
+* `tests/test_doc_offline.py` runs the real commands;
+* `fuzz_docs --through commands` plays the same drawn scripts through the real
+  `doc_sync.sync` on a real file (`devtools/fuzz_docs_commands.py`; 73 rounds/s at chain 1
+  against 160 in memory);
+* `tools/docs_offline.py push|edit|sync|show|adopt` is the product with no account: the
+  same output as the CLI, then the API round trips one per line.
+
+What that found, the first evening (2026-11-28):
+
+| Found by | What | Now |
+|---|---|---|
+| a push through the offline importer | a **Title or Subtitle came back from its own push a paragraph**: the importer flattens it, `inherit_keys` pairs blocks of one kind, so the block took a new key and the settle never wrote TITLE back | `doc_sync.as_imported` pairs against the kinds an import leaves |
+| a push of a page with code | **`<code>` came back from its own push as body text**: the importer gives the tag no face (measured again that day), and the settle wrote that into the file | `doc_sync.embedded` sends it as `font-family`, which arrives |
+| commands, chain 1, seed 48 and seed 128 | the two file defects of "The file is a file" above, found independently | fixed there |
+| either driver, seed 789 (`opens_on_table`: reader `heading`, source `move` + `collide`) | **a heading the reader made of the paragraph under a table was undone when the source moved the table**: the move's delete takes the empty paragraph a body-opening table stands behind, Docs merges and keeps the first style, and the words were planned on the read made after the damage | `doc_merge.mend_requests`: a moved table's neighbours go back as they were read before the structural batch |
+| the same harness | `doc_world.latex()` keys the first tab `None` and `attach_latex` looks it up by id, so the in-memory campaign never attached an equation's LaTeX | the commands driver reads it as the settle does; the in-memory one still does not |
+
+After the fixes: 4,000 rounds at chain 1 from seed 0 and 3,000 at chain 4 in memory, 3,000
+at chain 1 and 1,500 + 1,200 at chain 3-4 through the commands, all `--strict`, 0 failed.
+
+**What it still cannot see** is whether `doc_world` and the offline importer are Google.
+Every rule in them was measured once on a live document; none was measured tonight, when
+no token for the Docs API was at hand (the importer's treatment of ordinary HTML was,
+through Drive - "Ordinary HTML at the door").
+
+### How fast
+
+Local work, CPU seconds (`tools/doc_bench.py`: a synthetic document of n blocks, three
+paragraphs edited in the file, `time.process_time`, minimum of 3 interleaved rounds):
+
+| blocks | HTML | plan | whole sync (offline world) | no-op sync |
+|---|---|---|---|---|
+| 100 | 22 KB | 0.01 | 0.08 | 0.05 |
+| 500 | 119 KB | 0.05 | 0.45 | 0.29 |
+| 2,000 | 488 KB | 0.26 | 1.9 | 1.5 |
+
+It was 1.07 s to plan and 10.5 s to sync 2,000 blocks: the plan ran difflib over every
+block nobody had changed (`merge._hunks`, `doc_merge._remarked`), and most of the rest was
+the *instrument* - the world re-measured the tab for every request, so naming 2,000 blocks
+took 38 s (`doc_world._keeps_places`). What is left is linear, and most of it is the world
+reading itself; `to_html` and `from_html` are 14 and 32 ms at 2,000 blocks.
+
+So a sync is its round trips. On a 50-block document (`tools/docs_offline.py` prints them):
+
+| | calls | which |
+|---|---|---|
+| push | 9 | import; read; anchors (one batch); read; tidy; read; `files.get`; base create; document's property |
+| sync that writes | 6 | base ‖ read ‖ comments; batch; read; base update |
+| sync, only the reader edited | 4 | base ‖ read ‖ comments; base update |
+| sync, nobody edited | 3 | base ‖ read ‖ comments |
+
+The first three of a sync run side by side (`in_background`). The last two rows were 5
+each: the settle read the document again though nothing had been sent to it, and uploaded
+a base Drive already held (`doc_sync.same_base`). Not measured tonight: the seconds. On
+the live document of 2026-09 a `documents.get` was the long pole; nothing here changed it.
+
+
 ### Proving nothing is lost
 
 The bargain above is only worth what it can be held to, so the Docs sync is fuzzed the

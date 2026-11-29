@@ -626,8 +626,9 @@ def stray_refusal(path: Path, stray: list[str]) -> str:
     rest = f" and {len(stray) - STRAY_SAID} more" if len(stray) > STRAY_SAID else ""
     return (f"{path.name} says {said}{rest} outside any block, so nothing would carry "
             f"those words into the document.\n"
-            f"  Every block is a <p>, <h1>-<h6>, <li> or <table>: look at the tag around "
-            f"that text (a mistyped <it> for <li>, a tag left open).\n"
+            f"  Words belong in a <p>, <h1>-<h6>, <li> or table cell: look at the tag around "
+            f"that text (a mistyped <it> for <li>, words between a list's items or a "
+            f"table's cells).\n"
             f"  Nothing was read and nothing written.")
 
 
@@ -667,6 +668,16 @@ def embedded(path: Path, ir: Ir) -> Ir:
         local = picture_file(path, run.get("src", ""))
         if local is not None and local.is_file():
             run["src"] = data_uri(local)
+    # And every `<code>` as the face it means. The importer gives the tag no face at all
+    # (measured again 2026-11-28: `<p><code>x</code></p>` arrives in Arial), while one
+    # font name in a `style` arrives verbatim - so a file's code came back from its own
+    # push as body text, and the settle wrote that into the file.
+    for part in doc_ir.parts(out):
+        for block in doc_ir._all_blocks(part["blocks"]):
+            for run in block.get("runs", []):
+                if run.get("code") and not run.get("font"):
+                    run["font"] = doc_ir.CODE_FAMILY
+                    run.pop("code")
     return out
 
 
@@ -826,6 +837,13 @@ def unmodelled_notes(doc: Document, full: bool) -> list[str]:
     every report would carry fifteen lines that never change.
     """
     found = doc_ir.unmodelled(doc)
+    # Every body opens on a section break - one a tab, in every document there is, and
+    # nothing here can rewrite it. Named, it was a note on every sync of every document,
+    # and a note that always fires teaches a person to read past the notes. One past the
+    # opening ones is a section somebody made, and that is still said.
+    opening = found.get(OPENING_BREAK)
+    if opening is not None and opening["count"] <= max(1, len(doc_ir.tabs_of(doc))):
+        del found[OPENING_BREAK]
     if not found:
         return []
     order = sorted(found, key=lambda path: (-found[path]["count"], path))
@@ -838,11 +856,12 @@ def unmodelled_notes(doc: Document, full: bool) -> list[str]:
     # blocks a rewrite would cost something. Naming them is `adopt`'s job, once.
     risky = len(doc_ir.unread_blocks(doc))
     carried = f"{risky} block(s) carry one, and " if risky else ""
-    return [f"{len(order)} kinds of document property this file cannot say "
+    return [f"{len(order)} kind{'s' if len(order) > 1 else ''} of document property this file cannot say "
             f"({', '.join(order[:3])}{rest}); {carried}they survive an edit and go "
             f"with a block written again from nothing"]
 
 
+OPENING_BREAK = "structural.sectionBreak"
 RISKY_BLOCKS = 8        # how many to name before saying how many more there are
 PROPERTIES = 4          # how many of one block's properties to name on its line
 #: The tail of a `rewrite_losses` line. A report's notes are prose, and this is the
@@ -1230,7 +1249,8 @@ def settle(docs: DocsService, ident: str, path: Path, ours: Ir | None, base: Ir 
            planned: Mapping[str | None, list[Block]] | None,
            drive: DriveService | None, problems: list[str] | None,
            name_unmodelled: bool, renamed: str | None,
-           base_fid: str | None, read: tuple[Document, Ir] | None) -> Ir:
+           base_fid: str | None, read: tuple[Document, Ir] | None,
+           stored: StoredBase | None) -> Ir:
     """After a write: read the document, anchor what is new, and let that read be both
     the new base and the new canonical file. File, document and base agree from here.
 
@@ -1247,13 +1267,16 @@ def settle(docs: DocsService, ident: str, path: Path, ours: Ir | None, base: Ir 
     `read` is a read of the document still current, for a caller that has just made
     one and written nothing since (`adopt`): the document cannot have moved, so
     reading it twice in a row is a round trip for nothing. `base_fid` is the base
-    file in Drive this run already found (`load_base`)."""
+    file in Drive this run already found (`load_base`), and `stored` that base as Drive
+    holds it, when this run read it from there: a settle that ends on the very same
+    base uploads nothing (`same_base`)."""
     planned = planned or {}
     doc, live = read if read is not None else _read_both(docs, ident, ours, base)
     for line in unmodelled_notes(doc, name_unmodelled):
-        print(f"  {line}")
         if problems is not None:
-            problems.append(line)
+            problems.append(line)       # said with the report's other notes, once
+        else:
+            print(f"  {line}")
     tidy: list[DocsRequest] = []
     named = 0
     doc_merge.settle_keys(live, planned, base)
@@ -1277,6 +1300,8 @@ def settle(docs: DocsService, ident: str, path: Path, ours: Ir | None, base: Ir 
         live["title"] = renamed
     fetch_pictures(path, live, drive, ident)
     write_file(path, live, ident)
+    if stored is not None and same_base(stored, live):
+        return live     # Drive already says exactly this, and so does the cache beside the file
     refused = store_base(path, live, drive, ident, _generation(base), base_fid=base_fid)
     if refused and drive is not None:
         line = (f"the base could not be stored in Drive ({refused}); the copy in {STATE_DIR}/ "
@@ -1285,6 +1310,21 @@ def settle(docs: DocsService, ident: str, path: Path, ours: Ir | None, base: Ir 
         if problems is not None:
             problems.append(line)
     return live
+
+
+def same_base(stored: Mapping[str, object], live: Ir) -> bool:
+    """Whether the base a settle is about to store is the one Drive already holds.
+
+    A sync of a pair nobody touched ends on the base it started from, and uploading it
+    again was a round trip at the very end of the run, where nothing is left to overlap
+    it with. Compared as the JSON that would be written (`store_base`): without the
+    count that only rises, without where the base file is, and without a picture's
+    `uri`, which Google issues anew on every read.
+    """
+    def said(base: Mapping[str, object]) -> object:
+        kept = {key: value for key, value in base.items() if key not in ("generation", BASE_FID)}
+        return json.loads(json.dumps(_without(kept, "uri"), ensure_ascii=False))
+    return said(stored) == said(dict(live))
 
 
 def _read_both(docs: DocsService, ident: str, ours: Ir | None,
@@ -1431,7 +1471,7 @@ def push(path: Path, name: str | None, new_doc: bool) -> PushReport:
     doc, live = read_document(docs, ident)
     # The importer builds what HTML can say; give what came back the file's keys, and
     # the ordered-ness the import threw away.
-    doc_merge.inherit_keys(source, live)
+    doc_merge.inherit_keys(as_imported(source), live)
     doc_merge.restore_unreadable(live, source)
     plant_ranges(docs, ident, live, None)
     # The other tabs are written the way a sync writes a tab the source added.
@@ -1441,11 +1481,27 @@ def push(path: Path, name: str | None, new_doc: bool) -> PushReport:
     planned: dict[str | None, list[Block]] = {None: source["blocks"]}
     planned.update({w.stamp: w.result.blocks for w in written})
     notes = limits(source)
-    live = settle(docs, ident, path, source, source, planned, drive, notes, True, renamed=None, base_fid=None, read=None)
+    live = settle(docs, ident, path, source, source, planned, drive, notes, True, renamed=None, base_fid=None, read=None,
+                  stored=None)
     blocks = [b for part in doc_ir.parts(live) for b in part["blocks"]]
     return {"document": ident, "url": url(ident), "blocks": len(blocks),
             "anchored": sum(1 for b in blocks if b.get("rangeId")),
             "tabs": len(doc_ir.parts(live)), "notes": notes}
+
+
+def as_imported(source: Ir) -> Ir:
+    """The file's first tab as Drive's importer reads its kinds, for `push` to pair the blocks
+    it got back with the ones it sent: a Title or a Subtitle arrives as a plain paragraph
+    (`class`/`data-style` reach no named style), and `inherit_keys` pairs only blocks of one
+    kind. Without this the imported paragraph took a key of its own, so the settle never
+    learned it was the file's Title, never wrote TITLE back, and the file came back from the
+    push with its Title a paragraph (found by the offline Google, `devtools/doc_offline.py`).
+    A copy: the file's own blocks keep their kinds, which is what the settle writes back."""
+    out = copy.deepcopy(source)
+    for block in out["blocks"]:
+        if block["kind"] in doc_ir.NAMED_KINDS.values():
+            block["kind"] = "paragraph"
+    return out
 
 
 def adopt(document: str, path: Path | None, force: bool,
@@ -1490,7 +1546,8 @@ def adopt(document: str, path: Path | None, force: bool,
     notes = limits(live)
     # Nothing has been written since that read, so the document cannot have moved:
     # `settle` reading it again would be a round trip for the same answer.
-    live = settle(docs, ident, path, None, None, None, drive, notes, True, read=(doc, live), renamed=None, base_fid=None)
+    live = settle(docs, ident, path, None, None, None, drive, notes, True, read=(doc, live), renamed=None, base_fid=None,
+                  stored=None)
     blocks = [b for part in doc_ir.parts(live) for b in part["blocks"]]
     return {"document": ident, "url": url(ident), "file": str(path), "blocks": len(blocks),
             "anchored": sum(1 for b in blocks if b.get("rangeId")),
@@ -1574,9 +1631,18 @@ def sync(path: Path, document: str | None, dry_run: bool,
     if kept:
         info["backup"] = str(kept)
     info["notes"] = troubles + info["notes"] + batched + rewrite_losses(doc, written)
+    # A sync that sent the document nothing has its read still: the settle works on that
+    # one instead of asking for it again, and a base that comes out as Drive has it is
+    # not uploaded (`same_base`). The sync of a pair nobody touched is then the three
+    # reads it opens with, which run side by side, and nothing after them.
+    wrote = bool(tabs.requests or tabs.create or renamed) or any(
+        each.result.requests or each.result.structure or each.shaped or each.attempts
+        for each in written)
     live = settle(docs, ident, path, ours, base,
                   {each.stamp: each.result.blocks for each in written}, drive,
-                  info["notes"], renamed=renamed, base_fid=found.get("fid"), name_unmodelled=False, read=None)
+                  info["notes"], renamed=renamed, base_fid=found.get("fid"), name_unmodelled=False,
+                  read=None if wrote else (doc, document_ir(doc, ident, ours, base)),
+                  stored=stored if where == "drive" else None)
     info["blocks"] = sum(len(part["blocks"]) for part in doc_ir.parts(live))
     info["report"] = str(write_report(path, info))
     return info
@@ -1768,7 +1834,17 @@ def _write_structure(docs: DocsService, ident: str, tab: str | None, ours: Ir, b
             result = doc_merge.plan(was, mine, theirs)
             continue
         shaped += result.shaped
+        before = theirs
         doc, theirs = read_part(docs, ident, tab, ours, base)
+        # The style a moved table's delete handed to the paragraph beside it, taken
+        # back before anything is planned on this read (`doc_merge.mend_requests`).
+        if mend := doc_merge.mend_requests(before, theirs, result.shaped):
+            try:
+                send(docs, ident, doc_merge.on_tab(mend, tab), doc.get("revisionId"), notes=None)
+            except HttpError as err:
+                if not moved_on(err):
+                    raise
+            doc, theirs = read_part(docs, ident, tab, ours, base)
         # A table the *reader* beheaded in the browser carries no range either
         # (`doc_merge.recover_tables`), and this read is the one place that had
         # nobody to recover it: `anchor_tables` then saw a table with no key where

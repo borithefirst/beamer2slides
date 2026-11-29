@@ -52,7 +52,7 @@ request splices are the copy's own.
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, Literal
 
 from .. import doc_ir, doc_merge
@@ -379,42 +379,54 @@ class ParagraphAt:
     mark: ParaMark
 
 
-def paragraphs(units: list[Unit], start: int) -> Iterator[ParagraphAt]:
-    """Every paragraph, in the body and in every cell."""
-    for cont, at in containers(units, start):
-        low, index = 0, at
-        for i, u in enumerate(cont):
-            index += unit_size(u)
-            if isinstance(u, ParaMark):
-                yield ParagraphAt(units=cont, low=low, offset=i,
-                                  first=index - 1 - _run_len(_own(cont[low:i])),
-                                  at=index - 1, mark=u)
-                low = i + 1
+def touching(units: list[Unit], at: int, start: int, end: int) -> Iterator[ParagraphAt]:
+    """Every paragraph the range [start, end) touches - its first index before `end`,
+    its mark at or past `start` - in the body and in every cell: a unit list's own
+    paragraphs first, then each table's cells in turn, each cell before the tables
+    inside it.
 
+    A paragraph's first index is where its own run begins: past the last structural
+    element in front of its mark. A table or a table of contents *ends* the paragraph
+    in front of it, so the paragraph after one begins where it ends, and
+    `documents.get` says so - the named range this world plants on such a block
+    starts after the table. Counting the table into the run put the paragraph's first
+    index back at the table's own start, so `_paragraphs` answered a range aimed at a
+    **cell** with the paragraph standing after the whole table: a source restyle of
+    one cell took the alignment a reader had given that paragraph, and
+    `createParagraphBullets` inside a cell would have bulleted it. Nothing had ever
+    styled a cell until `read_cell_style` and `src_restyle_cell` were drawn, which is
+    why the world could be wrong here for as long as it liked.
 
-def _own(run: Sequence[Unit]) -> Sequence[Unit]:
-    """The units of a paragraph's own run: whatever follows the last structural
-    element in it.
-
-    A table or a table of contents *ends* the paragraph in front of it, so the
-    paragraph after one begins where it ends, and `documents.get` says so - the
-    named range this world plants on such a block starts after the table. Counting
-    the table into the run put the paragraph's first index back at the table's own
-    start, so `_paragraphs` answered a range aimed at a **cell** with the paragraph
-    standing after the whole table: a source restyle of one cell took the alignment
-    a reader had given that paragraph, and `createParagraphBullets` inside a cell
-    would have bulleted it. Nothing had ever styled a cell until `read_cell_style`
-    and `src_restyle_cell` were drawn, which is why the world could be wrong here
-    for as long as it liked.
+    The walk keeps that start as it goes, stops where a paragraph would begin at or
+    past `end`, and enters only a table that reaches into the range. It used to walk
+    every paragraph of the tab and measure each one's run again from its slice, for
+    every paragraph request: a settle bullets each list with a request of its own,
+    and on a 2,000-block document that was 54 of a sync's 68 seconds.
     """
-    for i in range(len(run) - 1, -1, -1):
-        if isinstance(run[i], (Grid, Toc)):
-            return run[i + 1:]
-    return run
-
-
-def _run_len(units: Sequence[Unit]) -> int:
-    return sum(unit_size(u) for u in units)
+    grids: list[tuple[Grid, int]] = []
+    low, index, first = 0, at, at
+    for i, u in enumerate(units):
+        if first >= end:
+            break                    # this paragraph and every one after begin too late
+        n = unit_size(u)
+        if isinstance(u, ParaMark):
+            if start <= index:
+                yield ParagraphAt(units=units, low=low, offset=i, first=first,
+                                  at=index, mark=u)
+            low, first = i + 1, index + n
+        elif isinstance(u, (Grid, Toc)):
+            if isinstance(u, Grid) and index < end and start < index + n:
+                grids.append((u, index))
+            first = index + n
+        index += n
+    for grid, gat in grids:
+        inner = gat + 1
+        for row in grid.rows:
+            inner += 1
+            for cell in row:
+                inner += 1
+                yield from touching(cell, inner, start, end)
+                inner += size(cell)
 
 
 # ---------------------------------------------------------------- the document
@@ -461,6 +473,10 @@ class World:
         # A plain counter, not itertools.count: a world is copied all the time (the
         # campaign tries a second sync on a copy), and copying an iterator is deprecated.
         self._ids = 0
+        # What a batch measured of each tab while its requests change no unit's place
+        # (`_keeps_places`): the tab's end (`_end`), its paragraphs (`_paragraphs`).
+        self._ends: dict[str, int] = {}
+        self._marks: dict[str, list[ParagraphAt]] = {}
 
     def copied(self) -> World:
         """A world of its own, as `copy.deepcopy` would make it, at the cost of its
@@ -533,14 +549,19 @@ class World:
 
     def latex(self) -> dict[tuple[str | None, int], str]:
         """Every equation's LaTeX, by (tab, start) — what `doc_ir.latex_of` digs out of
-        the Markdown export on a live document, since `documents.get` says `{}`."""
+        the Markdown export on a live document, since `documents.get` says `{}`.
+
+        By the tab's id, the first tab's too: that is what a read's part carries and
+        what `doc_ir.attach_latex` looks it up by. The first was keyed None until
+        2026-11-28, so no in-memory round ever attached any - every side was blank
+        alike, and what a sync does with an equation that *says* something was undrawn."""
         out: dict[tuple[str | None, int], str] = {}
         for t in self.tabs:
             for cont, at in containers(t.units, 1):
                 index = at
                 for u in cont:
                     if isinstance(u, Equation):
-                        out[(None if t is self.tabs[0] else t.id, index)] = u.latex
+                        out[(t.id, index)] = u.latex
                     index += unit_size(u)
         return out
 
@@ -562,10 +583,14 @@ class World:
         replies: list[JsonObject] = []
         try:
             for request in requests:
+                if not _keeps_places(request):
+                    self._forget()
                 replies.append(self._one(request) or {})
         except Refused:
             self.tabs = spare
             raise
+        finally:
+            self._forget()
         self.revision += 1
         return {"replies": replies}
 
@@ -782,12 +807,22 @@ class World:
                                 measures=para.measures))
 
     def _paragraphs(self, span: DocsRangeWrite) -> Iterator[ParagraphAt]:
-        """Every paragraph the range touches."""
+        """Every paragraph the range touches.
+
+        Found once for a run of requests that move nothing (`_keeps_places`) and
+        picked from that list after, its marks read again, since a paragraph request
+        gives the paragraph a new mark where the old one stood: a settle bullets
+        every list in one batch, a request per list (11 s of 21 for 2,000 blocks)."""
         tab = self.tab(span.get("tabId"))
         start, end = span["startIndex"], span["endIndex"]
-        for found in paragraphs(tab.units, 1):
+        if (known := self._marks.get(tab.id)) is None:
+            known = self._marks[tab.id] = list(touching(tab.units, 1, 0, self._end(tab) + 1))
+        for found in known:
             if found.first < end and start <= found.at:
-                yield found
+                mark = found.units[found.offset]
+                if not isinstance(mark, ParaMark):
+                    raise ValueError(f"no paragraph mark where one was found: {found.at}")
+                yield found if mark is found.mark else replace(found, mark=mark)
 
     # -- tables
 
@@ -879,11 +914,24 @@ class World:
         span = arg["range"]
         tab = self.tab(span.get("tabId"))
         start, end = span["startIndex"], span["endIndex"]
-        if end <= start or start < 1 or end > tab.end():
+        if end <= start or start < 1 or end > self._end(tab):
             raise Refused(request, f"the range [{start}, {end}) is not in the body")
         ident = self.fresh("nr.")
         tab.named.append(Ranged(id=ident, name=arg["name"], start=start, end=end))
         return {"createNamedRange": {"namedRangeId": ident}}
+
+    def _forget(self) -> None:
+        self._ends.clear()
+        self._marks.clear()
+
+    def _end(self, tab: Tab) -> int:
+        """`tab.end()`, measured once for a run of requests that move nothing
+        (`_keeps_places`): a push or a settle names every block in one batch, which
+        measured the whole tab again per block (quadratic: 38 s for 2,000 blocks)."""
+        if (known := self._ends.get(tab.id)) is not None:
+            return known
+        self._ends[tab.id] = end = tab.end()
+        return end
 
     def _do_deleteNamedRange(self, arg: DeleteNamedRangeRequest,
                              request: DocsRequest) -> None:
@@ -1005,6 +1053,16 @@ def _chars(tab: Tab, start: int, end: int) -> Iterator[tuple[list[Unit], int]]:
             if start <= index < end and isinstance(u, (Char, ParaMark)):
                 yield cont, k
             index += unit_size(u)
+
+
+def _keeps_places(request: DocsRequest) -> bool:
+    """Whether a request leaves every unit where it was: it names a range, or gives
+    paragraphs new marks of the same size."""
+    return (request.get("createNamedRange") is not None
+            or request.get("deleteNamedRange") is not None
+            or request.get("updateParagraphStyle") is not None
+            or request.get("createParagraphBullets") is not None
+            or request.get("deleteParagraphBullets") is not None)
 
 
 def _repara(found: ParagraphAt, para: Para) -> None:
