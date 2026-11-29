@@ -210,7 +210,9 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   no longer known line, nor where a hand-broken line of their run ends past them short of the next
   word (a verse, `run_above`, `wraps`); a one-line paragraph's next line set in `HANG_EM` that TeX
   wrapped is its hanging indent (natbib's \bibhang; `may_hang`: prose, not centred, no number
-  cell, no side content; ir `text_x0` right of `lines[0].x0`, emit's `hangs`); a lettered 'label' set off by a word space is a word, `label_is_word`;
+  cell, no side content; and the line after it no wrap of it back at the first line's edge, a
+  \parindent paragraph's, `hang_holds`; ir `text_x0` right of `lines[0].x0`, emit's `hangs`); two
+  \parindent first lines starting together are two paragraphs, `indented_pair`; a lettered 'label' set off by a word space is a word, `label_is_word`;
   the gutter veto looks only at its rows' block, `block_of`; on a panel the measure ends where its
   left pad mirrors, `inner_right`; a \parindent first line ending at the measure joins the ragged
   line under it, `ends_measure`, set in `PARINDENT_EM` at most (an \hfill line is none); a line opening on a footnote mark under one is the next note,

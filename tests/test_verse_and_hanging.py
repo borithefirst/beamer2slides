@@ -173,3 +173,48 @@ def test_a_justified_column_under_a_wider_paragraph_keeps_its_lines():
     # above it: were that line's end a measure, the column's two lines would not end together)
     found = [text(p) for p in paragraphs(page(rows))]
     assert "distributed protocol implementations of the" in found, found
+
+
+# ---------------------------------------------------------------- \parindent paragraphs after one line
+
+PARINDENT: list[tuple[float, str, list[Word]]] = [
+    (117.37, "CMSSBX10", [("Why", 28.35, 51.24), ("caching", 55.25, 92.64), ("matters", 96.64, 134.85), ("for", 138.86, 152.24),
+                          ("the", 156.24, 172.35), ("tail", 176.35, 192.05), ("latency", 196.04, 231.43), ("of", 235.43, 245.1),
+                          ("requests", 249.1, 290.14)]),
+    (130.92, "CMSS10", [("Consequently,", 44.71, 107.19), ("the", 110.82, 125.23), ("cache", 128.86, 154.26), ("now", 157.9, 176.13),
+                        ("serves", 179.76, 206.56), ("most", 210.2, 232.43), ("requests", 236.07, 273.03), ("from", 276.67, 297.83)]),
+    (144.47, "CMSS10", [("memory", 28.35, 64.41), ("and", 68.06, 84.55), ("the", 88.18, 102.59), ("disk", 106.23, 123.95),
+                        ("stays", 127.6, 149.85), ("idle.", 153.48, 172.17)])]
+
+
+def test_a_parindent_paragraph_after_a_one_line_heading_is_no_hanging_indent():
+    # (codereview7 hang4: \noindent\textbf{...}\par then a \parindent 1.5 em paragraph. Its first
+    # line meets every test of a hang - set in 16.4 pt, "Consequently," too long for the heading's
+    # line - but the line after it returns to the heading's edge as its own wrap ("memory" would
+    # reach 339.0 of 334.5): the heading ran into the paragraph, whose last line was cut off)
+    found = [text(p) for p in paragraphs(page(PARINDENT))]
+    assert found == ["Why caching matters for the tail latency of requests",
+                     "Consequently, the cache now serves most requests from memory and the disk stays idle."], found
+
+
+def test_a_set_in_line_alone_under_one_line_needs_a_clear_wrap_to_hang():
+    # (with no line after it nothing tells a hang from a one-line \parindent paragraph: it hangs
+    # only where its first word runs half an em past the measure - "Consequently," after the
+    # heading reaches 355.9 of 334.5; after a heading ending at 270, 335.8, it is a paragraph)
+    assert len(paragraphs(page(PARINDENT[:2]))) == 1
+    base, font, words = PARINDENT[0]
+    shorter = (base, font, words[:-1] + [("requests", 249.1, 270.0)])
+    assert len(paragraphs(page([shorter, PARINDENT[1]]))) == 2
+
+
+def test_two_parindent_paragraphs_starting_together_stay_apart():
+    # (codereview7 hang3: '... runs a long way.' and 'Notwithstanding that, ...' both start at
+    # 44.71, set in 1.5 em, and the line after the second returns to the 28.35 margin as its wrap:
+    # two \parindent first lines, not one paragraph's lines)
+    rows = [(111.95, "CMSS10", spaced("This opening paragraph is one single line that runs a long way.", 44.71, 330.41)),
+            (125.5, "CMSS10", spaced("Notwithstanding that, a second paragraph starts here, set in by", 44.71, 333.41)),
+            (139.05, "CMSS10", spaced("the paragraph indent, and it wraps over several lines of text so that", 28.35, 334.19)),
+            (152.6, "CMSS10", spaced("its next lines stand at the left margin again as usual.", 28.35, 268.46))]
+    found = [text(p) for p in paragraphs(page(rows))]
+    assert found[0] == "This opening paragraph is one single line that runs a long way.", found
+    assert any(t.startswith("Notwithstanding") and t.endswith("as usual.") for t in found), found

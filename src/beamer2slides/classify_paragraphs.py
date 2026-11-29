@@ -534,6 +534,10 @@ class ParagraphsMixin(LinesMixin):
         # where the line above ends ('…再び' / '外線の番号も…' broken by \\, slide-20250221 s24).
         space = 0.0 if cjk(last.text[-1:]) and cjk(head.text.strip()[:1]) else 0.3 * par.size
         reach = last.x1 + space + first_word
+        if hanging and not self.hang_holds(par, line, pitch, reach, col_right):
+            return False
+        if not hanging and self.indented_pair(par, line, pitch, col_right):
+            return False
         # Two lines ending together (`right`) may be a justified paragraph's, ended at a
         # measure narrower than the page's - unless other lines of the column run further than
         # the next word needs: then they are two short lines ending together by chance, each
@@ -559,6 +563,44 @@ class ParagraphsMixin(LinesMixin):
                 self.hand_broken(par, pitch, col_right):
             return False
         return True
+
+    def line_below(self, line: Line, pitch: float) -> Line | None:
+        """The text line one `pitch` under `line`, of its size and across from it, if any."""
+        return next((l for l in self.all_lines if l.reason is None and l.content and abs(l.size - line.size) <= 0.5
+                     and abs(l.baseline - line.baseline - pitch) <= 0.1 * line.size
+                     and l.x0 < line.x1 and line.x0 < l.x1), None)
+
+    def runs_into(self, line: Line, below: Line, end: float) -> bool:
+        """Whether `below`'s first word would not have fitted after `line` before `end`: TeX
+        wrapped `line` into `below`."""
+        return line.x1 + 0.3 * line.size + line_break_width(below) >= end - 0.5
+
+    def hang_holds(self, par: Paragraph, line: Line, pitch: float, reach: float, col_right: float) -> bool:
+        """Whether the line after `line`, set in from `par`'s one line, bears out a hanging indent.
+        A \\parindent paragraph after a one-line one meets every other test of a hang (its first
+        line set in, its first word too long for the line above), and only the line after it
+        tells them apart: that one returns to the first line's edge as `line`'s own wrap - a hang's
+        next line stays at the hang, and the next entry under it starts a paragraph of its own
+        ('\\noindent\\textbf{Why caching ... requests}' over 'Consequently, ... requests from'
+        over 'memory and the disk stays idle.', codereview7 hang4; the bibliography's 'public.
+        Annual ... 11:563-588.' ends 81 pt short of the next entry's first word). With no line
+        after it, nothing says which: only a word half an em past the measure makes it a hang."""
+        below = self.line_below(line, pitch)
+        if below is None:
+            return reach >= col_right + 0.5 * par.size
+        return not (abs(below.x0 - par.x0) <= 1.5 and self.runs_into(line, below, col_right))
+
+    def indented_pair(self, par: Paragraph, line: Line, pitch: float, col_right: float) -> bool:
+        """Whether `par`'s one line and `line` under it, starting together, are each a paragraph's
+        \\parindent first line: the line after `line` returns to the text margin, set out by a
+        \\parindent, as `line`'s own wrap. Two \\parindent paragraphs, the first of one line,
+        ran together ('... runs a long way.' + 'Notwithstanding that, ...' at 44.71, then 'the
+        paragraph indent, ...' at 28.35, codereview7 hang3)."""
+        if len(par.lines) > 1 or par.bullet or par.first.tab is not None or line.tab is not None:
+            return False
+        below = self.line_below(line, pitch)
+        return below is not None and abs(below.x0 - self.text_margin) <= 1.5 and \
+            0.25 * par.size <= line.x0 - below.x0 <= PARINDENT_EM * par.size and self.runs_into(line, below, col_right)
 
     def wraps(self, line: Line) -> bool:
         """Whether `line` is in a paragraph of several lines built so far (`hand_broken` asks the same)."""
