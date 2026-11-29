@@ -68,6 +68,11 @@ ADDRESS_MARKS = "/:.@?=&#"  # what an address has and a word does not (`link_con
 # their paragraph ended (`continues`). A \small bibliography's entries, \itemsep apart, stand
 # 15.05 pt apart at 11pt (1.38): entries, not one wrapped paragraph (talks ml p14).
 OUTER_PITCH = (1.15, 1.3)
+# The widest \parindent a first line ending at the measure is set in by (`ends_measure`): LaTeX's
+# own 1.5 em (15 pt at 10 pt, quotation's 1.5 em), \setlength{\parindent}{2em} at 2.00 em (layout
+# hunt, quotation.tex). A line \hfill pushed to the margin starts wherever its words leave it:
+# 2.83 em in ('Draft prepared for ... of March', codereview2 t2/right.tex).
+PARINDENT_EM = 2.2
 BOX_PAD = " "   # a padded \colorbox's \fboxsep, highlighted (a no-break space: the box never breaks)
 
 
@@ -302,8 +307,10 @@ class ParagraphsMixin(LinesMixin):
         centred in that measure? A two-line paragraph with a \\parindent first line ends ragged
         on its second, so the two lines never end together: a quotation's 'A longer quotation
         ... first-line' ends at 312.45, its measure 312.67; a ragged \\parindent 2 em paragraph's
-        first line at 333.49 of 334.48 (layout hunt, quotation.tex) - each was cut in two."""
-        if self.has_side_content(first, line):
+        first line at 333.49 of 334.48 (layout hunt, quotation.tex) - each was cut in two. But
+        `first` is set in by a \\parindent, `PARINDENT_EM` at most: a line \\hfill pushed to the
+        margin ends at the measure too, and the line under it joined it (codereview2 t2/right.tex)."""
+        if self.has_side_content(first, line) or first.x0 - line.x0 > PARINDENT_EM * line.size:
             return False
         panel = self.panel_of(line.rect)
         if panel is not None:

@@ -160,7 +160,7 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   no longer known line; a lettered 'label' set off by a word space is a word, `label_is_word`;
   the gutter veto looks only at its rows' block, `block_of`; on a panel the measure ends where its
   left pad mirrors, `inner_right`; a \parindent first line ending at the measure joins the ragged
-  line under it, `ends_measure`; a line opening on a footnote mark under one is the next note,
+  line under it, `ends_measure`, set in `PARINDENT_EM` at most (an \hfill line is none); a line opening on a footnote mark under one is the next note,
   `opens_on_mark`, and a note's ragged line under its mark's line is judged by the wrap tests alone; the margin's fallback ignores text larger than the body; lines smaller than
   the body may stand at its \baselineskip, a size group closed before its \par, `OUTER_PITCH`; the
   next line's first word is a formula it opens on, whole to its word space, `line_break_width`); classify records where wrapped lines start

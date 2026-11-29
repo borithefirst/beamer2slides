@@ -421,3 +421,19 @@ def test_an_arrow_between_words_is_no_formula_to_keep_whole():
                            ("Output", SS10, 10.909, 75.17, 108.0, 90.75)]
     texts = paragraphs(formula_item_page(ITEM_FIRST, opening), 10.9)
     assert "LoRA (Hu and Shen, 2022) trains only" in texts, texts
+
+
+def test_an_hfill_line_ending_at_the_margin_keeps_the_line_under_it_apart():
+    """'\\hfill\\textit{Draft prepared ... of March}\\\\' over 'Short line after.': pushed right
+    to 334.06, the margin mirroring at 334.48, its start 2.83 em in. It ends at the measure as a
+    \\parindent line does, but no \\parindent is that wide (`PARINDENT_EM`), and the two lines
+    were one paragraph with a 31 pt indent (codereview2 t2/right.tex)."""
+    draft = [("Draft", 59.2, 83.3), ("prepared", 86.93, 125.58), ("for", 129.22, 141.41), ("the", 145.05, 159.46),
+             ("steering", 163.1, 198.3), ("committee", 201.94, 249.72), ("meeting", 253.36, 289.33),
+             ("of", 292.96, 301.74), ("March", 305.38, 334.06)]
+    words = words_of(SS12, 14.346, 21.06, [("Right", 8.5, 40.12), ("then", 44.8, 70.51), ("left", 75.2, 94.09)])
+    words += words_of(SS10, 10.909, 70.0, [("Before", 28.35, 60.0), ("it.", 63.6, 75.0)])
+    words += words_of(SSI10, 10.909, 123.6, draft)
+    words += words_of(SS10, 10.909, 137.2, [("Short", 28.35, 52.84), ("line", 56.47, 72.14), ("after.", 75.78, 99.87)])
+    texts = paragraphs(page(PLAIN, words, []), 10.9)
+    assert "Draft prepared for the steering committee meeting of March" in texts and "Short line after." in texts, texts
