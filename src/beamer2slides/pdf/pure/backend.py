@@ -24,7 +24,7 @@ from ..api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_IMAGE, OBJ_PATH, OBJ_
                    EmbeddedImage, Link, PageLink, PageObject, PdfError, UriLink, char_box, font_metrics,
                    glyph_texts, join_surrogates, joins, mul, pixel_bounds, render_matrix, stretch_across, trace,
                    transform_box)
-from ..api import Drawing, ImageInfo, Matrix, Metadata, Rgb, Segment, add_stroke, fill_drawing
+from ..api import Drawing, ImageInfo, Matrix, Metadata, Rgb, Segment, add_stroke, fill_drawing, line_cap
 from .content import FontCache, Parser, PObj
 from .fonts import Font
 from .render import render_page
@@ -341,7 +341,7 @@ class Page:
                                stroke_opacity=_alpha255(o.stroke_alpha) / 255 if o.stroke is not None else 1.0,
                                # (PDFium keeps the dash in floats)
                                width=o.line_width * scale, dash=tuple(float32(v) * scale for v in o.dash),
-                               dash_phase=float32(o.dash_phase) * scale, obj=po.id)
+                               dash_phase=float32(o.dash_phase) * scale, cap=line_cap(o.line_cap), obj=po.id)
         return out
 
     # ------------------------------------------------------------------ bounds, images

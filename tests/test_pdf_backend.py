@@ -504,6 +504,26 @@ HAIRLINES = b"0 0 0 RG 0.1 w 10 30 m 190 30 l S 3 w 10 60 m 190 60 l S /X0 Do"
 HAIRLINE_FORM = (b"/BBox [0 0 400 300] /Matrix [0.5 0 0 0.5 0 0]", b"0 0 0 RG 0.4 w 20 200 m 380 200 l S")
 
 
+CAPS = (b"0 0 0 RG 4 w 10 30 m 12 30 l S 1 J 10 60 m 12 60 l S 2 J 10 90 m 12 90 l S"
+        b" 3 J 10 100 m 12 100 l S 0 J /L0 gs 10 120 m 12 120 l S 1 J 0 0 1 rg 20 20 5 5 re B"
+        b" 30 30 5 5 re f /X0 Do")
+CAPS_FORM = (b"/BBox [0 0 200 150]", b"40 40 m 60 40 l S")
+
+
+def test_a_stroke_carries_its_line_cap(backend: PdfBackend) -> None:
+    """A stroke's cap as PDFium draws it (`J`, an ExtGState's /LC, inherited into a form; 3 and
+    any other number butt): TikZ's round dot is a 1.42 pt line 4 pt wide, no box (codereview4
+    rc.pdf). A fill says none."""
+    from beamer2slides.devtools.render_torture import MEDIA, pdf_bytes
+    doc = backend.open(pdf_bytes([CAPS], [CAPS_FORM], MEDIA, b"", b""))
+    try:
+        assert [(d["type"], d.get("cap")) for d in doc[0].drawings()] == [
+            ("s", "butt"), ("s", "round"), ("s", "square"), ("s", "butt"), ("s", "square"), ("fs", "round"),
+            ("f", None), ("s", "round")]
+    finally:
+        doc.close()
+
+
 def _dark_rows(img: np.ndarray, y: float, zoom: float) -> int:
     """How many pixels of the column at x = 100 pt are dark within 4 pt of page y `y`."""
     column = img[int((y - 4) * zoom):int((y + 4) * zoom), int(100 * zoom), 1]

@@ -1336,6 +1336,7 @@ def _visible(d: Drawing) -> tuple[Drawing, DrawingType] | None:
         part.pop("width", None)
         part.pop("dash", None)
         part.pop("dash_phase", None)
+        part.pop("cap", None)
     else:
         part.pop("fill", None)
         part.pop("fill_opacity", None)
@@ -1345,27 +1346,32 @@ def _visible(d: Drawing) -> tuple[Drawing, DrawingType] | None:
 
 # xdvipdfmx draws a rule (\vrule, \rule) as one stroked line along it, as wide as the rule is
 # thick, where pdfTeX fills its rectangle: beamer's square item bullet came out a line 0 pt wide
-# ([42.29, 103.22, 42.29, 108.06], width 4.84; ML m_sqd_xelatex.pdf), no mark the vector-bullet
-# test could take (0.25 em <= w), and the list lost its bullets. A straight, solid, axis-aligned
-# stroke at least half as wide as it is long draws a box (butt caps, the PDF's default): it is
-# read as the filled rectangle it inks. Rules of a table are hairlines along their length (0.4 pt
-# over 20 pt and more) and stay lines; half is the aspect the vector-bullet test takes (2:1).
+# ([42.29, 103.22, 42.29, 108.06], width 4.84, butt caps; ML m_sqd_xelatex.pdf), no mark the
+# vector-bullet test could take (0.25 em <= w), and the list lost its bullets. A straight, solid,
+# axis-aligned stroke whose ink is at least half as wide as it is long draws a box: it is read as
+# the filled rectangle it inks, its ends where its caps put them (butt at the line's ends, a
+# projecting square w/2 past them). A round cap inks no box: TikZ's dot idiom
+# (`\draw[line width=4pt, line cap=round] (0,0)--(0.05,0)`, codereview4 rc.pdf) is a 5.4 x 4 pt
+# stadium, which read as a 1.42 x 3.99 box made an itemize of such bullets one picture; it stays a
+# stroke, as it was before rules were boxes. Rules of a table are hairlines along their length
+# (0.4 pt over 20 pt and more) and stay lines; half is the aspect the vector-bullet test takes (2:1).
 RULE_BOX = 0.5
 
 
 def _rule_box(d: Drawing) -> Drawing:
     """A stroke that is a rule drawn as a line (xdvipdfmx), as the filled rectangle it inks, or `d`."""
-    items, width = d["items"], d.get("width") or 0.0
-    if d["type"] != "s" or len(items) != 1 or any(v > 0 for v in d.get("dash", ())):
+    items, width, cap = d["items"], d.get("width") or 0.0, d.get("cap", "butt")
+    if d["type"] != "s" or len(items) != 1 or any(v > 0 for v in d.get("dash", ())) or cap == "round":
         return d
     item = items[0]
     if item[0] != "l":
         return d
     (ax, ay), (bx, by) = item[1], item[2]
     length = math.hypot(bx - ax, by - ay)
-    if length < 0.01 or width < RULE_BOX * length or min(abs(bx - ax), abs(by - ay)) > 0.01:
+    reach = width / 2 if cap == "square" else 0.0  # how far past each end the ink goes
+    if length < 0.01 or width < RULE_BOX * (length + 2 * reach) or min(abs(bx - ax), abs(by - ay)) > 0.01:
         return d
-    half_x, half_y = (width / 2, 0.0) if abs(bx - ax) <= 0.01 else (0.0, width / 2)
+    half_x, half_y = (width / 2, reach) if abs(bx - ax) <= 0.01 else (reach, width / 2)
     rect = (min(ax, bx) - half_x, min(ay, by) - half_y, max(ax, bx) + half_x, max(ay, by) + half_y)
     return fill_drawing(items=[("re", rect)], rect=rect, even_odd=False, fill=d.get("color"),
                         fill_opacity=_opacity(d.get("stroke_opacity")), obj=d["object"],

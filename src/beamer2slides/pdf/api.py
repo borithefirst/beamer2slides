@@ -50,6 +50,13 @@ RectItem = tuple[Literal["re"], Box]
 QuadItem = tuple[Literal["qu"], tuple[Point, Point, Point, Point]]
 DrawingItem = Union[LineItem, CurveItem, RectItem, QuadItem]
 DrawingKind = Literal["f", "s", "fs"]
+LineCap = Literal["butt", "round", "square"]
+
+
+def line_cap(code: int) -> LineCap:
+    """A graphics state's line cap (`J`, an ExtGState's /LC) as PDFium's renderer draws it: 1
+    round, 2 projecting square, any other number butt (`CFX_AggDriver`'s switch: 0 and the rest)."""
+    return "round" if code == 1 else "square" if code == 2 else "butt"
 
 MarkParams = dict[str, Union[str, int]]
 Mark = tuple[str, MarkParams]  # (tag, {key: value}) of one marked-content sequence
@@ -173,6 +180,7 @@ class Drawing(_DrawingKeys, total=False):
     # them (floats, not checked or normalised); () and 0 for a solid line.
     dash: tuple[float, ...]
     dash_phase: float
+    cap: LineCap                # how each open end of the stroke is drawn
 
 
 def fill_drawing(*, items: list[DrawingItem], rect: Box, even_odd: bool, fill: Rgb | None, fill_opacity: float,
@@ -183,7 +191,8 @@ def fill_drawing(*, items: list[DrawingItem], rect: Box, even_odd: bool, fill: R
 
 
 def add_stroke(out: list[Drawing], *, items: list[DrawingItem], rect: Box, color: Rgb | None,
-               stroke_opacity: float, width: float, dash: tuple[float, ...], dash_phase: float, obj: int) -> None:
+               stroke_opacity: float, width: float, dash: tuple[float, ...], dash_phase: float, cap: LineCap,
+               obj: int) -> None:
     """A path's stroke onto `out`: its own drawing, or - when the drawing before it is the same
     path's fill with the same items - that fill made "fs" (its keys kept, the stroke's added)."""
     prev = out[-1] if out else None
@@ -193,10 +202,11 @@ def add_stroke(out: list[Drawing], *, items: list[DrawingItem], rect: Box, color
         prev["width"] = width
         prev["dash"] = dash
         prev["dash_phase"] = dash_phase
+        prev["cap"] = cap
         prev["type"] = "fs"
     else:
         out.append({"type": "s", "items": items, "rect": rect, "color": color, "stroke_opacity": stroke_opacity,
-                    "width": width, "dash": dash, "dash_phase": dash_phase, "object": obj})
+                    "width": width, "dash": dash, "dash_phase": dash_phase, "cap": cap, "object": obj})
 
 
 class ImageInfo(TypedDict):

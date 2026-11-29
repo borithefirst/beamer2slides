@@ -30,7 +30,7 @@ from typing import Callable, Iterator, Literal, Mapping, Sequence, TypeVar
 from ..arrays import Pixels
 from .. import interpreter
 from . import wire
-from .api import (Box, Char, Drawing, DrawingItem, DrawingKind, EmbeddedImage, ImageInfo, Link, Metadata,
+from .api import (Box, Char, Drawing, DrawingItem, DrawingKind, EmbeddedImage, ImageInfo, LineCap, Link, Metadata,
                   PageLink, PageObject, PdfBackend, PdfDocument, PdfError, PdfPage, Rgb, UriLink, fill_drawing)
 from .wire import (Wire, as_bool, as_box, as_bytes, as_dict, as_float, as_int, as_list, as_pixels, as_point,
                    as_str, as_tuple, item)
@@ -373,6 +373,16 @@ def _dash(value: Wire) -> tuple[float, ...]:
     return tuple(as_float(v, "a dash length") for v in as_tuple(value, "a stroke's dash"))
 
 
+def _cap(value: Wire) -> LineCap:
+    if value == "butt":
+        return "butt"
+    if value == "round":
+        return "round"
+    if value == "square":
+        return "square"
+    raise wire.WireError(f"a stroke's line cap {value!r}")
+
+
 def _drawing(value: Wire) -> Drawing:
     """A drawing built as the backends build theirs (api.fill_drawing, then a stroke's keys), so
     its keys come in the order they had in the worker."""
@@ -386,7 +396,8 @@ def _drawing(value: Wire) -> Drawing:
                 "stroke_opacity": as_float(item(d, "stroke_opacity", "a stroke"), "stroke_opacity"),
                 "width": as_float(item(d, "width", "a stroke"), "a stroke's width"),
                 "dash": _dash(item(d, "dash", "a stroke")),
-                "dash_phase": as_float(item(d, "dash_phase", "a stroke"), "a stroke's dash phase"), "object": obj}
+                "dash_phase": as_float(item(d, "dash_phase", "a stroke"), "a stroke's dash phase"),
+                "cap": _cap(item(d, "cap", "a stroke")), "object": obj}
     out = fill_drawing(items=items, rect=rect, even_odd=as_bool(item(d, "even_odd", "a fill"), "even_odd"),
                        fill=_rgb(item(d, "fill", "a fill")),
                        fill_opacity=as_float(item(d, "fill_opacity", "a fill"), "fill_opacity"), obj=obj,
@@ -397,6 +408,7 @@ def _drawing(value: Wire) -> Drawing:
         out["width"] = as_float(item(d, "width", "a stroke"), "a stroke's width")
         out["dash"] = _dash(item(d, "dash", "a stroke"))
         out["dash_phase"] = as_float(item(d, "dash_phase", "a stroke"), "a stroke's dash phase")
+        out["cap"] = _cap(item(d, "cap", "a stroke"))
         out["type"] = "fs"
     elif kind != "f":
         assert_never(kind)

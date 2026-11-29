@@ -112,7 +112,8 @@ decorations) is a picture, or baked into a per-slide background picture.
 Details, measurements and edge cases: docs/project-notes.md "What becomes native".
 - `text`: paragraphs, bullet lists (glyph, number, ball and vector bullets with their PDF colour and
   size, `emit.BULLET_SHAPES`, `emit.bullet_level`; a rule xdvipdfmx strokes as a line at least half as wide as
-  long is its filled box, `extract._rule_box`; glyph bullets sized and shaped by their PDF ink,
+  long is its filled box, `extract._rule_box`, to where its cap ends (drawing `cap`; a round one, TikZ's dot,
+  stays a stroke); glyph bullets sized and shaped by their PDF ink,
   `render.glyph_ink` -> bullet `ink`/`fill`, `emit.ink_sized`, an unnumbered ball image by its ink
   too; capped at the largest size of 30% of the item's letters, `emit_text.bullet_cap`; a
   dingbat label always by its ink, `SetBullet.label_icon`; a box holding beamer's ▶ is a .pptx

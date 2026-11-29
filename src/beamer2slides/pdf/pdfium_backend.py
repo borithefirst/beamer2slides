@@ -22,7 +22,7 @@ from ..arrays import Pixels
 from .api import (COLOR_SPACES, LIGATURES, NO_OBJECT, OBJ_FORM, OBJ_IMAGE, OBJ_PATH, OBJ_SHADING, Box, Char,
                   Drawing, DrawingItem, EmbeddedImage, ImageInfo, Link, Mark, MarkParams, Matrix, Metadata, PageLink,
                   PageObject, PdfError, Point, Segment, UriLink, add_stroke, char_box, fill_drawing, font_metrics,
-                  glyph_texts, join_surrogates, joins, mul, pixel_bounds, render_matrix, stretch_across, trace,
+                  glyph_texts, join_surrogates, joins, line_cap, mul, pixel_bounds, render_matrix, stretch_across, trace,
                   transform_box)
 
 if TYPE_CHECKING:
@@ -479,7 +479,7 @@ class Page:
                                color=(color[0] / 255, color[1] / 255, color[2] / 255) if color is not None else None,
                                stroke_opacity=color[3] / 255 if color is not None else 1.0,
                                width=width.value * scale, dash=tuple(v * scale for v in dash),
-                               dash_phase=phase * scale, obj=po.id)
+                               dash_phase=phase * scale, cap=line_cap(R.FPDFPageObj_GetLineCap(handle)), obj=po.id)
         return out
 
     def _trace(self, po: PageObject, filled: bool) -> tuple[list[DrawingItem], Box] | None:
