@@ -381,7 +381,9 @@ a line's added spaces only if Slides sets it within 1% of its PDF width, `emit_t
   `inner_rule`). Every refusal
   names its reason (`classify_state.Refusal`, `tools/diagram_score.py`). Node presets beyond the
   box (CAN, CLOUD, polygons, punched tape, pill; a split rectangle is stacked nodes; a filled
-  closed four-line box, mdframed's TikZ frame, a RECTANGLE) are
+  closed four-line box, mdframed's TikZ frame, a RECTANGLE, and a fill-only one along the top
+  and sides of such an outline, a line of words tall with words under it, its frametitle band,
+  `title_band`: no plot region or progress bar) are
   `classify_shapes.preset_shape`, their `adjust` carried by .pptx templates; connection sites are
   Google's, measured live (its CAN has five). A curved stroke is a chain of ARC template copies
   (`curves.path_pieces`, line `sweep`): custGeom would lose its arrow heads; an arc whose turned

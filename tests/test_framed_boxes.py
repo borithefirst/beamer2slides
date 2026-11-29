@@ -90,6 +90,104 @@ def test_a_filled_four_line_trapezium_is_no_rectangle():
     assert not any(n["shape"] == "RECTANGLE" for e in slide["elements"] if e["kind"] == "diagram" for n in e["nodes"])
 
 
+TITLED = spans([("Key", 38.71, 58.06, 122.87), ("idea", 62.06, 82.27, 122.87)], 0, "CMSSBX10", BODY) + \
+    spans([("Cache", 38.71, 66.22, 142.96), ("the", 69.85, 84.26, 142.96), ("parsed", 87.91, 116.84, 142.96),
+           ("tree,", 120.47, 140.84, 142.96), ("not", 144.48, 159.5, 142.96), ("the", 163.14, 177.55, 142.96),
+           ("source", 181.18, 209.85, 142.96), ("text.", 213.49, 234.26, 142.96)], 2, "CMSS10", BODY)
+TX0, TY0, TX1, TY1 = 28.74, 110.31, 334.09, 129.97
+TITLE_BAND: list[PathItem] = [("l", [[TX0, TY1], [TX0, TY0]]), ("l", [[TX0, TY0], [TX1, TY0]]),
+                              ("l", [[TX1, TY0], [TX1, TY1]])]
+"""mdframed's frametitle= band: three lines from a vertical edge, closed by its fill."""
+
+
+def titled_frame() -> RawDrawing:
+    frame: list[PathItem] = [("l", [[28.55, 150.71], [28.55, 110.11]]), ("l", [[28.55, 110.11], [334.29, 110.11]]),
+                             ("l", [[334.29, 110.11], [334.29, 150.71]]), ("l", [[334.29, 150.71], [28.55, 150.71]])]
+    return drawing(0, "fs", frame, "#fffde9", "#ff8000")
+
+
+def test_an_mdframed_title_band_is_a_node_in_its_frame():
+    # \begin{mdframed}[frametitle={Key idea}, backgroundcolor=yellow!10, linecolor=orange]: the
+    # frame 'fs llll', then the title's band 'f lll' along its top and sides (variations-7); the
+    # band was no shape, and the box, its title and its words one picture
+    slide = classify_page(page(TITLED, [titled_frame(), drawing(1, "f", TITLE_BAND, "#fffde9", None)]), BODY)
+    assert not any(e["kind"] == "image" for e in slide["elements"])
+    nodes = [n for e in slide["elements"] if e["kind"] == "diagram" for n in e["nodes"]]
+    assert [n["shape"] for n in nodes] == ["RECTANGLE", "RECTANGLE"]
+    said = ["".join(r["text"] for p in n["paragraphs"] for r in p) for n in nodes]
+    assert said == ["Cache the parsed tree, not the source text.", "Key idea"], said
+    assert nodes[1]["bbox"] == [TX0, TY0, TX1, TY1] and nodes[1]["stroke"] is None
+
+
+def test_a_fill_only_box_of_three_lines_alone_is_no_node():
+    # the guard: the same band with no frame around it (a \fill box, a chart's bar) is no node
+    slide = classify_page(page(TITLED, [drawing(1, "f", TITLE_BAND, "#fffde9", None)]), BODY)
+    assert not any(e["kind"] == "diagram" for e in slide["elements"])
+
+
+def lines_of(points: list[tuple[float, float]]) -> list[PathItem]:
+    """A closed path of lines through `points`, back to the first."""
+    return [("l", [[x0, y0], [x1, y1]]) for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1])]
+
+
+def framed(k: int, x0: float, y0: float, x1: float, y1: float, width: float) -> RawDrawing:
+    d = drawing(k, "s", [("re", [[x0, y0], [x1, y1]])], None, "#000000")
+    d["width"] = width
+    return d
+
+
+# Fills along three edges of a drawn frame that are no title band (code review 5, band.tex):
+BAND_FREE: dict[str, tuple[list[RawSpan], list[RawDrawing]]] = {
+    # a TikZ progress bar: its fill from the frame's left edge, its words under the frame
+    "progress bar": (spans([("two", 78.38, 94.62, 139.59), ("thirds", 98.25, 123.94, 139.59),
+                            ("done", 127.58, 149.13, 139.59)], 0, "CMSS10", BODY),
+                     [framed(0, 28.75, 107.46, 198.83, 124.47, 0.8),
+                      drawing(1, "f", lines_of([(28.75, 124.47), (28.75, 107.46), (142.13, 107.46), (142.13, 124.47)]),
+                              "#009900", None)]),
+    # the right half of a drawn box shaded, a curve and words over both halves
+    "shaded region": (spans([("unsafe", 127.49, 156.34, 133.86), ("safe", 62.26, 79.85, 165.04)], 0, "CMSS10", BODY),
+                      [framed(0, 28.55, 87.55, 170.28, 172.59, 0.4),
+                       drawing(1, "f", lines_of([(113.59, 172.59), (113.59, 87.55), (170.28, 87.55), (170.28, 172.59)]),
+                               "#ffcccc", None),
+                       drawing(2, "s", [("l", [[28.55, 172.59], [56.89, 115.9]]), ("l", [[56.89, 115.9], [85.24, 144.24]]),
+                                        ("l", [[85.24, 144.24], [141.93, 101.72]])], None, "#0000ff")]),
+    # pgfplots' \addplot[fill=red!20,draw=none] region to the axis' right edge, its tick labels
+    "plot region": (spans([("0", 38.54, 44.0, 180.63), ("1", 76.94, 82.4, 180.63), ("2", 115.34, 120.8, 180.63),
+                           ("3", 153.74, 159.19, 180.63), ("4", 192.14, 197.59, 180.63), ("0", 31.98, 37.44, 173.22),
+                           ("1", 31.98, 37.44, 145.64), ("2", 31.98, 37.44, 118.07), ("3", 31.98, 37.44, 90.49)],
+                          0, "CMSS10", BODY),
+                    [drawing(0, "s", lines_of([(41.27, 169.64), (41.27, 86.91), (194.87, 86.91), (194.87, 169.64)]),
+                             None, "#000000"),
+                     drawing(1, "f", lines_of([(156.47, 169.64), (156.47, 86.91), (194.87, 86.91), (194.87, 169.64)]),
+                             "#ffcccc", None),
+                     drawing(2, "s", [("l", [[41.27, 169.64], [79.67, 114.49]]), ("l", [[79.67, 114.49], [118.07, 142.07]]),
+                                      ("l", [[118.07, 142.07], [194.87, 100.7]])], None, "#0000ff")]),
+}
+
+
+@pytest.mark.parametrize("case", list(BAND_FREE))
+def test_a_fill_along_three_edges_of_a_frame_but_its_top_is_no_title_band(case: str):
+    # a title band runs along the frame's top and both sides, a line of words tall, words under
+    # it: these runs along other edges made a progress bar, a shaded box and a plot diagrams
+    words, drawings = BAND_FREE[case]
+    slide = classify_page(page(words, drawings), BODY)
+    assert not any(e["kind"] == "diagram" for e in slide["elements"]), case
+
+
+def test_a_fill_under_an_outline_of_its_own_box_stays_a_picture():
+    # nor is a box's own fill under a separate outline along all four edges: mwe's
+    # example-image-a, an included PDF (grey 'f llll', its diagonals, its frame 's llll')
+    x0, y0, x1, y1 = 89.57, 60.15, 273.27, 197.92
+    edges: list[PathItem] = [("l", [[x0, y1], [x0, y0]]), ("l", [[x0, y0], [x1, y0]]),
+                             ("l", [[x1, y0], [x1, y1]]), ("l", [[x1, y1], [x0, y1]])]
+    cross: list[PathItem] = [("l", [[x0, y1], [x1, y0]]), ("l", [[x1, y1], [x0, y0]]),
+                             ("l", [[181.42, y1], [181.42, y0]]), ("l", [[x0, 129.03], [x1, 129.03]])]
+    letter = spans([("A", 170.0, 192.0, 140.0)], 0, "CMSS12", 40.0)
+    slide = classify_page(page(letter, [drawing(0, "f", edges, "#bfbfbf", None), drawing(1, "s", cross, None, "#999999"),
+                                        drawing(2, "s", edges, None, "#000000")]), BODY)
+    assert [e["kind"] for e in slide["elements"]] == ["image"]
+
+
 # ---------------------------------------------------------------- strokes inside a panel
 
 

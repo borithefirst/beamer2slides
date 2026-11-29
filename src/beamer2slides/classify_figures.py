@@ -862,6 +862,44 @@ class FiguresMixin(ParagraphsMixin):
                                            stroke=top["stroke"], width=top["width"], radius=None, dash=top.get("dash"),
                                            adjust=None, rotation=None))
 
+    def title_band(self, d: RawDrawing, path: Sequence[PathItem], r: Rect) -> bool:
+        """A fill-only box of three or four lines (closed by its fill) whose corners are its
+        bounding box's, along the top and both sides of a framed box's outline, a band of words
+        about a line of them tall with the frame's words under it: a framed box's title band.
+        mdframed's frametitle= draws it 'f lll' from a vertical edge (306x20 pt, 'Key idea'
+        10.9 pt, inside its 'fs llll' frame), which `re` does not fold, and the box with its
+        title and words was one picture. (A fill-only box alone - a \\fill rule, a chart's bar -
+        is no node: no outline runs along it. Nor is a region along another three edges: a
+        progress bar's fill from the left, a pgfplots region to the axis' right edge, a shaded
+        half of a drawn box - each made its plot or bar a diagram (code review 5). Along all
+        four it is the box's own fill under a separate outline: example-image-a's grey box
+        and frame, an included PDF that stays its picture.)"""
+        tol = max(0.1, 0.01 * max(r.w, r.h))
+        corners: list[tuple[float, float]] = []
+        for x, y in (p for _, pts in path for p in pts):
+            if min(abs(x - r.x0), abs(x - r.x1)) > tol or min(abs(y - r.y0), abs(y - r.y1)) > tol:
+                return False
+            if not any(math.dist((x, y), c) <= tol for c in corners):
+                corners.append((x, y))
+        if len(corners) != 4:
+            return False
+        centres = [(Rect.of(s["bbox"]), s["size"]) for s in self.raw["spans"] if s["text"].strip()]
+        title = [size for b, size in centres if r.contains(b.cx, b.cy)]
+        if not title or r.h > 2.5 * max(title):
+            return False
+        for o in self.raw["drawings"]:
+            if o is d or "s" not in o["type"]:
+                continue
+            frame = Rect.of(o["bbox"])
+            reach = max(0.5, o["width"] or 0.4)
+            if not frame.contains_rect(r, tol=reach) or not box_outline(o, frame):
+                continue
+            if abs(r.y0 - frame.y0) <= reach and abs(r.x0 - frame.x0) <= reach and abs(r.x1 - frame.x1) <= reach \
+                    and r.y1 < frame.y1 - reach and any(
+                        frame.contains(b.cx, b.cy) and b.cy > r.y1 for b, _ in centres):
+                return True
+        return False
+
     def diagram_from(self, c: Rect, label_spans: list[Span], index: int) -> Drafted | DiagramRefusal:
         """A figure cluster made of nodes (rectangles, rounded rectangles, ellipses, presets)
         with their text inside, lines and arrow tips: rebuilt from native Slides shapes and
@@ -929,6 +967,8 @@ class FiguresMixin(ParagraphsMixin):
                 # ones, and the box with its paragraph was refused unknown_shape, one picture.
                 # (Fill-only ones, PGF's bars and \fill boxes, keep their ways: a rule shape
                 # alone, a chart's picture.)
+                shape = "RECTANGLE"
+            if shape is None and d["type"] == "f" and ops in ("lll", "llll") and self.title_band(d, path, r):
                 shape = "RECTANGLE"
             preset = preset_shape(path, r, "f" in d["type"]) if shape is None and max(r.w, r.h) > 6 else None
             parts = split_rectangle(path, r) if shape is None and preset is None and r.w > 3 and r.h > 3 else None
