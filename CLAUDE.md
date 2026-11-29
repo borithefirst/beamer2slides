@@ -211,7 +211,8 @@ Details, measurements and edge cases: docs/project-notes.md "What becomes native
   a row with a word across the gap's middle, or of another block, is no evidence, but
   another block's word starting at the right word's x is the next column's edge where both rows run on 8 em; a gap whose middle the block covers
   is judged at its free `channel`; two words with a third between join only through it, `build_lines`'
-  `between`; a label starts its line past 2 em or a gutter; aligned code comments are no column,
+  `between`; a label starts its line past 2 em or a gutter, never a justified line's last word
+  at its column's measure, `ends_justified_line`; aligned code comments are no column,
   `comment_column`; a sentence's space on a stretched line, up to 2.5 of its word spaces, is none,
   `sentence_space`: a threeparttable note under its table's column gaps); rows of words of different sizes printed over each other are
   separate lines (`overprinted_rows`), words of two orientations never one row (a turned

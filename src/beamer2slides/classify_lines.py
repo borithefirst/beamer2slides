@@ -1340,6 +1340,25 @@ class LinesMixin(GraphicsMixin):
         return len(rows) >= 2
 
     @staticmethod
+    def ends_justified_line(left: Span, others: list[Span], mid: float) -> bool:
+        """`left`, the word before a gap, ends its column's justified line: a word (letters, no
+        number or bullet) ending within 0.5 pt of where the last words before the gap's middle
+        `mid` end on two other rows of `others`, the column's measure. A narrow justified
+        column stretches a short line's spaces past where a label's line ends: 2.5 em from
+        'consistent' to 'con-', 2.65 em from 'scalability' to 'that', in a 0.3\\textwidth
+        column whose rows all end at 120.1 pt (just t1). A label starting the next column's
+        line (a ball's '1', a TOC's '7') is a number, and ends where the next column's numbers
+        do, not at its words' measure."""
+        label = left.text.strip()
+        if not any(c.isalpha() for c in label) or NUMBERING_RE.match(label) or label in BULLET_GLYPHS:
+            return False
+        ends: dict[int, float] = {}
+        for s in others:
+            if s.rect.x1 <= mid:
+                ends[round(s.baseline)] = max(ends.get(round(s.baseline), s.rect.x1), s.rect.x1)
+        return sum(abs(x1 - left.rect.x1) <= 0.5 for x1 in ends.values()) >= 2
+
+    @staticmethod
     def gutter(spans: list[Span], a: Span, b: Span, size: float) -> bool:
         """`gutter_of`, looking back past a gutter before the gap's left word."""
         return LinesMixin.gutter_of(spans, a, b, size, True)
@@ -1450,8 +1469,12 @@ class LinesMixin(GraphicsMixin):
             if any(lo > float("-inf") and hi < float("inf") and hi - lo > 0.8 * size for lo, hi in rows.values()):
                 return True
         pool = band + [a, b]
+        # (a word ending its justified column's line has its line's words before it however far:
+        # a 0.3\textwidth column stretched 'consistent' to 'con-' 2.5 em, and the hyphenated
+        # word was read as a label starting a right column's line, 'frame- con- work', just t1)
+        reach = float("inf") if LinesMixin.ends_justified_line(left, others, mid) else LABEL_REACH_EM * size
         before = [s for s in band if s.rect.x1 <= left.rect.x0 + 0.5 and same_line(s, left)
-                  and left.rect.x0 - s.rect.x1 <= LABEL_REACH_EM * size]
+                  and left.rect.x0 - s.rect.x1 <= reach]
         if not before:
             # a label at the start of its line, the words further left on its baseline another
             # column's (a \small ball's '1' 0.83 em before 'Shard', the left column's item 5.7 em

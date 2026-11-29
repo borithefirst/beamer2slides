@@ -619,3 +619,69 @@ def test_a_title_word_where_the_headline_starts_a_column_is_no_gutter() -> None:
     (themes y05)."""
     found = lines(WARSAW_TITLE)
     assert together(found, "that", "will"), found
+
+
+# Two [onlytextwidth] columns of 0.30 and 0.65\textwidth, both \justifying (codereview t1, just
+# s4): the narrow left column stretches a short line's one space past 2 em, and its last word
+# ends at 120.1 pt on every row, 15.4 pt (1.41 em) before the right column's 135.5.
+JUSTIFIED_NARROW: list[Word] = [
+    ('network', 28.35, 63.80, 138.93, 149.84, 147.46, 10.91, 'CMSS10'),
+    ('replication', 73.01, 120.09, 138.93, 149.84, 147.46, 10.91, 'CMSS10'),
+    ('tion', 135.50, 153.12, 138.93, 149.84, 147.46, 10.91, 'CMSS10'),
+    ('model', 158.78, 186.27, 138.93, 149.84, 147.46, 10.91, 'CMSS10'),
+    ('we', 191.93, 203.93, 138.93, 149.84, 147.46, 10.91, 'CMSS10'),
+    ('method', 209.59, 244.05, 138.93, 149.84, 147.46, 10.91, 'CMSS10'),
+    ('benchmark', 249.72, 299.23, 138.93, 149.84, 147.46, 10.91, 'CMSS10'),
+    ('frame-', 304.89, 334.32, 138.93, 149.84, 147.46, 10.91, 'CMSS10'),
+    ('consistent', 28.35, 73.58, 152.48, 163.39, 161.01, 10.91, 'CMSS10'),
+    ('con-', 100.58, 120.14, 152.48, 163.39, 161.01, 10.91, 'CMSS10'),
+    ('work', 135.50, 156.84, 152.48, 163.39, 161.01, 10.91, 'CMSS10'),
+    ('latency', 167.01, 199.13, 152.48, 163.39, 161.01, 10.91, 'CMSS10'),
+    ('consistent', 209.30, 254.53, 152.48, 163.39, 161.01, 10.91, 'CMSS10'),
+    ('reliable', 264.71, 296.77, 152.48, 163.39, 161.01, 10.91, 'CMSS10'),
+    ('analy-', 306.93, 334.29, 152.48, 163.39, 161.01, 10.91, 'CMSS10'),
+    ('sensus', 28.35, 56.98, 166.03, 176.94, 174.56, 10.91, 'CMSS10'),
+    ('consistent', 74.88, 120.11, 166.03, 176.94, 174.56, 10.91, 'CMSS10'),
+    ('sis', 135.50, 146.45, 166.03, 176.94, 174.56, 10.91, 'CMSS10'),
+    ('analysis', 155.45, 190.13, 166.03, 176.94, 174.56, 10.91, 'CMSS10'),
+    ('improvement', 199.13, 257.83, 166.03, 176.94, 174.56, 10.91, 'CMSS10'),
+    ('approach', 266.83, 307.91, 166.03, 176.94, 174.56, 10.91, 'CMSS10'),
+    ('reli-', 316.89, 334.28, 166.03, 176.94, 174.56, 10.91, 'CMSS10'),
+    ('scalability', 28.35, 72.52, 179.58, 190.49, 188.11, 10.91, 'CMSS10'),
+    ('scalability', 75.88, 120.05, 179.58, 190.49, 188.11, 10.91, 'CMSS10'),
+    ('able', 135.50, 153.80, 179.58, 190.49, 188.11, 10.91, 'CMSS10'),
+    ('benchmark', 158.57, 208.09, 179.58, 190.49, 188.11, 10.91, 'CMSS10'),
+    ('improvement', 212.85, 271.57, 179.58, 190.49, 188.11, 10.91, 'CMSS10'),
+    ('that', 276.33, 295.08, 179.58, 190.49, 188.11, 10.91, 'CMSS10'),
+    ('method', 299.84, 334.31, 179.58, 190.49, 188.11, 10.91, 'CMSS10'),
+    ('scalability', 28.35, 72.52, 193.13, 204.04, 201.66, 10.91, 'CMSS10'),
+    ('that', 101.36, 120.10, 193.13, 204.04, 201.66, 10.91, 'CMSS10'),
+    ('method', 135.50, 169.96, 193.13, 204.04, 201.66, 10.91, 'CMSS10'),
+    ('system', 173.43, 204.26, 193.13, 204.04, 201.66, 10.91, 'CMSS10'),
+    ('network', 207.74, 243.19, 193.13, 204.04, 201.66, 10.91, 'CMSS10'),
+    ('protocol', 246.66, 283.75, 193.13, 204.04, 201.66, 10.91, 'CMSS10'),
+    ('replication', 287.23, 334.32, 193.13, 204.04, 201.66, 10.91, 'CMSS10'),
+]
+
+
+def test_a_justified_columns_stretched_line_end_is_no_label() -> None:
+    """A word ending its justified column's line 2.5 em after the line's first word ends that
+    line: 'con-' and 'that' are no labels starting a line of the right column ('frame- con-
+    work', 'that method' read into it), however far the stretched space before them. (Words
+    over 2 em apart join no line, so 'consistent' and 'con-' are two pieces of the left
+    column's, as in v0.15.1.)"""
+    found = lines(JUSTIFIED_NARROW)
+    assert ["work", "latency", "consistent", "reliable", "analy-"] in found, found
+    assert ["method", "system", "network", "protocol", "replication"] in found, found
+
+
+def test_numbers_ending_where_the_next_ones_do_are_no_justified_line_ends() -> None:
+    """The guard: a TOC's '7' ends where the column's other numbers end (190.94 on four rows),
+    as a justified line's last word ends at its measure, and 'work' stands 1.04 em before it; a
+    number is a label all the same."""
+    spans = words(TOC_WARSAW)
+    seven = next(s for s in spans if s.text == "7")
+    assert not LinesMixin.ends_justified_line(seven, [s for s in spans if abs(s.baseline - seven.baseline) > 5], 195.0)
+    narrow = words(JUSTIFIED_NARROW)
+    con = next(s for s in narrow if s.text == "con-")
+    assert LinesMixin.ends_justified_line(con, [s for s in narrow if abs(s.baseline - con.baseline) > 5], 127.8)
