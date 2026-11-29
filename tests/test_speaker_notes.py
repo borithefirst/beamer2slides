@@ -19,7 +19,7 @@ from beamer2slides.devtools import notes_score
 from beamer2slides.extract import StepView, ViewSpan, extract, step_view
 from beamer2slides.inverse import Workspace, tex_env
 from beamer2slides.notes import NoteLine, NotesMode, Prepared, SourceNotes
-from beamer2slides.pdf import Char, char_box
+from beamer2slides.pdf import Char, Document, char_box
 
 from .test_hidden_text import pdf_page
 
@@ -139,13 +139,12 @@ def text_at(size: int, x: int, y: int, words: str) -> bytes:
     return b"BT /F1 %d Tf %d %d Td (%s) Tj ET\n" % (size, x, y, words.encode())
 
 
-def second_screen(side: notes.Side) -> bytes:
-    """A one-page second screen of a 363 x 272 pt slide (PDF space, y up): the slide drawn first,
-    then the default note template's page on `side` - its grey header a quarter of the page
-    high, with the frame's title in small words at its right end, and the note below it. On
-    `=top` the note runs on past its page's foot, over the slide."""
+def screen_content(side: notes.Side) -> bytes:
+    """The content of a one-page second screen of a 363 x 272 pt slide (PDF space, y up): the
+    slide drawn first, then the default note template's page on `side` - its grey header a
+    quarter of the page high, with the frame's title in small words at its right end, and the
+    note below it. On `=top` the note runs on past its page's foot, over the slide."""
     w, h = 363, 272
-    wide = side in ("right", "left")
     slide_x, slide_y = (w if side == "left" else 0), (h if side == "bottom" else 0)
     note_x, note_y = (w if side == "right" else 0), (h if side == "top" else 0)
     content = text_at(14, slide_x + 20, slide_y + 250, "Motivation") + text_at(11, slide_x + 20, slide_y + 150, "First point")
@@ -154,7 +153,13 @@ def second_screen(side: notes.Side) -> bytes:
     content += text_at(11, note_x + 20, note_y + 150, "Start slowly.")
     if side == "top":
         content += text_at(11, note_x + 20, note_y - 100, "Then run on.")
-    return pdf_page(content, {}, 2 * w if wide else w, h if wide else 2 * h)
+    return content
+
+
+def second_screen(side: notes.Side) -> bytes:
+    """`screen_content` as a PDF: 726 x 272 pt beside, 363 x 544 over or under."""
+    wide = side in ("right", "left")
+    return pdf_page(screen_content(side), {}, 726 if wide else 363, 272 if wide else 544)
 
 
 @pytest.mark.parametrize("side", ["right", "left", "bottom", "top"])
@@ -171,6 +176,26 @@ def test_a_second_screen_shows_its_note_on_any_side(side: notes.Side, tmp_path: 
     page = extract(prepared.pdf, prepared.labels)["pages"][0]
     assert page["size"] == [363.0, 272.0]
     assert [s["text"] for s in page["spans"]] == ["Motivation", "First point"] + (["Then run on."] if side == "top" else [])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows refuses to replace a file another process has open")
+def test_the_slides_pdf_is_replaced_whole_under_a_reader_of_it(tmp_path: Path) -> None:
+    """Two classifies of PDFs with notes into one folder: the second's slides.pdf never changes
+    the file under the first's open document, which reads its pages from it as they are asked
+    for (`write_bytes` emptied it: "page 4: Failed to load page" in the first's render_debug, 1
+    run in 9), and nothing is left beside it. (Padded past what PDFium reads at its open.)"""
+    first, second = tmp_path / "first.pdf", tmp_path / "second.pdf"
+    first.write_bytes(pdf_page(screen_content("right") + b"%" + b"." * 200_000 + b"\n", {}, 726, 272))
+    second.write_bytes(pdf_page(screen_content("top") + b"%" + b"." * 100_000 + b"\n", {}, 363, 544))
+    slides = notes.prepare(first, tmp_path).pdf
+    shown = Document(slides)
+    try:
+        assert notes.prepare(second, tmp_path).pdf == slides
+        assert "".join(c.c for c in shown[0].chars()).replace(" ", "") == "MotivationFirstpointMotivationStartslowly."
+        assert extract(slides, ["1"])["pages"][0]["spans"][-1]["text"] == "Then run on."
+    finally:
+        shown.close()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["first.pdf", "second.pdf", "slides.pdf"]
 
 
 def test_a_page_carries_its_notes_and_those_of_a_note_after_the_frame_before() -> None:

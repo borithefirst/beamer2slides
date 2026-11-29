@@ -116,7 +116,8 @@ decorations) is a picture, or baked into a per-slide background picture.
   carry its notes two page widths right of each page (`notes.carried_blocks`, mode `carried`; no
   TeX on our side). A PDF with neither gets notes only when a person names the source
   (`classify`/`convert --tex`: compiled once with notes shown, pages paired by words); sync from
-  such a PDF keeps each slide's base notes (`build_ours`). Scoreboard: `tools/notes_score.py`, `tests/decks/30_speaker_notes.tex`.
+  such a PDF keeps each slide's base notes (`build_ours`). The notes-free `slides.pdf` is moved into place whole
+  (`notes.write_slides`: another run into the folder may have it open). Scoreboard: `tools/notes_score.py`, `tests/decks/30_speaker_notes.tex`.
 
 ## What becomes native (deck.json element kinds)
 Details, measurements and edge cases: docs/project-notes.md "What becomes native".

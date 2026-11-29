@@ -26,8 +26,10 @@ A PDF compiled without its notes gets them from its source: `notes_from_source` 
 from __future__ import annotations
 
 import functools
+import os
 import re
 import shutil
+import tempfile
 import unicodedata
 from collections import Counter
 from collections.abc import Callable
@@ -689,6 +691,25 @@ def _second_screen(doc: PdfDocument) -> tuple[Side, dict[int, float]] | None:
     return None
 
 
+def write_slides(path: Path, data: bytes) -> None:
+    """Write the notes-free slides PDF to `path` so that no reader ever sees part of it: under a
+    name of its own beside it, then moved into place. PDFium reads a document's pages from its
+    file as they are asked for, and `write_bytes` emptied the file that another classify of the
+    same PDF into the same folder had open: its `render_debug` failed "Data format error" or
+    "page 4: Failed to load page" (1 run in 9, three processes on one folder; the review's
+    baselines built by two runs at once). A replaced file stays whole for whoever has it open
+    (POSIX; Windows refuses to replace a file another process has open, and the writer fails,
+    not the reader). The bytes are new on every run (PDFium writes a fresh second /ID)."""
+    fd, part = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.unlink(part)
+
+
 def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
     doc = reading.doc
     everything = list(range(len(doc)))
@@ -716,7 +737,7 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
             same = k > 0 and same_frame(views[k - 1], views[k], True)
             labels.append(labels[-1] if same else str(len(set(labels)) + 1))
         # keep the slide's half
-        path.write_bytes(doc.save(pages=None, boxes={k: s.slide for k, s in screens.items()}))
+        write_slides(path, doc.save(pages=None, boxes={k: s.slide for k, s in screens.items()}))
         return Prepared(pdf=path, notes=carried(notes, labels, views), mode="second screen", labels=labels,
                         kept=everything)
 
@@ -747,7 +768,7 @@ def _prepare(reading: Reading, pdf: Path, out: Path) -> Prepared:
         before = [j for j in keep if j < k]
         if before and text:
             notes[before[-1]] = (notes.get(before[-1], "") + "\n" + text).strip()
-    path.write_bytes(doc.save(pages=keep, boxes=None))
+    write_slides(path, doc.save(pages=keep, boxes=None))
     # The saved page label tree still counts the deleted pages.
     labels = [given[k] for k in keep]
     found = {keep.index(k): v for k, v in notes.items()}
