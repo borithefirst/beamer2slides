@@ -63,6 +63,10 @@ class RawSpan(_RawSpanKeys, total=False):
     columns: list[float]
     """[pitch, x of its first column's left edge] of a line set on a column grid (listings'
     columns=fixed in a proportional face: `extract.column_grid`)."""
+    variant: bool
+    """True for one glyph of an OpenType math font drawn as a size variant, a display ∑ or a
+    \\left( (`extract.size_variant`): a big operator or delimiter, as a CMEX glyph is by its font.
+    Absent for any other span, and in a raw.json older than it."""
 
 
 class _RawImageKeys(TypedDict):
@@ -301,6 +305,8 @@ def parse_span(v: Json, where: str) -> RawSpan:
         span["marks"] = _list(o["marks"], f"{where}.marks", parse_mark)
     if "columns" in o:
         span["columns"] = _point(o["columns"], f"{where}.columns")
+    if "variant" in o:
+        span["variant"] = _bool(o["variant"], f"{where}.variant")
     return span
 
 

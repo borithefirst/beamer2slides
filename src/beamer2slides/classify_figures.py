@@ -11,7 +11,7 @@ from typing import Literal
 from . import curves
 from .classify_model import (
     ACCENTS, HOLE_PAD, PHOTO_TOUCH, PICTURE_MIN_PT, SMALL_IMAGE_EM, Line, Paragraph, Rect, Span, box_outline, cluster_apart, cluster_rects,
-    extension_font, inner_rule, link_pieces, miter_reach, new_line, new_paragraph, overlap, picture_link, polygon_shape,
+    big_glyph, inner_rule, link_pieces, miter_reach, new_line, new_paragraph, overlap, picture_link, polygon_shape,
     stand_in, union_all, upright_ellipse,
 )
 from .classify_graphics import FRAME_RULE_PT
@@ -1246,7 +1246,7 @@ class FiguresMixin(ParagraphsMixin):
             if s.info.family == "icon" or "�" in s.text:
                 icons.append(s)
                 continue
-            big = s.info.family == "math" and extension_font(s.font)
+            big = s.info.family == "math" and big_glyph(s)
             if not s.horizontal:
                 sloped.append(s)  # (set along its turn below: sloped_labels)
                 continue

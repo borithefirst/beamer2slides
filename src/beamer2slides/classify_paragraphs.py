@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, replace
 
 from .classify_model import (
-    ACCENTS, HOLE_PAD, Line, LineBullet, Paragraph, Rect, Span, column_x0, common_link, extension_font, ir_bullet, new_paragraph, reads_rtl,
+    ACCENTS, HOLE_PAD, Line, LineBullet, Paragraph, Rect, Span, column_x0, big_glyph, common_link, ir_bullet, new_paragraph, reads_rtl,
     union_all,
 )
 from .classify_text import (
@@ -1810,7 +1810,7 @@ class ParagraphsMixin(LinesMixin):
         out: list[Paragraph] = []
 
         def piece(l: Line) -> bool:
-            return l.reason == "math" and bool(l.content) and all(extension_font(s.font) for s in l.content)
+            return l.reason == "math" and bool(l.content) and all(big_glyph(s) for s in l.content)
         for par in paragraphs:
             pieces = [l for l in par.lines if piece(l)]
             if not pieces or len(pieces) == len(par.lines) or any(l.reason == "math" for l in par.lines if not piece(l)):

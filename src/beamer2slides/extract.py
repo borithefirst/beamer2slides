@@ -819,6 +819,52 @@ def _extension_ink(page: Page, chars: list[Char]) -> list[Char]:
     return out
 
 
+# An OpenType math font (unicode-math under lualatex or xelatex: Latin Modern Math, Fira Math,
+# STIX Two Math, TeX Gyre *, Libertinus, Garamond-Math, New Computer Modern) draws a display ∑, a
+# \left( or a radical round a fraction as a larger variant glyph of the font itself, not in an
+# extension font of its own (`extension_font`: CMEX), and the text layer maps it to the base
+# glyph's character: Latin Modern Math's display ∑ is U+2211 at 10.9 pt with a 1 em box from the
+# font's ascent and descent, its ink 1.41 em, and the display was read as a line of body text with
+# its limits stray one-word boxes ('ℒ = ∑ i )) + λ ∑ pe log pe .', 'N', 'i=1'). Its ink tells it
+# from the base glyph, measured in eight such fonts at text and display size (lualatex and
+# xelatex alike): a text operator's ink is at most 1.07 em tall (STIX Two's ⋃), a display one's
+# 1.16 at least (Garamond-Math's ⨁); a text integral's 1.34 (Asana), a display one's 1.71 (Pagella);
+# a text delimiter's 1.01 and radical's 1.20 (STIX Two's √), a \Bigl's 1.40 at least and a radical
+# over a display fraction's 2.08. (A \bigl delimiter, 1.10 to 1.33, stays a text glyph: Fira's
+# text parenthesis is already 1.00.) Unlike CMEX's, the variant stands on the baseline, its ink
+# centred on the math axis: it hangs from nothing (`join_hanging_operators`), and its box is its
+# ink, as an extension glyph's is (`_extension_ink`).
+VARIANT_OPERATORS = frozenset("∑∏∐⋃⋂⨁⨂⨀⨄⨆⋁⋀")
+VARIANT_INTEGRALS = frozenset("∫∬∭∮∯∰∱∲∳⨌")
+VARIANT_DELIMITERS = frozenset("()[]{}|‖⟨⟩⌈⌉⌊⌋⟦⟧⟮⟯⦃⦄√∛∜")
+VARIANT_INK_EM = (1.12, 1.5, 1.25)   # operators, integrals, delimiters and radicals
+
+
+def size_variant(ch: Char) -> bool:
+    """`ch` is a math font's big operator, integral, delimiter or radical drawn as a size variant
+    taller than its text glyph (see VARIANT_INK_EM): what a CMEX glyph is under pdflatex."""
+    if ch.synthetic or ch.dir != (1.0, 0.0) or ch.font == "Type3" or extension_font(ch.font) \
+            or font_info(ch.font).family != "math":
+        return False
+    if ch.c in VARIANT_OPERATORS:
+        least = VARIANT_INK_EM[0]
+    elif ch.c in VARIANT_INTEGRALS:
+        least = VARIANT_INK_EM[1]
+    elif ch.c in VARIANT_DELIMITERS:
+        least = VARIANT_INK_EM[2]
+    else:
+        return False
+    return ch.ink[3] - ch.ink[1] > least * ch.size
+
+
+def _variant_ink(chars: list[Char]) -> list[Char]:
+    """The characters with each size variant (`size_variant`) as tall as its ink: its box from the
+    font's ascent and descent is an em, a display ∑'s ink 1.41 em and a \\left( round a fraction's
+    1.81, and the limits over and under it, read against the box, stood clear of it."""
+    return [dataclasses.replace(ch, box=(ch.box[0], ch.ink[1], ch.box[2], ch.ink[3])) if size_variant(ch) else ch
+            for ch in chars]
+
+
 # TeX's italic correction: in math every letter's box is widened by its font's italic correction
 # (TFM), a kern the PDF does not draw, so the pen gap after an italic letter is that correction
 # plus whatever space TeX set (in text, \/ and \emph/\textit's automatic one before ')' or ';').
@@ -1261,9 +1307,12 @@ def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
     shown = [ch for ch in chars
              if not (ch.box[2] <= x0 or ch.box[0] >= x1 or ch.box[3] <= y0 or ch.box[1] >= y1)
              and visibility.hidden(ch) == hidden]
-    shown = _italic_corrections(_ligature_overhang(page, _accent_overhang(page, shown)))
+    shown = _variant_ink(_italic_corrections(_ligature_overhang(page, _accent_overhang(page, shown))))
     if not hidden:
         shown = _extension_ink(page, _closing_ink(page, shown))
+    # (a size variant is a span of its own, as a CMEX glyph is by its font: its limits and the
+    # formula around it are read against it, `RawSpan.variant`)
+    variants = {id(ch) for ch in shown if size_variant(ch)}
     tracks: dict[int, float] = {}
     tracked, narrow, tight = tracked_gaps(shown, tracks), narrow_spaces(shown), tight_tracking(shown)
     grid = column_grid(shown)
@@ -1292,6 +1341,11 @@ def spans(page: Page, visibility: Sight, hidden: bool, chars: list[Char],
                 prev = ch
                 continue
             last_mark = mark
+        if prev is not None and (id(ch) in variants or id(prev) in variants):
+            flush()
+            run.append(ch)
+            prev = ch
+            continue
         on = grid.get(k)
         if run_grid and on is None and combining_mark(ch.c):
             run.append(ch)  # (over the letter before it, in its column)
@@ -2096,6 +2150,9 @@ def _extract_page(page: Page, label: str, read: tuple[list[Char], set[int]]) -> 
             span["marks"] = _marks_json(s.marks)
         if s.columns is not None:
             span["columns"] = _r(s.columns, 3)
+        glyphs = [ch for ch in s.chars if not ch.synthetic]
+        if len(glyphs) == 1 and size_variant(glyphs[0]):
+            span["variant"] = True
         return span
 
     heights = cap_heights(chars)

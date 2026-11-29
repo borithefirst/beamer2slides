@@ -223,6 +223,7 @@ class LinesMixin(GraphicsMixin):
                             visual=visual)
             if s.get("smallcaps"):  # OpenType small caps, found from glyph ids (extract.small_caps_spans)
                 span.info = replace(span.info, smallcaps=True)
+            span.variant = s.get("variant", False)
             columns = s.get("columns")
             if columns is not None:
                 # listings' columns=fixed in a proportional face (extract.column_grid): code on a

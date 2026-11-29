@@ -211,6 +211,17 @@ class Span:
     # (pitch, x of its first column's left edge) of a line set on a column grid in a proportional
     # face (raw `columns`, `extract.column_grid`): code, its family read as "mono" (`spans`)
     grid: tuple[float, float] | None
+    # an OpenType math font's size variant: a display ∑, a \left( (raw `variant`,
+    # `extract.size_variant`), set by `PageClassifier.spans`; see `big_glyph`
+    variant: bool
+
+
+def big_glyph(s: Span) -> bool:
+    """`s` is a big operator or delimiter: a glyph of a math extension font (`extension_font`, which
+    hangs from its origin) or an OpenType math font's size variant (`Span.variant`, which stands
+    on the baseline, its ink centred on the math axis). What makes a line display math and what
+    a limit sits under or over; the hanging joins take the extension fonts' alone."""
+    return s.variant or extension_font(s.font)
 
 
 def new_span(*, id: str, text: str, font: str, size: float, color: str, rect: Rect, baseline: float,
@@ -218,10 +229,11 @@ def new_span(*, id: str, text: str, font: str, size: float, color: str, rect: Re
     """A span as the page gives it, before the graphics around it are read: no underline, strike or
     highlight yet (`text_decorations`: `underline`, `strike`, `highlight`, `decor_to`, `pad_left`,
     `pad_right`), not yet read in its line's order (`read_lines`: `reading`), on no column grid
-    (`PageClassifier.spans` sets `grid` from the raw span)."""
+    and no size variant (`PageClassifier.spans` sets `grid` and `variant` from the raw span)."""
     return Span(id=id, text=text, font=font, size=size, color=color, rect=rect, baseline=baseline,
                 horizontal=horizontal, info=info, link=link, underline=False, strike=False, highlight=None,
-                drawn=drawn, decor_to=None, pad_left=False, pad_right=False, visual=visual, reading=None, grid=None)
+                drawn=drawn, decor_to=None, pad_left=False, pad_right=False, visual=visual, reading=None, grid=None,
+                variant=False)
 
 
 # The text of the span an inline \includegraphics stands in for on its line (`join_inline_pictures`;

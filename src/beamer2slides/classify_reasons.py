@@ -7,7 +7,7 @@ import statistics
 import unicodedata
 
 from .classify_model import (
-    ACCENTS, Fraction, Line, Rect, Span, cluster_rects, extension_font, overlap, reads_rtl, small_image, union_all,
+    ACCENTS, Fraction, Line, Rect, Span, big_glyph, cluster_rects, extension_font, overlap, reads_rtl, small_image, union_all,
 )
 from .classify_text import (
     BULLET_GLYPHS, COMPOSED, DISPLAY_WORD_SHARE, ENUM_RE, FRAME_COUNTER_RE, ENUM_SEP_EM, EQ_NUMBER_RE, LABEL_SEP_EM, MATH_OPERATORS,
@@ -503,7 +503,7 @@ class ReasonsMixin(FiguresMixin):
         if (share < DISPLAY_WORD_SHARE or cased) and any(
                 s.rect.x1 - 0.5 <= line.rect.x0 <= s.rect.x1 + 0.5 * size and line.rect.y1 > s.rect.y0
                 and line.rect.y0 < s.rect.y1 + 1.2 * s.size and s.rect.h >= 0.8 * size
-                for m in maths for s in m.spans if extension_font(s.font)):
+                for m in maths for s in m.spans if big_glyph(s)):
             return True
         if not (formula or short):
             return False
@@ -565,7 +565,7 @@ class ReasonsMixin(FiguresMixin):
         lower half, r1_math_v1 s2), nor a line starting under a word inside the line above."""
         if line.bullet or line.tab is not None:
             return False
-        if all(extension_font(s.font) for s in line.content if s.text.strip()):
+        if all(big_glyph(s) for s in line.content if s.text.strip()):
             return False
         size = line.size
         # (where the line's words start: its first, or the one after its hanging label)
@@ -610,7 +610,7 @@ class ReasonsMixin(FiguresMixin):
             return []
         size = line.size
         signs = [s for l in self.all_lines if l is not line and sum(o.size >= 0.8 * size for o in l.spans) >= 2
-                 for s in l.spans if extension_font(s.font) or "√" in s.text]
+                 for s in l.spans if big_glyph(s) or "√" in s.text]
         return [b for b in bars if not any(
             abs(s.rect.x1 - b.x0) <= 1 and s.rect.y0 - 1 <= b.y0 <= s.rect.y1 for s in signs)]
 
@@ -626,7 +626,7 @@ class ReasonsMixin(FiguresMixin):
 
         def mathish(s: Span) -> bool:
             t = s.text.strip()
-            return (s.info.family == "math" or bool(script_of(s, line)) or extension_font(s.font)
+            return (s.info.family == "math" or bool(script_of(s, line)) or big_glyph(s)
                     or s.id in self.name_limits
                     or bool(t) and all(w in OPERATOR_NAMES for w in t.split())  # "lim sup" of a formula
                     or "�" in s.text or (s.info.italic and len(t) <= 2 and not italic_word(s, spans))
@@ -663,7 +663,7 @@ class ReasonsMixin(FiguresMixin):
         segments = [seg for seg in segments if seg]
         icons = [seg for seg in segments if seg[0].info.family == "icon"]
         if icons and not bars and all(seg in icons or not any(
-                s.info.family == "math" or script_of(s, line) or extension_font(s.font) or "�" in s.text for s in seg)
+                s.info.family == "math" or script_of(s, line) or big_glyph(s) or "�" in s.text for s in seg)
                 for seg in segments):
             # Icons among words and digits, no formula: the icons are the holes, whatever few
             # words the line has ("Tel. \faPhone\ +1 555 0100" holds one word, and as a display
@@ -687,7 +687,7 @@ class ReasonsMixin(FiguresMixin):
 
         def complex_segment(seg: list[Span]) -> bool:
             rect = union_all(s.rect for s in seg)
-            if any(extension_font(s.font) or s.id in self.name_limits or "�" in s.text or s.info.family == "icon"
+            if any(big_glyph(s) or s.id in self.name_limits or "�" in s.text or s.info.family == "icon"
                    for s in seg):
                 return True
             if any(b.expand(1).intersects(rect) and not any(abs(b.x0 - sb.x0) < 0.1 and abs(b.y0 - sb.y0) < 0.1
@@ -838,7 +838,7 @@ class ReasonsMixin(FiguresMixin):
                                  or self.wrapped_formula(line) or self.numbered_statement(line)
                                  or self.pseudocode_statement(line)):
             return "complex"
-        if limited or any(extension_font(s.font) for s in spans):
+        if limited or any(big_glyph(s) for s in spans):
             return self.complex_or_item(line, spans)  # big operators, large delimiters
         if any(s.size < 0.6 * line.size or abs(s.baseline - line.baseline) > 0.6 * line.size for s in scripts):
             return self.complex_or_item(line, spans)  # second-level scripts, limits
@@ -1076,10 +1076,10 @@ class ReasonsMixin(FiguresMixin):
         # (a limit nearer another line's operator is that one's: a display \sum's upper "n" 0.85 pt
         # over its glyph, 3.6 pt under the \int item above it, went into the item's hole, whose
         # picture then blocked the display's and left that item in the background, ▶ and all)
-        operators = [(s, o) for o in lines for s in o.spans if extension_font(s.font)]
+        operators = [(s, o) for o in lines for s in o.spans if big_glyph(s)]
         for host in lines:
             size = host.size
-            for g in (s for h in host.holes for s in h if extension_font(s.font)):
+            for g in (s for h in host.holes for s in h if big_glyph(s)):
                 for l in lines:
                     if l is host or l.bullet or l.reason not in (None, "math") or l.size >= 0.85 * size or \
                             len(l.text.replace(" ", "")) > 24 or any(l in o.limits for o in lines):
@@ -1142,7 +1142,7 @@ class ReasonsMixin(FiguresMixin):
                 txt = line.text.replace(" ", "")
                 # Big operators (CMEX) reach further than their glyph boxes: limits sit below them.
                 touching = any(m.rect.expand(1.0 * max(m.size, line.size)
-                                         if any(extension_font(s.font) for s in m.spans)
+                                         if any(big_glyph(s) for s in m.spans)
                                          else 0.6 * line.size).intersects(line.rect) for m in maths)
                 # Numerator or denominator: a short line right at a fraction bar next to a display
                 # formula (a fraction inside prose stays with its line, see formula_holes).
@@ -1162,7 +1162,7 @@ class ReasonsMixin(FiguresMixin):
                 limit = small and len(txt) <= 24 and any(
                     g.rect.x0 - 0.5 * line.size <= line.rect.cx <= g.rect.x1 + 0.5 * line.size
                     and max(line.rect.y0 - m.rect.y1, m.rect.y0 - line.rect.y1) <= 1.0 * max(m.size, line.size)
-                    for m in maths for g in m.spans if extension_font(g.font))
+                    for m in maths for g in m.spans if big_glyph(g))
                 if (touching and small and len(txt) <= 6) or eqno or limit or self.same_formula(line, maths) or fraction_part:
                     line.reason = "math"
                     line.inline_math = False
