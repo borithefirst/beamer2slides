@@ -907,12 +907,20 @@ def diagram_requests_of(el: DiagramElement, slide_id: str, object_id: str, scale
                         style["fontSize"] = pt(z)  # (a subscript no larger than its text: run_sizes)
                     style["smallCaps"] = run.smallcaps
                     style["foregroundColor"] = text_color(run.color)
+                    # Its underline and strike as a text box's (emit_text._text_requests): a
+                    # label's \underline and \sout are its runs' style, their rules no line.
+                    style["underline"] = run.underline
+                    style["strikethrough"] = run.strike
                     style["baselineOffset"] = baseline_offset(run.script)
-                    written = sfields + ["smallCaps", "foregroundColor", "baselineOffset"]
+                    written = sfields + ["smallCaps", "foregroundColor", "underline", "strikethrough",
+                                         "baselineOffset"]
+                    if run.highlight:
+                        style["backgroundColor"] = text_color(run.highlight)
+                        written.append("backgroundColor")
                     link = slides_link(run.link, page_slide) if run.link else None
-                    if link is not None:  # (with its underline said, or Slides underlines it)
-                        style["link"], style["underline"] = link, run.underline
-                        written += ["link", "underline"]
+                    if link is not None:  # (with its underline said above, or Slides underlines it)
+                        style["link"] = link
+                        written.append("link")
                     reqs.append({"updateTextStyle": {  # (UTF-16 units: u16)
                         "objectId": target, "style": style,
                         "fields": ",".join(written),

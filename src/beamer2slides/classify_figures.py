@@ -77,6 +77,7 @@ def is_painted(im: RawImage) -> bool:
 TIP_SIZE = 6.0  # pt: an arrow head is a separate path no larger than this
 BADGE_SHARE = 0.2  # a node over another's edge at most this share of its area is a badge on it
 FLAT_BAR = 1.0     # pt: a stroke in a box no taller than this, not at a line's end, is a fraction bar
+TAKEN_RULE = 1.5   # pt: a drawing the words took (decor_ids) no thicker than this is their rule, no diagram's
 ART_SHARE = 0.6    # paths of no known shape in a box, smaller than this share of it, are a logo on it
 CENTRED_HEADS: frozenset[Arrow] = frozenset(
     {"FILL_CIRCLE", "OPEN_CIRCLE", "FILL_SQUARE", "OPEN_SQUARE", "FILL_DIAMOND", "OPEN_DIAMOND"})
@@ -1007,7 +1008,12 @@ class FiguresMixin(ParagraphsMixin):
                        closed=closed_path(path), on=None, stacked=placed == "stacked")
         for k, d in enumerate(self.raw["drawings"]):
             r = Rect.of(d["bbox"])
-            if not box.contains_rect(r, tol=0.5) or r.w * r.h >= 0.95 * self.W * self.H \
+            # A rule the words already took (an OT1 \_ read as '_', an \underline or \sout read as
+            # its run's style: decor_ids) is no tip, bar or line of the diagram: it made a node a
+            # math picture, an edge label a loose tip, an underline a stray connector. (A highlight's
+            # box, also the words', still shapes its node: the white box under a label on a photo.)
+            if (d["id"] in self.decor_ids and min(r.w, r.h) <= TAKEN_RULE) or not box.contains_rect(r, tol=0.5) \
+                    or r.w * r.h >= 0.95 * self.W * self.H \
                     or any(b.expand(0.5).contains_rect(r, tol=0.5) for b in bars):
                 continue
             path = d.get("path")
