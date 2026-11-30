@@ -6,19 +6,20 @@ on its pages, the last overlay step of each frame kept and classified - deck.jso
 (test_ir, test_ir_types, test_emit_requests, test_emitted_diff), each once per xdist worker it runs
 on: ~70 PDFs at ~0.1 s each, the same work three or four times over.
 
-So a deck is made once per run and kept as its pickle, in this process and in the run's folder
+So a deck is made once per run and kept as its JSON, in this process and in the run's folder
 (`SHARED`, which conftest makes and removes, and the xdist workers inherit). A worker claims a deck
 before making it (`<key>.lock`, created exclusively), and one that finds a deck claimed goes on to
 the next and comes back for it, so workers asking for the same decks at once share the work rather
-than doing it twice. Every caller gets its own copy (each call unpickles), as each made its own
-before; a pickle keeps tuples, float bits and key order, so the copy is the deck as made. The key
+than doing it twice. Every caller gets its own copy (each call parses), as each made its own
+before; deck.json is JSON already, and json keeps float bits and key order, so the copy is the
+deck as made (no pickle: nothing read back can run code). The key
 is the PDF's bytes: the folder lives for one run, so the code that made a deck is the code running.
 
 Without the folder (a test run on its own, a script) decks are made and kept in this process."""
 
 import hashlib
+import json
 import os
-import pickle
 import tempfile
 import time
 from collections.abc import Sequence
@@ -54,7 +55,7 @@ def key_of(pdf: Path) -> str:
 
 
 def deck_of(data: bytes, pdf: Path) -> JsonObject:
-    return as_object(pickle.loads(data), f"kept deck of {pdf}")
+    return as_object(json.loads(data), f"kept deck of {pdf}")
 
 
 def shared_folder() -> Path | None:
@@ -64,18 +65,18 @@ def shared_folder() -> Path | None:
 
 def kept_on_disk(folder: Path, key: str) -> bytes | None:
     try:
-        return (folder / f"{key}.pickle").read_bytes()
+        return (folder / f"{key}.json").read_bytes()
     except (FileNotFoundError, PermissionError):  # (Windows: being renamed into place, or scanned)
         return None
 
 
 def keep(key: str, data: bytes, folder: Path | None) -> None:
     _kept[key] = data
-    if folder is not None and not (folder / f"{key}.pickle").exists():
+    if folder is not None and not (folder / f"{key}.json").exists():
         part = folder / f"{key}.{os.getpid()}.part"
         part.write_bytes(data)
         try:
-            os.replace(part, folder / f"{key}.pickle")
+            os.replace(part, folder / f"{key}.json")
         except PermissionError:  # (Windows: another worker kept it first and is reading it)
             part.unlink()
 
@@ -83,7 +84,7 @@ def keep(key: str, data: bytes, folder: Path | None) -> None:
 def made(pdf: Path, key: str, folder: Path | None) -> bytes:
     """Make the deck and keep it; a failure gives the claim up, so the next asker fails as this did."""
     try:
-        data = pickle.dumps(make(pdf), protocol=pickle.HIGHEST_PROTOCOL)
+        data = json.dumps(make(pdf)).encode()
         keep(key, data, folder)
         return data
     finally:
