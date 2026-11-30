@@ -50,12 +50,10 @@ from __future__ import annotations
 
 import base64
 import binascii
-import copy
 import hashlib
 import io
 import json
 import math
-import pickle
 import re
 import struct
 import zipfile
@@ -72,7 +70,8 @@ from ..doc_ir import Block, Ir, Run
 from ..google_types import (About, AboutResource, Comment, CommentList, Comments, DocsBatchUpdateResponse,
                             DocsStructuralElement, Document, Documents, DriveFile, Empty, FileBody, FileList, Files,
                             MediaBody, Permission, Permissions, Request, Revision, RevisionList,
-                            Revisions, docs_request_kind)
+                            Revisions, docs_request_kind, part_json, typed_part)
+from ..json_types import Json, JsonObject, JsonShapeError, as_array, as_int, as_object, as_objects, as_str
 from . import doc_world
 from .doc_world import Refused, World
 
@@ -891,25 +890,105 @@ def offline(google: Google) -> Generator[Google, None, None]:
 
 # ---------------------------------------------------------------- keeping it between processes
 
+#: What a saved offline Google says it is: `load` reads this format and this version only.
+STATE_FORMAT = "beamer2slides offline Google"
+STATE_VERSION = 1
+
+
 def save(google: Google, path: Path) -> None:
-    """The whole offline Google in one file, the log and the hook left out."""
-    kept = copy.copy(google)
-    nothing: list[Call] = []
-    kept.calls, kept.before = nothing, None
+    """The whole offline Google in one JSON file (`google_json`), the log and the hook left
+    out, written whole: a run killed while writing leaves the last state as it was."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".writing")
-    tmp.write_bytes(pickle.dumps(kept))
+    # ASCII: a document may hold half an astral character (`doc_world.utf16_units`), which
+    # only an escape can say.
+    tmp.write_text(json.dumps(google_json(google), ensure_ascii=True), encoding="ascii")
     tmp.replace(path)
 
 
 def load(path: Path) -> Google:
-    """What `save` wrote, or an empty Google where nothing was saved yet."""
+    """What `save` wrote, or an empty Google where nothing was saved yet. A file of another
+    format - an older version's, a pickle the tool used to keep - is refused, never guessed at:
+    a ValueError saying to start a fresh offline state."""
     if not path.exists():
         return Google()
-    found: object = pickle.loads(path.read_bytes())
-    if not isinstance(found, Google):
-        raise ValueError(f"{path} holds no offline Google")
-    return found
+    try:
+        return parse_google(json.loads(path.read_bytes().decode("utf-8")), str(path))
+    except ValueError as err:       # (JSONDecodeError, UnicodeDecodeError, JsonShapeError)
+        raise ValueError(
+            f"{path} holds no offline Google this version can read ({err}). It may be an older "
+            f"version's state (the tool once kept a pickle, which is never read): delete it to "
+            f"start a fresh offline state.") from err
+
+
+def google_json(google: Google) -> JsonObject:
+    """Drive's files, their documents and the content served, as JSON `parse_google` reads
+    back into an equal Google: everything but the call log and the `before` hook."""
+    files: JsonObject = {ident: _entry_json(entry) for ident, entry in google.files.items()}
+    contents: JsonObject = {url: _b64(data) for url, data in google.contents.items()}
+    return {"format": STATE_FORMAT, "version": STATE_VERSION, "ids": google._ids,
+            "files": files, "contents": contents}
+
+
+def _entry_json(entry: Entry) -> JsonObject:
+    parents: list[Json] = list(entry.parents)
+    spaces: list[Json] = list(entry.spaces)
+    props: JsonObject = dict(entry.app_properties)
+    comments: list[Json] = [part_json(c, f"a comment on {entry.id}") for c in entry.comments]
+    return {"id": entry.id, "name": entry.name, "mime": entry.mime, "parents": parents,
+            "app_properties": props, "trashed": entry.trashed, "spaces": spaces,
+            "content": None if entry.content is None else _b64(entry.content),
+            "world": None if entry.world is None else doc_world.world_json(entry.world),
+            "comments": comments}
+
+
+def parse_google(value: Json, where: str) -> Google:
+    """What `google_json` wrote, or `JsonShapeError` naming the first value of another shape
+    (another format or version is one)."""
+    obj = as_object(value, where)
+    said = obj.get("format"), obj.get("version")
+    if said != (STATE_FORMAT, STATE_VERSION):
+        raise JsonShapeError(f"{where}: format {said[0]!r} version {said[1]!r}, where "
+                             f"{STATE_FORMAT!r} version {STATE_VERSION} was expected")
+    google = Google()
+    google._ids = as_int(obj.get("ids"), f"{where}.ids")
+    for ident, entry in as_object(obj.get("files"), f"{where}.files").items():
+        google.files[ident] = _parse_entry(entry, f"{where}.files.{ident}")
+    for url, data in as_object(obj.get("contents"), f"{where}.contents").items():
+        google.contents[url] = _unb64(data, f"{where}.contents[{url!r}]")
+    return google
+
+
+def _parse_entry(value: Json, where: str) -> Entry:
+    obj = as_object(value, where)
+
+    def strs(key: str) -> list[str]:
+        return [as_str(v, f"{where}.{key}[{n}]") for n, v in enumerate(as_array(obj.get(key), f"{where}.{key}"))]
+
+    trashed = obj.get("trashed")
+    if not isinstance(trashed, bool):
+        raise JsonShapeError(f"{where}.trashed: true or false was expected, found {trashed!r}")
+    content, world = obj.get("content"), obj.get("world")
+    return Entry(id=as_str(obj.get("id"), f"{where}.id"), name=as_str(obj.get("name"), f"{where}.name"),
+                 mime=as_str(obj.get("mime"), f"{where}.mime"), parents=strs("parents"),
+                 app_properties={k: as_str(v, f"{where}.app_properties.{k}") for k, v in
+                                 as_object(obj.get("app_properties"), f"{where}.app_properties").items()},
+                 trashed=trashed, spaces=strs("spaces"),
+                 content=None if content is None else _unb64(content, f"{where}.content"),
+                 world=None if world is None else doc_world.parse_world(world, f"{where}.world"),
+                 comments=[typed_part(c, Comment, f"{where}.comments[{n}]")
+                           for n, c in enumerate(as_objects(obj.get("comments"), f"{where}.comments"))])
+
+
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def _unb64(value: Json, where: str) -> bytes:
+    try:
+        return base64.b64decode(as_str(value, where), validate=True)
+    except binascii.Error as err:
+        raise JsonShapeError(f"{where}: no base64 ({err})") from err
 
 
 def requests_sent(calls: Sequence[Call]) -> int:

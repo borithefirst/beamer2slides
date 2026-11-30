@@ -51,9 +51,10 @@ request splices are the copy's own.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Final, Literal
+from typing import Final, Literal, TypeVar
 
 from .. import doc_ir, doc_merge
 from ..doc_ir import Block, Ir, Mark, MarkApi, Measures, Run, Script, Style
@@ -72,8 +73,9 @@ from ..google_types import (AddDocumentTabRequest, CreateNamedRangeRequest,
                             InsertInlineImageRequest, InsertPersonRequest, InsertTableRequest,
                             InsertTableColumnRequest, InsertTableRowRequest, InsertTextRequest,
                             UpdateDocumentTabPropertiesRequest, UpdateParagraphStyleRequest,
-                            UpdateTextStyleRequest)
-from ..json_types import JsonObject
+                            UpdateTextStyleRequest, part_json, typed_part)
+from ..json_types import (Json, JsonObject, JsonShapeError, as_array, as_int, as_object, as_objects,
+                          as_optional_str, as_str)
 from ..typing_compat import assert_never
 
 
@@ -165,11 +167,13 @@ class ParaMark:
 
 @dataclass(frozen=True, kw_only=True)
 class Picture:
-    """An inline picture. `size_pt` is what `insertInlineImage` or the corpus asked for."""
+    """An inline picture. `size_pt` is what `insertInlineImage` or the corpus asked for,
+    (width, height): one type whoever made it, so a world read back from its JSON
+    (`parse_world`) is equal to the one written."""
     id: str
     uri: str
     alt: str
-    size_pt: Sequence[float] | None
+    size_pt: tuple[float, float] | None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -477,6 +481,8 @@ class World:
         # (`_keeps_places`): the tab's end (`_end`), its paragraphs (`_paragraphs`).
         self._ends: dict[str, int] = {}
         self._marks: dict[str, list[ParagraphAt]] = {}
+        # (Every attribute but those two caches is what `world_json` writes and
+        # `parse_world` reads: one added here is added there.)
 
     def copied(self) -> World:
         """A world of its own, as `copy.deepcopy` would make it, at the cost of its
@@ -1493,9 +1499,10 @@ def _glyphs(block: Mapping[str, object]) -> bool | None:
 
 def _object_unit(kind: str, run: Run, world: World) -> Chip:
     if kind == "image":
+        size = run.get("size")
         return Picture(id=run.get("value") or world.fresh("kix.i"),
                        uri=run.get("uri", "https://example.invalid/pic"),
-                       alt=run.get("alt", ""), size_pt=run.get("size"))
+                       alt=run.get("alt", ""), size_pt=(size[0], size[1]) if size else None)
     if kind == "person":
         return Person(email=run.get("value", "someone@example.com"),
                       name=run.get("text", "Someone"))
@@ -1558,3 +1565,255 @@ def settled_ir(world: World, ours: Ir | None, base: Ir | None) -> Ir:
     ir = read_ir(world, ours, base)
     doc_ir.attach_latex(ir, world.latex())
     return ir
+
+
+# ---------------------------------------------------------------- a world as JSON
+# What `doc_offline.save` keeps between processes: everything a world holds but its batch
+# caches (`_ends`, `_marks`, empty outside `apply`). Read back, a world is equal to the one
+# written unit by unit (`tests/test_doc_world_json.py`), which is what makes JSON enough: the
+# units are frozen records of a closed set of kinds, each written and read by its own case.
+#
+# A run of `Char`s that wear one style is one string (`utf16_units` splits it back into the
+# very code units it held, a lone surrogate too), and every distinct style is written once,
+# in the world's `styles`, and named by its place there: a document is mostly characters, and
+# a style a character.
+
+_W = TypeVar("_W", bound=str)
+
+NAMED_STYLE_TYPES: Final[tuple[DocsNamedStyleType, ...]] = (
+    "NAMED_STYLE_TYPE_UNSPECIFIED", "NORMAL_TEXT", "TITLE", "SUBTITLE", "HEADING_1", "HEADING_2",
+    "HEADING_3", "HEADING_4", "HEADING_5", "HEADING_6")
+ALIGNMENTS: Final[tuple[DocsAlignment, ...]] = (
+    "ALIGNMENT_UNSPECIFIED", "START", "CENTER", "END", "JUSTIFIED")
+
+
+class _Styles:
+    """The styles a world's units wear, each once, in the order first met."""
+
+    def __init__(self) -> None:
+        self.table: list[JsonObject] = []
+        self._by_json: dict[str, int] = {}
+        self._by_id: dict[int, int] = {}      # (the units hold every style while this lives)
+
+    def index(self, style: Style) -> int:
+        known = self._by_id.get(id(style))
+        if known is not None:
+            return known
+        said = part_json(style, "a unit's style")
+        key = json.dumps(said)                # (key order kept: a style is written as it is)
+        found = self._by_json.get(key)
+        if found is None:
+            found = self._by_json[key] = len(self.table)
+            self.table.append(said)
+        self._by_id[id(style)] = found
+        return found
+
+
+def world_json(world: World) -> JsonObject:
+    """`world` as JSON `parse_world` reads back into an equal world."""
+    styles = _Styles()
+    tabs: list[Json] = [_tab_json_state(t, styles) for t in world.tabs]
+    theme: JsonObject = {name: part_json(style, f"the theme's {name}")
+                         for name, style in world.theme.items()}
+    styles_json: list[Json] = list(styles.table)
+    return {"title": world.title, "revision": world.revision, "ids": world._ids,
+            "theme": theme, "styles": styles_json, "tabs": tabs}
+
+
+def _tab_json_state(tab: Tab, styles: _Styles) -> JsonObject:
+    named: list[Json] = [{"id": r.id, "name": r.name, "start": r.start, "end": r.end}
+                         for r in tab.named]
+    lists: JsonObject = {lid: ordered for lid, ordered in tab.lists.items()}
+    return {"id": tab.id, "title": tab.title, "parent": tab.parent,
+            "units": _units_json(tab.units, styles), "named": named, "lists": lists}
+
+
+def _units_json(units: Sequence[Unit], styles: _Styles) -> list[Json]:
+    out: list[Json] = []
+    text: list[str] = []
+    worn = -1
+    for u in units:
+        if isinstance(u, Char) and len(utf16_units(u.unit)) == 1:
+            style = styles.index(u.style)
+            if style != worn and text:
+                out.append({"unit": "text", "text": "".join(text), "style": worn})
+                text.clear()
+            worn = style
+            text.append(u.unit)
+            continue
+        if text:
+            out.append({"unit": "text", "text": "".join(text), "style": worn})
+            text.clear()
+        out.append(_unit_json(u, styles))
+    if text:
+        out.append({"unit": "text", "text": "".join(text), "style": worn})
+    return out
+
+
+def _unit_json(u: Unit, styles: _Styles) -> JsonObject:
+    match u:
+        case Char():        # (one that is not one code unit, which no request makes: kept as it is)
+            return {"unit": "char", "char": u.unit, "style": styles.index(u.style)}
+        case ParaMark():
+            return {"unit": "mark", "style": styles.index(u.style), "para": _para_json(u.para)}
+        case Picture():
+            size: Json = None if u.size_pt is None else [u.size_pt[0], u.size_pt[1]]
+            return {"unit": "picture", "id": u.id, "uri": u.uri, "alt": u.alt, "size": size}
+        case Person():
+            return {"unit": "person", "email": u.email, "name": u.name}
+        case DateChip():
+            return {"unit": "date", "timestamp": u.timestamp, "display": u.display}
+        case Equation():
+            return {"unit": "equation", "latex": u.latex}
+        case OtherChip():
+            return {"unit": "chip", "kind": u.kind}
+        case Grid():
+            rows: list[Json] = [[_units_json(cell, styles) for cell in row] for row in u.rows]
+            return {"unit": "table", "rows": rows}
+        case Toc():
+            return {"unit": "toc", "size": u.size}
+        case _:
+            assert_never(u)
+
+
+def _para_json(para: Para) -> JsonObject:
+    bullet: Json = (None if para.bullet is None
+                    else {"list": para.bullet.list_id, "level": para.bullet.level})
+    return {"named": para.named, "align": para.align, "bullet": bullet,
+            "measures": part_json(para.measures, "a paragraph's measures")}
+
+
+def parse_world(value: Json, where: str) -> World:
+    """What `world_json` wrote, as the world it was, or `JsonShapeError` naming the first
+    value of another shape."""
+    obj = as_object(value, where)
+    styles = [typed_part(as_object(s, f"{where}.styles[{n}]"), Style, f"{where}.styles[{n}]")
+              for n, s in enumerate(as_array(obj.get("styles"), f"{where}.styles"))]
+    world = World(as_str(obj.get("title"), f"{where}.title"))
+    world.revision = as_int(obj.get("revision"), f"{where}.revision")
+    world._ids = as_int(obj.get("ids"), f"{where}.ids")
+    theme: dict[DocsNamedStyleType, DocsNamedStyle] = {}
+    for name, style in as_object(obj.get("theme"), f"{where}.theme").items():
+        at = f"{where}.theme.{name}"
+        theme[_one_of(name, NAMED_STYLE_TYPES, at)] = typed_part(as_object(style, at), DocsNamedStyle, at)
+    world.theme = theme
+    world.tabs = [_parse_tab(t, styles, f"{where}.tabs[{n}]")
+                  for n, t in enumerate(as_array(obj.get("tabs"), f"{where}.tabs"))]
+    if not world.tabs:
+        raise JsonShapeError(f"{where}.tabs: a world has at least one tab")
+    return world
+
+
+def _parse_tab(value: Json, styles: Sequence[Style], where: str) -> Tab:
+    obj = as_object(value, where)
+    tab = Tab(as_str(obj.get("id"), f"{where}.id"), as_str(obj.get("title"), f"{where}.title"),
+              as_optional_str(obj.get("parent"), f"{where}.parent"),
+              _parse_units(obj.get("units"), styles, f"{where}.units"))
+    for n, r in enumerate(as_objects(obj.get("named"), f"{where}.named")):
+        at = f"{where}.named[{n}]"
+        tab.named.append(Ranged(id=as_str(r.get("id"), f"{at}.id"),
+                                name=as_str(r.get("name"), f"{at}.name"),
+                                start=as_int(r.get("start"), f"{at}.start"),
+                                end=as_int(r.get("end"), f"{at}.end")))
+    for lid, ordered in as_object(obj.get("lists"), f"{where}.lists").items():
+        tab.lists[lid] = None if ordered is None else _flag(ordered, f"{where}.lists.{lid}")
+    return tab
+
+
+def _parse_units(value: Json, styles: Sequence[Style], where: str) -> list[Unit]:
+    out: list[Unit] = []
+    for n, item in enumerate(as_array(value, where)):
+        at = f"{where}[{n}]"
+        obj = as_object(item, at)
+        kind = as_str(obj.get("unit"), f"{at}.unit")
+        if kind == "text":
+            style = _style_at(obj.get("style"), styles, f"{at}.style")
+            out += [Char(unit=c, style=style)
+                    for c in utf16_units(as_str(obj.get("text"), f"{at}.text"))]
+        else:
+            out.append(_parse_unit(kind, obj, styles, at))
+    return out
+
+
+def _parse_unit(kind: str, obj: JsonObject, styles: Sequence[Style], where: str) -> Unit:
+    def text(key: str) -> str:
+        return as_str(obj.get(key), f"{where}.{key}")
+
+    match kind:
+        case "char":
+            return Char(unit=text("char"), style=_style_at(obj.get("style"), styles, f"{where}.style"))
+        case "mark":
+            return ParaMark(style=_style_at(obj.get("style"), styles, f"{where}.style"),
+                            para=_parse_para(obj.get("para"), f"{where}.para"))
+        case "picture":
+            return Picture(id=text("id"), uri=text("uri"), alt=text("alt"),
+                           size_pt=_parse_size(obj.get("size"), f"{where}.size"))
+        case "person":
+            return Person(email=text("email"), name=text("name"))
+        case "date":
+            return DateChip(timestamp=text("timestamp"), display=text("display"))
+        case "equation":
+            return Equation(latex=text("latex"))
+        case "chip":
+            return OtherChip(kind=text("kind"))
+        case "table":
+            at = f"{where}.rows"
+            return Grid(rows=[[_parse_units(cell, styles, f"{at}[{r}][{c}]")
+                               for c, cell in enumerate(as_array(row, f"{at}[{r}]"))]
+                              for r, row in enumerate(as_array(obj.get("rows"), at))])
+        case "toc":
+            return Toc(size=as_int(obj.get("size"), f"{where}.size"))
+        case _:
+            raise JsonShapeError(f"{where}.unit: no unit is a {kind!r}")
+
+
+def _parse_size(value: Json, where: str) -> tuple[float, float] | None:
+    if value is None:
+        return None
+    sides = as_array(value, where)
+    if len(sides) != 2:
+        raise JsonShapeError(f"{where}: a width and a height were expected, found {len(sides)} number(s)")
+    return _number(sides[0], f"{where}[0]"), _number(sides[1], f"{where}[1]")
+
+
+def _parse_para(value: Json, where: str) -> Para:
+    obj = as_object(value, where)
+    align = obj.get("align")
+    said = obj.get("bullet")
+    bullet: Bullet | None = None
+    if said is not None:
+        b = as_object(said, f"{where}.bullet")
+        bullet = Bullet(list_id=as_str(b.get("list"), f"{where}.bullet.list"),
+                        level=as_int(b.get("level"), f"{where}.bullet.level"))
+    return Para(named=_one_of(obj.get("named"), NAMED_STYLE_TYPES, f"{where}.named"),
+                align=None if align is None else _one_of(align, ALIGNMENTS, f"{where}.align"),
+                bullet=bullet,
+                measures=typed_part(as_object(obj.get("measures"), f"{where}.measures"), Measures,
+                                    f"{where}.measures"))
+
+
+def _style_at(value: Json, styles: Sequence[Style], where: str) -> Style:
+    n = as_int(value, where)
+    if not 0 <= n < len(styles):
+        raise JsonShapeError(f"{where}: no style {n} (the world has {len(styles)})")
+    return styles[n]
+
+
+def _one_of(value: Json, allowed: Sequence[_W], where: str) -> _W:
+    said = as_str(value, where)
+    for each in allowed:
+        if each == said:
+            return each
+    raise JsonShapeError(f"{where}: one of {', '.join(allowed)} was expected, found {said!r}")
+
+
+def _flag(value: Json, where: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    raise JsonShapeError(f"{where}: true or false was expected, found {value!r}")
+
+
+def _number(value: Json, where: str) -> float:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value
+    raise JsonShapeError(f"{where}: a number was expected, found {value!r}")

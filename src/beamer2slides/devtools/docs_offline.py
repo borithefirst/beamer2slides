@@ -11,9 +11,10 @@ Google (`doc_offline`), kept in a folder between runs.
 what it prints; then the API round trips they cost, call by call. `edit` is a reader typing in
 the document - words at the end of one block (`--block`, a key from the file; the last
 paragraph by default) - and `show` prints the document as text. The offline Google lives in
-`--state` (default `.b2s-offline/google.pickle` beside the file): one pickle holding every
-document, the base files and the pictures, so the commands work across processes. Nothing here
-reaches Google, and no credentials are read.
+`--state` (default `.b2s-offline/google.json` beside the file): one JSON file holding every
+document, the base files and the pictures (`doc_offline.save`), so the commands work across
+processes. A state file of another format (an older version's pickle) is refused, never read:
+delete it to start afresh. Nothing here reaches Google, and no credentials are read.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from .. import doc_ir
 from . import doc_offline
 from .doc_offline import Google
 
-STATE = Path(".b2s-offline") / "google.pickle"
+STATE = Path(".b2s-offline") / "google.json"
 
 
 def _state(args: argparse.Namespace, file: Path | None) -> Path:
@@ -107,7 +108,10 @@ def main(argv: list[str] | None) -> int:
     command: str = args.docs_command
     file: Path | None = args.file
     state = _state(args, file)
-    google = doc_offline.load(state)
+    try:
+        google = doc_offline.load(state)
+    except ValueError as err:
+        raise SystemExit(str(err)) from err
     if command == "show":
         if file is None:
             raise SystemExit("show: which file?")

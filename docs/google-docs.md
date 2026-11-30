@@ -1263,7 +1263,12 @@ logged. On it:
   `doc_sync.sync` on a real file (`devtools/fuzz_docs_commands.py`; 73 rounds/s at chain 1
   against 160 in memory);
 * `tools/docs_offline.py push|edit|sync|show|adopt` is the product with no account: the
-  same output as the CLI, then the API round trips one per line.
+  same output as the CLI, then the API round trips one per line. The offline Google lives
+  between commands in `.b2s-offline/google.json` (`doc_offline.save`/`load`, a versioned JSON
+  of every file, document and picture; `doc_world.world_json`/`parse_world` for a document,
+  read back equal unit by unit, `tests/test_doc_world_json.py`). It was a pickle until
+  2026-11-30: no file is ever unpickled, and an old state is refused with "delete it to start
+  a fresh offline state".
 
 What that found, the first evening (2026-11-28):
 
